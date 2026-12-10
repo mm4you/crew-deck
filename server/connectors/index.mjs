@@ -1,6 +1,7 @@
 import { CODEX_DEFAULT_ROOT, describeCodex, listCodexSessions, readCodexState, testCodexConnection } from './codex.mjs'
 import { ANTIGRAVITY_DEFAULT_ROOTS, describeAntigravity, listAntigravitySessions, readAntigravityState, testAntigravityConnection } from './antigravity.mjs'
 import { CLAUDE_DEFAULT_ROOT, describeClaudeCode, listClaudeSessions, readClaudeState, testClaudeConnection } from './claude-code.mjs'
+import { join } from 'node:path'
 
 export const PROVIDERS = {
   codex: {
@@ -10,6 +11,7 @@ export const PROVIDERS = {
     listSessions: listCodexSessions,
     testConnection: testCodexConnection,
     readState: readCodexState,
+    watchSources: root => [{ path: root || CODEX_DEFAULT_ROOT, match: /(?:^|\/)rollout-[^/]+\.jsonl$/ }],
   },
   antigravity: {
     id: 'antigravity',
@@ -19,6 +21,7 @@ export const PROVIDERS = {
     listSessions: listAntigravitySessions,
     testConnection: testAntigravityConnection,
     readState: readAntigravityState,
+    watchSources: root => (root ? [root] : ANTIGRAVITY_DEFAULT_ROOTS).map(path => ({ path, match: /(?:^|\/)transcript\.jsonl$/ })),
   },
   'claude-code': {
     id: 'claude-code',
@@ -27,6 +30,10 @@ export const PROVIDERS = {
     listSessions: listClaudeSessions,
     testConnection: testClaudeConnection,
     readState: readClaudeState,
+    watchSources: root => [
+      { path: join(root || CLAUDE_DEFAULT_ROOT, 'sessions'), match: /\.json$/ },
+      { path: join(root || CLAUDE_DEFAULT_ROOT, 'projects'), match: /\.jsonl$/ },
+    ],
   },
 }
 

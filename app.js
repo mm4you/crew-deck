@@ -20,6 +20,10 @@ let state = null
 let office = null
 let pendingFetch = false
 let refreshGeneration = 0
+let liveStreamOpen = false
+let liveRefreshQueued = false
+let lastRefreshStartedAt = 0
+let liveRefreshTimer = null
 let activePanel = 'overview'
 let kindFilter = 'all'
 let sourceFilter = 'all'
@@ -294,6 +298,7 @@ function renderGitPanel(next) {
     ? repos.map(r => `${r.name} (${r.live?.branch || '?'}) · ${r.config?.repoPath || ''}`).join(' | ')
     : 'Mục tiêu hiện tại chưa gắn thư mục Git nào.'
   $('head-commit').textContent = commits[0] ? `HEAD: ${commits[0].hash} · ${commits[0].title}` : ''
+  renderFileWatchStatus(next)
 
   const activeFile = $('files').contains(document.activeElement) ? document.activeElement.dataset.path : ''
   const fileItems = files.map(f => {
@@ -339,6 +344,14 @@ function renderGitPanel(next) {
     : [el('li', failedRepos.length ? 'Chưa xác nhận được lịch sử commit.' : 'Chưa có lịch sử commit cho mục tiêu này.', 'empty')]))
 }
 
+function renderFileWatchStatus(next) {
+  const status = $('file-watch-status')
+  const repos = next?.filtered?.repos?.filter(repo => !repo.paused) || []
+  const subscribed = liveStreamOpen && repos.filter(repo => next.watchedRepoIds?.includes(repo.id)).length
+  status.hidden = !repos.length
+  status.textContent = subscribed ? `Theo dõi tệp trực tiếp · ${subscribed}/${repos.length} repo` : 'Kiểm tra Git định kỳ'
+}
+
 function renderEventList(containerId, items, emptyMessage) {
   const ul = $(containerId)
   const focusId = ul.contains(document.activeElement) ? document.activeElement.closest('.event')?.dataset.eventId : ''
@@ -357,12 +370,12 @@ function renderEventList(containerId, items, emptyMessage) {
       body.append(el('strong', ev.title || 'Sự kiện'))
       if (ev.filePath || ev.detail) body.append(el('small', ev.filePath || ev.detail))
       const meta = el('div', '', 'ev-meta')
+      const attribution = ev.attribution || 'agent'
+      const sourceLabel = attribution === 'filesystem' ? 'Hệ thống tệp · chưa xác định tác nhân'
+        : attribution === 'git' ? 'Git phát hiện · chưa xác định agent'
+          : `Agent báo · ${ev.targetName || ev.provider || 'Agent'}`
       meta.append(
-        el(
-          'span',
-          ev.attribution === 'git' ? 'Git phát hiện · chưa xác định agent' : `Agent báo · ${ev.targetName || ev.provider || 'Agent'}`,
-          `attr-badge ${ev.attribution === 'git' ? 'git' : 'agent'}`,
-        ),
+        el('span', sourceLabel, `attr-badge ${attribution}`),
       )
       if (ev.model) meta.append(el('span', ev.model, 'pill'))
       if (ev.diffFile) {
@@ -1144,6 +1157,8 @@ $('refresh').addEventListener('click', () => refresh(true))
 
 async function refresh(force = false) {
   if (!force && (pendingFetch || document.hidden)) return
+  liveRefreshQueued = false
+  lastRefreshStartedAt = Date.now()
   const generation = ++refreshGeneration
   pendingFetch = true
   $('inspector').setAttribute('aria-busy', String(!state))
@@ -1173,12 +1188,38 @@ async function refresh(force = false) {
       $('inspector').setAttribute('aria-busy', 'false')
       $('refresh').disabled = false
       pendingFetch = false
+      if (liveRefreshQueued) queueLiveRefresh()
     }
   }
 }
 
+function queueLiveRefresh() {
+  liveRefreshQueued = true
+  if (pendingFetch || document.hidden || liveRefreshTimer) return
+  const delay = Math.max(0, 650 - (Date.now() - lastRefreshStartedAt))
+  liveRefreshTimer = setTimeout(() => {
+    liveRefreshTimer = null
+    if (liveRefreshQueued) refresh()
+  }, delay)
+}
+
 refresh()
-setInterval(() => refresh(false), 3500)
+if (typeof EventSource !== 'undefined') {
+  const events = new EventSource('/api/live')
+  events.addEventListener('open', () => {
+    liveStreamOpen = true
+    renderFileWatchStatus(state)
+    queueLiveRefresh()
+  })
+  events.addEventListener('changed', queueLiveRefresh)
+  events.addEventListener('error', () => {
+    liveStreamOpen = false
+    renderFileWatchStatus(state)
+  })
+}
+setInterval(() => {
+  if (Date.now() - lastRefreshStartedAt >= (liveStreamOpen ? 12000 : 3500)) refresh()
+}, 1000)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh() })
 
 function setSceneProgress(message, percent) {

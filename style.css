@@ -370,6 +370,7 @@ svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.75; strok
 .attr-badge { font-size: 10.5px; padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
 .attr-badge.agent { background: rgba(73, 214, 183, 0.15); color: var(--accent); }
 .attr-badge.git { background: rgba(230, 195, 128, 0.14); color: var(--warm); }
+.attr-badge.filesystem { background: rgba(146, 195, 240, 0.15); color: #badcfa; }
 
 .commits-heading { font-size: 12.5px; margin: 16px 0 4px; color: var(--ink); }
 .commit-list li { display: flex; gap: 8px; padding: 6px 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
@@ -387,6 +388,7 @@ svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.75; strok
 .event time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .event i { width: 6px; height: 6px; margin-top: 5px; border-radius: 50%; background: var(--accent); }
 .event[data-attribution="git"] i { background: var(--warm); }
+.event[data-attribution="filesystem"] i { background: #a9d3f7; }
 .event strong { font-weight: 600; display: block; }
 .event small { display: block; margin-top: 2px; color: var(--muted); overflow-wrap: anywhere; }
 .event .ev-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; align-items: center; }

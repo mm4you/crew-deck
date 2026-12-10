@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, utimes, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, readFile, unlink, utimes, writeFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -52,6 +52,70 @@ async function capture(name) {
   const { data } = await send('Page.captureScreenshot', { format: 'png' })
   await writeFile(new URL(name + '.png', output), Buffer.from(data, 'base64'))
   console.log(name + '.png')
+}
+
+async function verifyRealtime() {
+  const { createCrewDeckServer } = await import('../server/app-server.mjs')
+  const dataDir = await mkdtemp(fileURLToPath(new URL('../test-install/realtime-verification-', import.meta.url)))
+  const sandbox = join(dataDir, 'repo')
+  const logDir = join(dataDir, 'codex')
+  const note = 'work-note.txt'
+  const baseText = 'Văn phòng CrewDeck\n'
+  await Promise.all([mkdir(sandbox), mkdir(logDir)])
+  const runGit = promisify(execFile)
+  const git = (...args) => runGit('git', args, { cwd: sandbox, windowsHide: true })
+  await git('init', '-b', 'main')
+  await writeFile(join(sandbox, note), baseText)
+  await writeFile(join(sandbox, '.gitignore'), 'ignored-*.txt\n')
+  await git('add', '.')
+  await git('-c', 'user.name=CrewDeck Test', '-c', 'user.email=crewdeck@example.test', 'commit', '-m', 'Fixture')
+
+  const logPath = join(logDir, 'rollout-realtime.jsonl')
+  const timestamp = new Date().toISOString()
+  const rows = [
+    { type: 'session_meta', timestamp, payload: { id: 'realtime-fixture', cwd: sandbox } },
+    { type: 'turn_context', timestamp, payload: { model: 'model-kiểm-thử', cwd: sandbox } },
+  ]
+  await writeFile(logPath, rows.map(row => JSON.stringify(row)).join('\n') + '\n')
+  isolatedServer = await createCrewDeckServer({ port: 0, dataDir: join(dataDir, 'profile') })
+  const store = isolatedServer.store
+  const target = store.createTarget({ kind: 'repo', name: 'Repo kiểm thử lưu tệp', config: { repoPath: sandbox } })
+  const agent = store.createTarget({ kind: 'agent', provider: 'codex', name: 'Codex kiểm thử', boundRepoId: target.id, config: { rootPath: logDir } })
+  store.updateSettings({ activeTargetId: target.id, onboardingCompleted: true })
+
+  await send('Page.navigate', { url: isolatedServer.url + '/' })
+  await waitFor(`document.querySelector('#file-watch-status')?.textContent.includes('Theo dõi tệp trực tiếp') && document.querySelector('#views')?.hidden === false`, 'live watcher connected')
+  await evaluate(`document.querySelector('[data-rail="activity"]').click()`)
+  async function measure(label, write, expression) {
+    const start = Date.now()
+    await write()
+    await waitFor(expression, label)
+    const elapsedMs = Date.now() - start
+    if (elapsedMs >= 3000) throw new Error(label + ' depended on periodic refresh: ' + elapsedMs + ' ms')
+    return elapsedMs
+  }
+  const change = `Array.from(document.querySelectorAll('#events [data-attribution="filesystem"]')).find(row => row.textContent.includes(${JSON.stringify(note)}))`
+  const saveMs = await measure('file saved in dock', () => writeFile(join(sandbox, note), baseText + 'Đã lưu\n'), `(${change})?.querySelector('button')`)
+  const cleanMs = await measure('file restoration still recorded', () => writeFile(join(sandbox, note), baseText), `Boolean(${change}) && !(${change}).querySelector('button') && document.querySelector('#files').textContent.includes('Không có thay đổi')`)
+  const readEvent = { type: 'response_item', timestamp: new Date().toISOString(), payload: { type: 'function_call', name: 'read_file', call_id: 'live-read', arguments: JSON.stringify({ path: 'van-ban-doc.txt' }) } }
+  const agentMs = await measure('Codex log read event', () => appendFile(logPath, JSON.stringify(readEvent) + '\n'), `Array.from(document.querySelectorAll('#events [data-attribution="agent"]')).some(row => row.textContent.includes('Đọc tệp') && row.textContent.includes('van-ban-doc.txt') && !row.querySelector('button'))`)
+  const deletionMs = await measure('file removal in dock', () => unlink(join(sandbox, note)), `Array.from(document.querySelectorAll('#events [data-attribution="filesystem"]')).some(row => row.textContent.includes('không còn tồn tại') && row.textContent.includes(${JSON.stringify(note)}))`)
+  await Promise.all([
+    writeFile(join(sandbox, 'ignored-draft.txt'), 'fixture'),
+    writeFile(join(sandbox, 'fixture-secret.key'), 'fixture'),
+    writeFile(join(sandbox, 'observed-check.txt'), 'fixture'),
+  ])
+  await waitFor(`document.querySelector('#events').textContent.includes('observed-check.txt')`, 'observer processed the file batch')
+  await capture('final-realtime-activity')
+  const history = await fetch(isolatedServer.url + `/api/history?targetId=${target.id}&attribution=filesystem`).then(response => response.json())
+  if (history.items.some(item => /^(ignored-draft\.txt|fixture-secret\.key)$/.test(item.filePath))) throw new Error('Ignored or private file appeared in the file journal')
+  if (history.items.some(item => item.filePath === note && item.diffFile)) throw new Error('A historical save linked to a later Git deletion')
+  await evaluate(`document.querySelector('[data-source-filter="filesystem"]').click()`)
+  await waitFor(`document.querySelectorAll('#events [data-attribution="filesystem"]').length >= 3 && !document.querySelector('#events [data-attribution="agent"]')`, 'file observation filter')
+  await capture('final-realtime-files')
+  await evaluate(`document.querySelector('[data-rail="git"]').click()`)
+  await capture('final-realtime-git')
+  await writeFile(new URL('verify-realtime.json', output), JSON.stringify({ agent: agent.provider, saveMs, cleanMs, agentMs, deletionMs, ignoredAndPrivateExcluded: true, attributionSeparated: true }, null, 2) + '\n')
 }
 
 async function verifyActivityDiff() {
@@ -413,6 +477,10 @@ try {
   await mkdir(output, { recursive: true })
   await send('Page.enable')
   await send('Emulation.setDeviceMetricsOverride', { width: 1120, height: 720, deviceScaleFactor: 1, mobile: false })
+  if (prefix === 'realtime') {
+    await verifyRealtime()
+    return
+  }
   if (prefix === 'activity-diff') {
     await verifyActivityDiff()
     return

@@ -7,6 +7,7 @@ import { getProvider, getProviderCatalog } from './connectors/index.mjs'
 import { matchPathToRepos } from './connectors/common.mjs'
 import { isPrivatePath, normalizeRepoPath, readRepoDiff, readRepoState, validateGitRepo } from './git-service.mjs'
 import { createStore, resolveDataDir } from './store.mjs'
+import { createLiveWatch } from './live-watch.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const rootDir = resolve(here, '..')
@@ -22,14 +23,17 @@ function agentRepoPath(repoPath, cwd, reportedPath) {
 }
 
 function eventDiff(event, target, repos) {
-  if (event.title !== 'Sửa tệp' && event.attribution !== 'git') return null
-  const repoId = event.attribution === 'git' ? target.id : target.resolvedBoundRepoId
+  const local = event.attribution === 'git' || event.attribution === 'filesystem'
+  if (!local && event.title !== 'Sửa tệp') return null
+  const repoId = local ? target.id : target.resolvedBoundRepoId
   const repo = repos.get(repoId)
   if (!repo || repo.paused || !repo.live?.ok) return null
-  const path = event.attribution === 'git' ? event.filePath : agentRepoPath(repo.config.repoPath, target.live?.cwd, event.filePath)
+  const path = local ? event.filePath : agentRepoPath(repo.config.repoPath, target.live?.cwd, event.filePath)
   if (!path) return null
   const file = (repo.live.files || []).find(item => item.path.toLowerCase() === path.toLowerCase())
-  if (!file || file.protected || file.attribution !== event.attribution) return null
+  if (!file || file.protected) return null
+  if (event.attribution === 'filesystem') return file.at && file.at === event.detail ? file : null
+  if (file.attribution !== event.attribution) return null
   if (event.attribution === 'agent' && (
     file.attributedAgent?.targetId !== target.id || !(Math.abs(Date.parse(event.at) - Date.parse(file.at)) <= 60_000)
   )) return null
@@ -152,14 +156,31 @@ export async function createCrewDeckServer({
   const providersCatalog = getProviderCatalog()
 
   let liveCache = null
+  let liveRevision = 0
   let refreshingPromise = null
+  const liveClients = new Set()
+  const liveWatch = createLiveWatch(events => {
+    if (events.length) {
+      try {
+        const activeRepos = new Set(store.listTargets().filter(target => target.kind === 'repo' && !target.paused).map(target => target.id))
+        store.recordHistory(events.filter(event => activeRepos.has(event.targetId)))
+      } catch {}
+    }
+    liveRevision++
+    liveCache = null
+    for (const client of liveClients) {
+      if (!client.writableNeedDrain) client.write('event: changed\ndata: {}\n\n')
+    }
+  }, dataDir)
 
   async function computeLiveTargets(force = false) {
     if (!force && liveCache && Date.now() - liveCache.ts < 2400) {
       return liveCache.data
     }
     refreshingPromise ??= (async () => {
+      const revision = liveRevision
       const targets = store.listTargets()
+      liveWatch.sync(targets)
       const repoTargets = targets.filter(t => t.kind === 'repo')
 
       const repoStates = new Map()
@@ -349,7 +370,7 @@ export async function createCrewDeckServer({
         customSignals,
         checklist,
       }
-      liveCache = { ts: Date.now(), data }
+      if (revision === liveRevision) liveCache = { ts: Date.now(), data }
       return data
     })().finally(() => {
       refreshingPromise = null
@@ -417,7 +438,12 @@ export async function createCrewDeckServer({
         at: f.at || snapshot.at,
       }))
 
-    const events = [...agentEvents, ...gitEvents]
+    const reposByTarget = new Map(scopedRepos.map(repo => [repo.id, repo]))
+    const fileEvents = store.queryHistory({ targetIds: [...reposByTarget.keys()], attribution: 'filesystem', limit: 60 }).map(event => {
+      const repo = reposByTarget.get(event.targetId)
+      return { ...event, targetName: repo.name, diffFile: eventDiff(event, repo, reposById) }
+    })
+    const events = [...agentEvents, ...gitEvents, ...fileEvents]
       .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))
       .slice(0, 120)
 
@@ -495,6 +521,7 @@ export async function createCrewDeckServer({
       },
       sceneAgents,
       board,
+      watchedRepoIds: liveWatch.watchedRepoIds(),
       checklist: snapshot.checklist,
     }
   }
@@ -512,6 +539,14 @@ export async function createCrewDeckServer({
     }
     const url = new URL(request.url, `http://${hostHeader}`)
     const pathname = url.pathname
+
+    if (request.method === 'GET' && pathname === '/api/live') {
+      response.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
+      response.write('retry: 3500\n\n')
+      liveClients.add(response)
+      response.once('close', () => liveClients.delete(response))
+      return
+    }
 
     if (request.method === 'GET' && pathname === '/api/state') {
       const force = url.searchParams.get('force') === '1'
@@ -724,12 +759,20 @@ export async function createCrewDeckServer({
   })
 
   const actualPort = server.address().port
+  liveWatch.sync(store.listTargets())
+  const heartbeat = setInterval(() => {
+    for (const client of liveClients) if (!client.writableNeedDrain) client.write(': keep-alive\n\n')
+  }, 15000)
+  heartbeat.unref()
   return {
     server,
     store,
     port: actualPort,
     url: `http://127.0.0.1:${actualPort}`,
     close: async () => {
+      liveWatch.close()
+      clearInterval(heartbeat)
+      for (const client of liveClients) client.end()
       await new Promise(r => server.close(r))
       store.close()
     },

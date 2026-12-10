@@ -28,6 +28,7 @@ Người dùng muốn app **càng nhẹ càng tốt**, không được giả đ�
 4. Dùng các skill thiết kế đã cài: `impeccable` (đọc `reference/craft-floor.md` trước khi sửa UI), `design-taste-frontend`, `high-end-visual-design`, `redesign-existing-projects`. Chế độ của UI này là "Operate" (công cụ, ưu tiên dễ quét và nhất quán).
 5. Khi tối ưu, đo trước-sau trên cùng máy, ghi rõ cấu hình máy và chỗ còn giật.
 6. Báo cáo trung thực: nêu mục nào chưa đạt/chưa làm. Không nói "tất cả đạt" nếu có mục lỗi hay bỏ qua.
+7. Khi đã kiểm xong từng phần, tạo một commit Git local cho phần đó.
 
 ## 4. Sơ đồ mã nguồn
 Số dòng đo ở cuối phiên trước.

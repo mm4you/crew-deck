@@ -27,6 +27,19 @@ async function git(args, cwd, options = {}) {
   return stdout
 }
 
+export function ignoredRepoFiles(cwd, paths) {
+  return new Promise((resolve, reject) => {
+    const child = execFile('git', ['--no-optional-locks', 'check-ignore', '--stdin', '-z'], {
+      cwd, windowsHide: true, timeout: 3500, maxBuffer: 256_000,
+    }, (err, stdout) => {
+      if (err && err.code !== 1) reject(err)
+      else resolve(new Set(stdout.split('\0').filter(Boolean)))
+    })
+    child.stdin.on('error', () => {})
+    child.stdin.end(paths.join('\0') + '\0')
+  })
+}
+
 export async function validateGitRepo(dirPath) {
   if (!dirPath || typeof dirPath !== 'string') {
     return { ok: false, error: 'Đường dẫn thư mục không hợp lệ.' }

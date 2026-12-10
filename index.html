@@ -180,6 +180,7 @@
             <span id="file-count" class="muted-meta"></span>
           </div>
           <p id="workspace" class="workspace"></p>
+          <p id="file-watch-status" class="muted-meta" hidden></p>
           <p id="head-commit" class="workspace"></p>
           <ul class="file-list" id="files"><li class="empty">Đang đọc Git…</li></ul>
           <h3 class="commits-heading">Commit mới nhất</h3>
@@ -204,6 +205,7 @@
               <button type="button" data-source-filter="all" aria-pressed="true">Mọi nguồn</button>
               <button type="button" data-source-filter="agent" aria-pressed="false">Agent báo</button>
               <button type="button" data-source-filter="git" aria-pressed="false">Git phát hiện</button>
+              <button type="button" data-source-filter="filesystem" aria-pressed="false">Hệ thống tệp</button>
             </div>
           </div>
           <p class="empty" id="log-status" role="status" hidden></p>
