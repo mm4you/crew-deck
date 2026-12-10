@@ -427,15 +427,40 @@ dialog h3 { font-size: 14px; margin: 0 0 6px; }
 .inline-row { display: flex; gap: 8px; align-items: center; min-width: 0; }
 .inline-row > input { flex: 1; min-width: 0; }
 
-.nameplate-preview {
-  padding: 6px 12px; border-radius: 7px; border: 1px solid rgba(230, 195, 128, 0.55);
-  background: #1b221e; color: var(--warm); font-weight: 700; font-size: 12.5px; white-space: nowrap;
+.director-preview {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+  margin: 6px 0 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg);
 }
+.director-preview dt { font-size: 11px; color: var(--muted); }
+.director-preview dd { margin: 2px 0 0; font-size: 12.5px; font-weight: 650; color: var(--ink); overflow-wrap: anywhere; }
+#nameplate-preview { color: var(--warm); }
 
-.onboarding-grid { display: grid; gap: 14px; min-width: 0; }
-.onboarding-block {
-  min-width: 0; padding: 13px 15px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg);
+#onboarding-dialog, #add-target-dialog { padding: 0; border-radius: 7px; }
+#onboarding-dialog[open], #add-target-dialog[open] {
+  display: flex; flex-direction: column; overflow: hidden;
 }
+#onboarding-dialog .modal-head, #add-target-dialog .modal-head, .onboarding-foot { flex: none; }
+#onboarding-dialog .modal-head, #add-target-dialog .modal-head {
+  align-items: center; margin: 0; padding: 8px 10px 8px 16px; min-height: 40px;
+  border-bottom: 1px solid var(--line); background: var(--bg);
+}
+#onboarding-dialog .modal-head h2, #add-target-dialog .modal-head h2 { font-size: 13.5px; font-weight: 700; }
+.onboarding-body {
+  display: flex; flex-direction: column; gap: 12px; padding: 12px 16px;
+  min-width: 0; flex: 1; min-height: 0; overflow: auto;
+}
+.modal-body { padding: 14px 16px; min-width: 0; flex: 1; min-height: 0; overflow: auto; }
+.onboarding-section { min-width: 0; }
+.onboarding-section + .onboarding-section { padding-top: 12px; border-top: 1px solid var(--line); }
+.onboarding-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 16px; background: var(--bg); border-top: 1px solid var(--line);
+}
+.onboarding-foot .form-error { margin: 0; min-height: 0; }
+.onboarding-foot .dialog-actions { margin: 0; flex: none; }
+.wizard-info { padding: 7px 10px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--bg); }
+.wizard-info strong { display: block; font-size: 12.5px; }
+.wizard-info p { margin: 4px 0 0; }
 #settings-dialog { width: min(800px, calc(100% - 28px)); padding: 0; border-radius: 7px; }
 #settings-dialog .modal-head { align-items: center; margin: 0; padding: 4px 7px 4px 14px; border-bottom: 1px solid var(--line); background: var(--bg); }
 #settings-dialog h2 { font-size: 13px; }
@@ -458,11 +483,12 @@ dialog h3 { font-size: 14px; margin: 0 0 6px; }
 .shortcuts dd { margin: 0; color: var(--muted); font-size: 12px; }
 .shortcuts kbd { padding: 1px 4px; border: 1px solid var(--line); border-radius: 3px; color: var(--ink); background: var(--surface-2); }
 
-.choice-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 11px; }
+.choice-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 9px; }
 .choice-tab {
-  padding: 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+  padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);
   text-align: left; display: grid; gap: 2px;
 }
+.choice-tab:hover { background: var(--surface-2); }
 .choice-tab strong { font-size: 12.5px; }
 .choice-tab span { font-size: 11px; color: var(--muted); }
 .choice-tab[aria-pressed="true"] { border-color: var(--accent); background: rgba(73, 214, 183, 0.1); }

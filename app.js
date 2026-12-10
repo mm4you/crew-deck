@@ -1045,7 +1045,7 @@ function mountTargetWizard(container, { onAdded } = {}) {
       { provider: 'opencode', label: 'OpenCode' },
     ]
     const pPills = el('div', '', 'provider-pills')
-    const pInfoBox = el('div', '', 'agent-card')
+    const pInfoBox = el('div', '', 'wizard-info')
     const rootInput = el('input')
     rootInput.type = 'text'
     rootInput.placeholder = 'Để trống để dùng thư mục mặc định chính thức trên máy'
@@ -1160,14 +1160,22 @@ function mountTargetWizard(container, { onAdded } = {}) {
 function renderOnboardingAdded() {
   const wrap = $('onboarding-added-list')
   const targets = state?.targets || []
+  wrap.hidden = targets.length === 0
   wrap.replaceChildren(
     ...targets.map(t => el('span', `${t.kind === 'repo' ? 'Repo' : t.kind === 'session' ? 'Phiên' : 'Agent'}: ${t.name}`, 'pill live')),
   )
 }
 
+function syncOnboardingPreview(rawName) {
+  const val = String(rawName || '').trim()
+  $('director-tag-preview').textContent = val ? `Giám đốc · ${val}` : 'Giám đốc'
+  $('nameplate-preview').textContent = val ? `Phòng ${val}` : 'Phòng Giám đốc'
+}
+
 function openOnboarding() {
-  $('onboarding-director-name').value = state?.settings?.directorName || ''
-  $('nameplate-preview').textContent = state?.settings?.directorName ? `Phòng ${state.settings.directorName}` : 'Phòng Giám đốc'
+  const current = state?.settings?.directorName || ''
+  $('onboarding-director-name').value = current
+  syncOnboardingPreview(current)
   mountTargetWizard($('onboarding-target-form'), {
     onAdded: () => renderOnboardingAdded(),
   })
@@ -1176,9 +1184,8 @@ function openOnboarding() {
 }
 
 $('onboarding-director-name').addEventListener('input', e => {
-  const val = e.target.value.trim()
-  $('nameplate-preview').textContent = val ? `Phòng ${val}` : 'Phòng Giám đốc'
-  updateDirectorDisplays(val)
+  syncOnboardingPreview(e.target.value)
+  updateDirectorDisplays(e.target.value.trim())
 })
 
 async function finishOnboarding(allowBlank) {

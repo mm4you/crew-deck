@@ -245,47 +245,46 @@
   <!-- ONBOARDING / THIẾT LẬP LẦN ĐẦU -->
   <dialog id="onboarding-dialog" class="modal-wide" aria-labelledby="onboarding-title">
     <div class="modal-head">
-      <div>
-        <p class="modal-kicker">Thiết lập lần đầu · CrewDeck Desktop</p>
-        <h2 id="onboarding-title">Chào mừng đến văn phòng Saigon Marina IFC</h2>
-      </div>
+      <h2 id="onboarding-title">Thiết lập lần đầu</h2>
     </div>
-    <div class="onboarding-grid">
-      <section class="onboarding-block">
-        <h3>1. Đặt tên nhân vật giám đốc</h3>
+    <div class="onboarding-body">
+      <section class="onboarding-section">
+        <h3>Đặt tên nhân vật giám đốc</h3>
         <p class="field-hint">Tên hiển thị trên nhân vật bạn điều khiển và bảng tên phòng tầng trên.</p>
-        <div class="inline-row">
-          <input type="text" id="onboarding-director-name" maxlength="32" placeholder="Ví dụ: Khang, Minh, Lan…">
-          <div class="nameplate-preview" id="nameplate-preview">Phòng Giám đốc</div>
-        </div>
+        <input type="text" id="onboarding-director-name" maxlength="32" placeholder="Ví dụ: Khang, Minh, Lan…">
+        <dl class="director-preview" aria-live="polite">
+          <div><dt>Thẻ nhân vật</dt><dd id="director-tag-preview">Giám đốc</dd></div>
+          <div><dt>Bảng tên phòng</dt><dd id="nameplate-preview">Phòng Giám đốc</dd></div>
+        </dl>
       </section>
 
-      <section class="onboarding-block">
-        <h3>2. Thêm mục tiêu theo dõi</h3>
-        <p class="field-hint">Bạn có thể kết nối agent trước khi thêm repo, hoặc thêm thư mục Git bất kỳ trên máy.</p>
+      <section class="onboarding-section">
+        <h3>Thêm mục tiêu theo dõi</h3>
+        <p class="field-hint">Kết nối agent trước khi thêm repo, hoặc chọn thư mục Git bất kỳ trên máy.</p>
         <div id="onboarding-target-form"></div>
-        <div class="added-pills" id="onboarding-added-list"></div>
+        <div class="added-pills" id="onboarding-added-list" hidden></div>
       </section>
     </div>
-    <p class="form-error" id="onboarding-error" role="status"></p>
-    <div class="dialog-actions">
-      <button type="button" class="secondary" id="onboarding-skip">Vào văn phòng ngay</button>
-      <button type="button" class="primary" id="onboarding-finish">Hoàn tất thiết lập</button>
+    <div class="onboarding-foot">
+      <p class="form-error" id="onboarding-error" role="status"></p>
+      <div class="dialog-actions">
+        <button type="button" class="secondary" id="onboarding-skip">Vào văn phòng ngay</button>
+        <button type="button" class="primary" id="onboarding-finish">Hoàn tất thiết lập</button>
+      </div>
     </div>
   </dialog>
 
   <!-- THÊM MỤC TIÊU THEO DÕI -->
   <dialog id="add-target-dialog" class="modal-wide" aria-labelledby="add-target-title">
     <div class="modal-head">
-      <div>
-        <p class="modal-kicker">CrewDeck</p>
-        <h2 id="add-target-title">Thêm mục tiêu theo dõi</h2>
-      </div>
+      <h2 id="add-target-title">Thêm mục tiêu theo dõi</h2>
       <button type="button" class="secondary icon-button" id="close-add-target" aria-label="Đóng">
         <svg viewBox="0 0 24 24" fill="none"><path d="m6 6 12 12M18 6 6 18"/></svg>
       </button>
     </div>
-    <div id="modal-target-form"></div>
+    <div class="modal-body">
+      <div id="modal-target-form"></div>
+    </div>
   </dialog>
 
   <!-- TRÌNH XEM DIFF -->

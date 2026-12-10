@@ -576,6 +576,107 @@ try {
     await writeFile(new URL('verify-agent-panel.json', output), JSON.stringify({ pinnedSession: true, missingPinnedSessionRejected: true, exactModelAndSource: true, automaticUpdate: true, detailsAndFocusPreserved: true, resultPreserved: true, offline: true, recovered: true }, null, 2) + '\n')
     return
   }
+  if (prefix === 'onboarding') {
+    const { createCrewDeckServer } = await import('../server/app-server.mjs')
+    const dataDir = await mkdtemp(fileURLToPath(new URL('../test-install/onboarding-verify-', import.meta.url)))
+    const sandbox = join(dataDir, 'sample-repo')
+    const codexLogDir = join(dataDir, 'codex-log')
+    await Promise.all([mkdir(sandbox), mkdir(codexLogDir)])
+    const runGit = promisify(execFile)
+    await runGit('git', ['init', '-b', 'main'], { cwd: sandbox, windowsHide: true })
+    const now = new Date().toISOString()
+    await writeFile(
+      join(codexLogDir, 'rollout-onboarding-test.jsonl'),
+      [
+        { type: 'session_meta', timestamp: now, payload: { id: 'onboarding-codex-1', cwd: join(dataDir, 'unattached') } },
+        { type: 'turn_context', timestamp: now, payload: { model: 'gpt-6.2-sol' } },
+        { type: 'event_msg', timestamp: now, payload: { type: 'task_complete' } },
+      ].map(r => JSON.stringify(r)).join('\n') + '\n',
+    )
+    let pickerCalls = 0
+    isolatedServer = await createCrewDeckServer({
+      port: 0,
+      dataDir,
+      pickFolderHandler: async () => {
+        pickerCalls++
+        return { path: sandbox, canceled: false }
+      },
+    })
+    const url = isolatedServer.url + '/'
+    await send('Page.navigate', { url })
+    await waitFor(`Boolean(document.querySelector('#onboarding-dialog[open]')) && document.querySelectorAll('#onboarding-target-form .choice-tab').length === 3`, 'clean profile onboarding ready')
+    const layoutCheck = await evaluate(`(() => {
+      const dlg = document.querySelector('#onboarding-dialog');
+      const dlgRect = dlg.getBoundingClientRect();
+      const input = document.querySelector('#onboarding-director-name').getBoundingClientRect();
+      const plate = document.querySelector('#nameplate-preview').getBoundingClientRect();
+      const finish = document.querySelector('#onboarding-finish').getBoundingClientRect();
+      return {
+        kickers: dlg.querySelectorAll('.modal-kicker').length,
+        previewBelowInput: plate.top >= input.bottom - 1,
+        addedHiddenInitially: document.querySelector('#onboarding-added-list').hidden,
+        footVisible: finish.bottom <= dlgRect.bottom + 1 && finish.bottom <= window.innerHeight + 1,
+        tabs: [...dlg.querySelectorAll('.choice-tab strong')].map(n => n.textContent),
+        overflowX: dlg.scrollWidth > dlg.clientWidth + 1,
+      };
+    })()`)
+    if (layoutCheck.kickers !== 0) throw new Error(`Found eyebrow kicker in onboarding: ${layoutCheck.kickers}`)
+    if (!layoutCheck.previewBelowInput) throw new Error('Nameplate preview still sits beside input instead of grounded strip')
+    if (!layoutCheck.footVisible) throw new Error('Onboarding footer finish button is clipped below dialog')
+    if (layoutCheck.overflowX) throw new Error('Onboarding overflows horizontally')
+    await capture('final-onboarding')
+
+    await evaluate(`(() => {
+      const input = document.querySelector('#onboarding-director-name');
+      input.value = 'Minh';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`)
+    const livePreview = await evaluate(`({ tag: document.querySelector('#director-tag-preview').textContent, plate: document.querySelector('#nameplate-preview').textContent })`)
+    if (livePreview.tag !== 'Giám đốc · Minh' || livePreview.plate !== 'Phòng Minh') throw new Error(`Bad live preview: ${JSON.stringify(livePreview)}`)
+
+    await evaluate(`document.querySelector('#onboarding-target-form .inline-row button').click()`)
+    await waitFor(`document.querySelector('#wizard-repo-path')?.value === ${JSON.stringify(sandbox)}`, 'OS folder picker populated path')
+
+    await evaluate(`document.querySelectorAll('#onboarding-target-form .choice-tab')[1].click()`)
+    await waitFor(`document.querySelectorAll('#onboarding-target-form .provider-pills button').length === 4`, '4 providers visible incl. OpenCode')
+    await evaluate(`(() => {
+      const rootInput = document.querySelector('#onboarding-target-form input[type="text"]');
+      rootInput.value = ${JSON.stringify(codexLogDir)};
+      document.querySelector('#onboarding-target-form .card-actions button.secondary').click();
+    })()`)
+    await waitFor(`document.querySelector('#onboarding-target-form .test-result.ok')?.hidden === false`, 'connection test passed inside onboarding')
+    const agentTabCheck = await evaluate(`(() => {
+      const dlg = document.querySelector('#onboarding-dialog').getBoundingClientRect();
+      const foot = document.querySelector('.onboarding-foot').getBoundingClientRect();
+      const finish = document.querySelector('#onboarding-finish').getBoundingClientRect();
+      const addBtn = document.querySelector('#onboarding-target-form .card-actions button.primary');
+      addBtn.scrollIntoView({ block: 'nearest' });
+      const addRect = addBtn.getBoundingClientRect();
+      return {
+        footVisible: finish.bottom <= dlg.bottom + 1 && finish.bottom <= window.innerHeight + 1,
+        agentAddVisible: addRect.top >= dlg.top - 1 && addRect.bottom <= foot.top + 1,
+      };
+    })()`)
+    await capture('final-onboarding-agent')
+    if (!agentTabCheck.footVisible || !agentTabCheck.agentAddVisible) {
+      throw new Error(`Onboarding Agent tab buttons clipped: ${JSON.stringify(agentTabCheck)}`)
+    }
+    await evaluate(`document.querySelector('#onboarding-target-form .card-actions button.primary').click()`)
+    await waitFor(`document.querySelector('#onboarding-added-list').hidden === false && document.querySelector('#onboarding-added-list').textContent.includes('Agent:')`, 'agent added without repo')
+    await evaluate(`document.querySelector('#onboarding-finish').click()`)
+    await waitFor(`!document.querySelector('#onboarding-dialog').open`, 'onboarding completed and closed')
+
+    await send('Page.navigate', { url })
+    await waitFor(`document.querySelector('#views')?.hidden === false && document.querySelector('#director-tag strong')?.textContent === 'Minh'`, 'reloaded after onboarding with persisted director name')
+    const afterReload = await evaluate(`({ onboardingOpen: document.querySelector('#onboarding-dialog').open, name: document.querySelector('#director-tag strong').textContent })`)
+    if (afterReload.onboardingOpen) throw new Error('Onboarding reopened after completion')
+    const stateJson = await fetch(isolatedServer.url + '/api/state').then(r => r.json())
+    const repoCount = stateJson.targets.filter(t => t.kind === 'repo').length
+    const agentCount = stateJson.targets.filter(t => t.kind === 'agent').length
+    if (repoCount !== 0 || agentCount !== 1) throw new Error(`Expected 0 repos and 1 agent, got repos=${repoCount} agents=${agentCount}`)
+    await writeFile(new URL('verify-onboarding.json', output), JSON.stringify({ layoutCheck, agentTabCheck, livePreview, pickerCalls, afterReload, repoCount, agentCount }, null, 2) + '\n')
+    return
+  }
   let tauriDocHook = null
   if (prefix === 'titlebar') {
     await send('Page.enable')
