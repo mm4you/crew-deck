@@ -1,0 +1,655 @@
+import { mkdir, mkdtemp, readFile, utimes, writeFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+
+const output = new URL('../renders/', import.meta.url)
+const prefix = process.argv[2] || 'final'
+let devUrl = process.env.CREWDECK_VERIFY_URL || 'http://localhost:5186/'
+let isolatedServer
+const debugUrl = process.env.CREWDECK_CDP_URL || 'http://127.0.0.1:9226'
+const page = await fetch(`${debugUrl}/json/list`).then(r => r.json()).then(tabs => tabs.find(t => t.type === 'page'))
+if (!page) throw new Error(`No browser page at ${debugUrl}`)
+
+const socket = new WebSocket(page.webSocketDebuggerUrl)
+await new Promise((resolve, reject) => {
+  socket.addEventListener('open', resolve, { once: true })
+  socket.addEventListener('error', reject, { once: true })
+})
+const requests = new Map()
+let nextId = 0
+socket.addEventListener('message', event => {
+  const reply = JSON.parse(event.data)
+  const request = requests.get(reply.id)
+  if (!request) return
+  requests.delete(reply.id)
+  if (reply.error) request.reject(new Error(reply.error.message))
+  else request.resolve(reply.result)
+})
+function send(method, params = {}) {
+  return new Promise((resolve, reject) => {
+    const id = ++nextId
+    requests.set(id, { resolve, reject })
+    socket.send(JSON.stringify({ id, method, params }))
+  })
+}
+async function evaluate(expression) {
+  const reply = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
+  if (reply.exceptionDetails) throw new Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text)
+  return reply.result.value
+}
+
+async function waitFor(expression, label) {
+  for (let i = 0; i < 140; i++) {
+    if (await evaluate(expression)) return
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+  throw new Error(`Timed out: ${label}`)
+}
+
+async function capture(name) {
+  const { data } = await send('Page.captureScreenshot', { format: 'png' })
+  await writeFile(new URL(name + '.png', output), Buffer.from(data, 'base64'))
+  console.log(name + '.png')
+}
+
+async function verifyActivityDiff() {
+  const { createCrewDeckServer } = await import('../server/app-server.mjs')
+  const { readRepoDiff, readRepoState, validateGitRepo } = await import('../server/git-service.mjs')
+  const dataDir = await mkdtemp(fileURLToPath(new URL('../test-install/diff-verification-', import.meta.url)))
+  const sandbox = join(dataDir, 'sandbox')
+  const agentRoot = join(dataDir, 'codex-log')
+  await Promise.all([mkdir(sandbox), mkdir(agentRoot)])
+  const runGit = promisify(execFile)
+  const git = (...args) => runGit('git', args, { cwd: sandbox, windowsHide: true })
+  await git('init', '-b', 'main')
+  const tracked = 'crewdeck-board.txt'
+  const large = 'large-diff.txt'
+  const binary = 'floor-plan.bin'
+  const officeRows = layout => Array.from({ length: 65 }, (_, index) => `Workstation ${index + 1}\n${layout}\n`).join('\n')
+  const before = 'CrewDeck office\n-- layout version 1\n\n' + officeRows('Single display')
+  const after = 'CrewDeck office\n++ layout version 2\n\n' + officeRows('Dual screens and adjustable stands')
+  await Promise.all([
+    writeFile(join(sandbox, tracked), before),
+    writeFile(join(sandbox, large), 'small\n'),
+    writeFile(join(sandbox, binary), Buffer.from([0, 1, 2])),
+  ])
+  const unborn = await validateGitRepo(sandbox)
+  const initialState = await readRepoState(sandbox)
+  if (!unborn.ok || unborn.branch !== 'main' || !initialState.ok || initialState.head || !initialState.files.some(file => file.path === tracked)) {
+    throw new Error('Repository could not be monitored before its first commit')
+  }
+  await git('add', '.')
+  const staged = await readRepoDiff(sandbox, tracked)
+  if (!staged.ok || !staged.diff.includes('+CrewDeck office')) throw new Error('Could not preview a tracked file before the first commit')
+  await git('-c', 'user.name=CrewDeck Test', '-c', 'user.email=crewdeck@example.test', 'commit', '-m', 'Fixture')
+  await Promise.all([
+    writeFile(join(sandbox, tracked), after),
+    writeFile(join(sandbox, large), 'A long but ordinary text line\n'.repeat(95_000)),
+    writeFile(join(sandbox, binary), Buffer.from([0, 2, 3, 4])),
+    writeFile(join(sandbox, 'draft-100%.txt'), 'New draft\n'),
+    writeFile(join(sandbox, 'draft-100X.txt'), 'Unrelated draft\n'),
+    writeFile(join(sandbox, 'new-large-file.txt'), 'Large untracked text\n'.repeat(125_000)),
+  ])
+
+  const timestamp = new Date().toISOString()
+  const event = (id, name, args) => ({ type: 'response_item', timestamp, payload: { type: 'function_call', call_id: id, name, arguments: JSON.stringify(args) } })
+  const events = [
+    { type: 'session_meta', timestamp, payload: { id: 'fixture-bound-agent', cwd: sandbox } },
+    { type: 'turn_context', timestamp, payload: { cwd: sandbox, model: 'fixture-model' } },
+    event('read', 'read_file', { path: tracked }),
+    event('edit', 'edit_file', { path: tracked }),
+    event('command', 'exec_command', { command: 'rg -n layout' }),
+    event('browser', 'browser_navigate', { url: 'https://example.test/' }),
+  ]
+  await writeFile(join(agentRoot, 'rollout-fixture-bound-agent.jsonl'), events.map(item => JSON.stringify(item)).join('\n') + '\n')
+
+  isolatedServer = await createCrewDeckServer({ port: 0, dataDir: join(dataDir, 'profile') })
+  const store = isolatedServer.store
+  const repo = store.createTarget({ kind: 'repo', name: 'Văn phòng mẫu', config: { repoPath: sandbox } })
+  store.createTarget({ kind: 'agent', name: 'Codex thử nghiệm', provider: 'codex', config: { rootPath: agentRoot }, boundRepoId: repo.id })
+  const other = store.createTarget({ kind: 'repo', name: 'Mục tiêu khác', config: { repoPath: join(dataDir, 'missing-repo') } })
+  store.updateSettings({ onboardingCompleted: true, activeTargetId: repo.id })
+  const untrackedPreview = await fetch(`${isolatedServer.url}/api/diff?${new URLSearchParams({ repoId: repo.id, path: 'new-large-file.txt' })}`).then(response => response.json())
+  if (!untrackedPreview.untracked || !untrackedPreview.truncated || untrackedPreview.diff?.length > 40_000) throw new Error('Untracked diff exceeded the preview budget')
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+  await send('Page.navigate', { url: isolatedServer.url + '/' })
+  await waitFor(`!document.querySelector('#views')?.hidden && document.querySelector('#target-select')?.value === ${JSON.stringify(repo.id)}`, 'scoped scene ready')
+
+  async function click(selector) {
+    await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`)
+  }
+  async function search(query) {
+    await evaluate(`(() => { const input = document.querySelector('#history-search'); input.value = ${JSON.stringify(query)}; input.dispatchEvent(new Event('input')); })()`)
+  }
+  async function readyDiff() {
+    await waitFor(`document.querySelector('#diff[open][aria-busy="false"]') !== null`, 'diff response complete')
+  }
+  async function closeDiff() {
+    await click('#close-diff')
+    await waitFor(`!document.querySelector('#diff').open`, 'diff closed')
+  }
+
+  await click('[data-rail="activity"]')
+  await click('[data-filter="command"]')
+  await waitFor(`document.querySelector('#events').textContent.includes('rg -n layout') && !document.querySelector('#events').textContent.includes('Sửa tệp')`, 'command filter')
+  await click('[data-filter="browser"]')
+  await waitFor(`document.querySelector('#events').textContent.includes('Thao tác trình duyệt') && !document.querySelector('#events').textContent.includes('rg -n layout')`, 'browser filter')
+  await click('[data-filter="files"]')
+  await click('[data-source-filter="agent"]')
+  await search('ĐỌC')
+  await waitFor(`document.querySelector('#events').textContent.includes('Đọc tệp') && !document.querySelector('#events button')`, 'Unicode search and no diff on a read')
+  await search(tracked)
+  await waitFor(`document.querySelector('#events').textContent.includes('Đọc tệp') && document.querySelector('#events').textContent.includes('Sửa tệp') && document.querySelectorAll('#events button').length === 1`, 'repo search includes bound agent and links only edit')
+  await capture('final-activity-filtered')
+
+  const origin = await evaluate(`document.querySelector('#events button').closest('li').dataset.eventId`)
+  const camera = await evaluate('window.__crewdeckPerf().cameraPosition')
+  const online = { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }
+  await send('Network.enable')
+  await send('Network.emulateNetworkConditions', { ...online, latency: 700 })
+  await click('#events button')
+  await waitFor(`document.querySelector('#diff[open][aria-busy="true"]') && document.querySelector('#diff-status').textContent.includes('Đang đọc diff')`, 'diff loading state')
+  await capture('final-diff-loading')
+  await readyDiff()
+  await send('Network.emulateNetworkConditions', online)
+  const meta = await evaluate(`document.querySelector('#diff-meta').textContent`)
+  if (!meta.includes('Nhánh main') || !meta.includes('Agent báo · Codex thử nghiệm')) throw new Error('Wrong repo or attribution in diff')
+  if (!await evaluate(`document.querySelector('#diff-output .addition').textContent.includes('+++ layout version 2') && document.querySelector('#diff-output .deletion').textContent.includes('--- layout version 1')`)) {
+    throw new Error('Content beginning with + or - lost its diff color')
+  }
+  await capture('final-diff')
+  const refreshed = await evaluate(`document.querySelector('#updated').textContent`)
+  await waitFor(`document.querySelector('#updated').textContent !== ${JSON.stringify(refreshed)}`, 'live refresh with open diff')
+  const stable = await evaluate(`(() => { const before = ${JSON.stringify(camera)}; return window.__crewdeckPerf().cameraPosition.every((v, i) => Math.abs(v - before[i]) < 0.001); })()`)
+  if (!stable) throw new Error('Camera moved while diff was open')
+  if (!await evaluate(`(() => { const diff = document.querySelector('#diff-output'); diff.scrollTop = 400; return diff.scrollTop > 0; })()`)) throw new Error('Long diff does not scroll')
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+  await waitFor(`!document.querySelector('#diff').open && document.activeElement.closest('.event')?.dataset.eventId === ${JSON.stringify(origin)}`, 'Escape returns focus to the event')
+
+  await evaluate(`(() => { const select = document.querySelector('#target-select'); select.value = ${JSON.stringify(other.id)}; select.dispatchEvent(new Event('change')); })()`)
+  await waitFor(`document.querySelector('#inspector-scope-label').textContent === 'Mục tiêu khác' && document.querySelector('#events').textContent.includes('Không tìm thấy lịch sử')`, 'search reruns for the selected target')
+  await evaluate(`(() => { const select = document.querySelector('#target-select'); select.value = ${JSON.stringify(repo.id)}; select.dispatchEvent(new Event('change')); })()`)
+  await waitFor(`document.querySelector('#inspector-scope-label').textContent === 'Văn phòng mẫu' && document.querySelector('#events button')`, 'original scope restored')
+  await click('[data-source-filter="git"]')
+  await search('draft-100%')
+  await waitFor(`document.querySelector('#events').textContent.includes('draft-100%.txt') && !document.querySelector('#events').textContent.includes('draft-100X.txt')`, 'literal search and Git source filter')
+
+  await click('[data-view="board"]')
+  await click('[data-rail="git"]')
+  await waitFor(`document.querySelector('#led-summary-card').textContent.includes('Nhánh: main')`, 'LED shares the selected repo')
+  await capture('final-led-scoped')
+  await click('#files [data-path="floor-plan.bin"]')
+  await readyDiff()
+  if (!await evaluate(`document.querySelector('#diff-status').textContent.includes('Tệp nhị phân') && document.querySelector('#diff-output').hidden`)) throw new Error('Binary state missing')
+  await capture('final-diff-binary')
+  await closeDiff()
+  await click('#files [data-path="large-diff.txt"]')
+  await readyDiff()
+  if (!await evaluate(`document.querySelector('#diff-status').textContent.includes('40 KB') && !document.querySelector('#diff-output').hidden`)) throw new Error('Large diff did not yield a bounded preview')
+  await capture('final-diff-truncated')
+  await closeDiff()
+
+  await evaluate(`window.savedFileButton = document.querySelector('#files [data-path="crewdeck-board.txt"]')`)
+  await writeFile(join(sandbox, tracked), before)
+  await evaluate('savedFileButton.click()')
+  await readyDiff()
+  if (!await evaluate(`document.querySelector('#diff-status').textContent.includes('không có chênh lệch')`)) throw new Error('No changes state missing')
+  await capture('final-diff-empty')
+  await closeDiff()
+
+  await evaluate(`window.savedLargeFile = document.querySelector('#files [data-path="large-diff.txt"]')`)
+  store.updateTarget(repo.id, { config: { repoPath: join(dataDir, 'missing-repo') } })
+  await evaluate('savedLargeFile.click()')
+  await readyDiff()
+  if (!await evaluate(`document.querySelector('#diff-status').textContent.includes('Không tìm thấy thư mục repo')`)) throw new Error('Diff error recovery message missing')
+  await capture('final-diff-error')
+  await closeDiff()
+  await isolatedServer.close()
+  isolatedServer = null
+  await evaluate('savedLargeFile.click()')
+  await readyDiff()
+  if (!await evaluate(`document.querySelector('#diff-status').textContent.includes('Mất kết nối')`)) throw new Error('Diff connection loss state missing')
+  await capture('final-diff-offline')
+  await writeFile(new URL('verify-activity-diff.json', output), JSON.stringify({ scope: true, unicodeQuery: true, literalQuery: true, kindAndSourceFilters: true, fileReadSeparated: true, attribution: true, preview: true, cameraStable: stable, scroll: true, focusRestored: true, binary: true, truncated: true, untrackedPreviewBounded: true, loading: true, empty: true, error: true, offline: true }, null, 2) + '\n')
+}
+
+// Use the same furniture, lighting, and character rig as the app, with a fixed clip time and camera.
+async function preparePreview(showAssets, verifySeatExit, riggedModels, workstationPreview = false) {
+  const T = await import('three')
+  const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js')
+  const { RectAreaLightUniformsLib } = await import('three/addons/lights/RectAreaLightUniformsLib.js')
+  const { buildOfficeLayout, createSurfaces, loadOfficeAssets } = await import('/office-layout.js')
+  const { createCharacterRig, createDirectorController } = await import('/office-characters.js')
+  RectAreaLightUniformsLib.init()
+  const renderer = new T.WebGLRenderer({ antialias: true })
+  renderer.setSize(1120, 720)
+  renderer.toneMapping = T.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.1
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = T.PCFShadowMap
+  const scene = new T.Scene()
+  scene.background = new T.Color(0xc4d9e1)
+  const env = new RoomEnvironment()
+  const pmrem = new T.PMREMGenerator(renderer)
+  scene.environment = pmrem.fromScene(env, 0.04).texture
+  scene.environmentIntensity = 0.48
+  env.dispose()
+  pmrem.dispose()
+  const assets = await loadOfficeAssets(4)
+  const layout = buildOfficeLayout(scene, assets, createSurfaces(assets))
+  if (workstationPreview) {
+    document.body.replaceChildren(renderer.domElement)
+    const camera = new T.PerspectiveCamera(44, 1120 / 720, 0.05, 180)
+    const up = new T.Vector3(0, 1, 0)
+    for (const station of layout.stations) station.updateScreen(null)
+    layout.stations[0].updateScreen({ name: 'Agent kiểm thử', model: 'model-kiểm-thử', status: 'last_seen', statusText: 'Hoạt động gần nhất', repoName: 'Repo sandbox' })
+    window.renderWorkstations = (index = null) => {
+      if (index == null) {
+        camera.position.set(1.25, 2.65, 7.6)
+        camera.lookAt(2.9, 0.9, -2.1)
+      } else {
+        const station = layout.stations[index]
+        const origin = new T.Vector3(station.x, 0, station.z)
+        camera.position.copy(new T.Vector3(-0.9, 1.85, 2.05).applyAxisAngle(up, station.rotY).add(origin))
+        camera.lookAt(new T.Vector3(0, 0.88, -0.13).applyAxisAngle(up, station.rotY).add(origin))
+      }
+      renderer.render(scene, camera)
+      return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, textures: renderer.info.memory.textures }
+    }
+    return { stations: layout.stations.length }
+  }
+  if (verifySeatExit) {
+    const director = createDirectorController(scene, layout, assets.getAvatar)
+    const results = []
+    for (const id of ['lounge-sofa', 'director-guest-sofa']) {
+      const sofa = layout.interactables.find(item => item.id === id)
+      const seat = { pos: sofa.seatPos, rotY: sofa.seatRotY, standPos: sofa.standPos, pose: sofa.seatPose }
+      const { x, y, z } = sofa.standPos
+      const direction = id === 'lounge-sofa' ? -1 : 1
+      const destination = new T.Vector3(x + direction * 0.36, y, z)
+      function sit() {
+        director.teleport(sofa.standPos)
+        if (!director.sitAt(seat)) throw new Error(`${id}: could not sit`)
+        director.step(0.02, 0, 0, 0, 0)
+        if (!director.state.sitSpot || !director.state.pos.equals(sofa.seatPos)) throw new Error(`${id}: incorrect seat position`)
+      }
+      function assertExit(method) {
+        const pos = director.state.pos
+        const overlaps = layout.colliders.some(box => {
+          return !box.disabled && box.floor === sofa.floor && pos.x > box.minX - 0.28 && pos.x < box.maxX + 0.28
+            && pos.z > box.minZ - 0.28 && pos.z < box.maxZ + 0.28
+        })
+        if (director.state.sitSpot || overlaps || pos.distanceTo(sofa.seatPos) < 0.3) throw new Error(`${id}: stuck after ${method}`)
+        results.push({ id, method, clear: true, position: pos.toArray() })
+      }
+      sit()
+      director.standUp()
+      assertExit('E')
+      sit()
+      director.step(0.02, 0, direction, 0, 0)
+      if (director.state.pos.equals(sofa.standPos)) throw new Error(`${id}: keyboard did not move`)
+      assertExit('WASD')
+      sit()
+      director.walkTo(destination)
+      for (let frame = 0; frame < 20; frame++) director.step(0.02, 0, 0, 0, frame * 0.02)
+      if (director.state.pos.distanceTo(destination) > 0.17) throw new Error(`${id}: floor click did not move`)
+      assertExit('floor click')
+    }
+    return results
+  }
+  const camera = new T.PerspectiveCamera(36, 1120 / 720, 0.05, 180)
+  const up = new T.Vector3(0, 1, 0)
+  const roles = new Map()
+  const sourceModels = new Map()
+  if (riggedModels.length) {
+    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js')
+    const loader = new GLTFLoader()
+    for (const [id, base64] of riggedModels) {
+      const buffer = Uint8Array.from(atob(base64), char => char.charCodeAt(0)).buffer
+      const { scene: model, animations } = await loader.parseAsync(buffer, '/')
+      model.traverse(node => { if (/^col_/.test(node.name)) node.visible = false })
+      sourceModels.set(id, { model, animations, mixer: new T.AnimationMixer(model) })
+    }
+  } else if (showAssets) {
+    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js')
+    const loader = new GLTFLoader()
+    await Promise.all(['director', 'codex', 'antigravity'].map(async role => {
+      const { scene: source } = await loader.loadAsync(`/assets/${role}-avatar.glb`)
+      const box = new T.Box3().setFromObject(source)
+      const scale = 1.77 / (box.max.y - box.min.y)
+      source.scale.setScalar(scale)
+      source.position.y = -box.min.y * scale
+      sourceModels.set(role, source)
+    }))
+  }
+  const previewRoles = ['director', 'codex', 'antigravity', 'claude-code']
+  for (const role of previewRoles) {
+    const rig = createCharacterRig(role, assets.getAvatar)
+    rig.root.visible = false
+    scene.add(rig.root)
+    roles.set(role, rig)
+  }
+  await Promise.all(previewRoles.map(role => assets.getAvatar({ role })))
+  const desk = layout.stations[0]
+  const cases = {
+    work: ['codex', 'sit_work', desk.seatPos, desk.seatRotY, 0.8, -0.22],
+    game: ['antigravity', 'sit_game', layout.gameSeat.pos, layout.gameSeat.rotY, 0.8, 0.52],
+    nap: ['claude-code', 'sit_nap', desk.seatPos, desk.seatRotY, 0.8, -0.14],
+    movie: ['claude-code', 'sit_movie', layout.movieSeats[0].pos, layout.movieSeats[0].rotY, 0.72, 0.5],
+    coffee: ['codex', 'coffee', layout.coffeeSpot.agentWaitPos, layout.coffeeSpot.agentWaitRotY, 0.91, 0.5],
+    walk: ['director', 'walk', new T.Vector3(0.5, 0, 5.7), 0, 0.92, 0.7],
+  }
+
+  // The app keeps its own canvas. Cover it in this inspection tab without changing app state.
+  const preview = document.createElement('div')
+  preview.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#16191e'
+  preview.append(renderer.domElement)
+  document.documentElement.append(preview)
+  document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close())
+
+  window.renderCharacterPreview = (name, side) => {
+    if (riggedModels.length) {
+      scene.clear()
+      scene.add(new T.HemisphereLight(0xf1f6ff, 0xb9a584, 1.6))
+      const key = new T.DirectionalLight(0xfff0d8, 2.1)
+      key.position.set(2, 4, 3)
+      scene.add(key)
+      let x = -1.28
+      for (const { model, animations, mixer } of sourceModels.values()) {
+        mixer.stopAllAction()
+        mixer.clipAction(animations.find(clip => clip.name === name)).play()
+        mixer.setTime(side ? 0.55 : 0.25)
+        model.rotation.y = side ? -0.92 : 0.15
+        model.position.x = x
+        x += 0.85
+        scene.add(model)
+      }
+      camera.position.set(0, 1.05, 4.15)
+      camera.lookAt(0, 0.83, 0)
+      renderer.render(scene, camera)
+      return
+    }
+    if (showAssets) {
+      scene.clear()
+      scene.add(new T.HemisphereLight(0xffffff, 0x6d615b, 2))
+      const key = new T.DirectionalLight(0xfff0d8, 2.1)
+      key.position.set(2, 4, 3)
+      scene.add(key)
+      let x = -0.9
+      for (const role of ['director', 'codex', 'antigravity']) {
+        const source = sourceModels.get(role)
+        source.rotation.y = side ? Math.PI / 2 : 0
+        source.position.x = x
+        x += 0.9
+        scene.add(source)
+      }
+      camera.position.set(0, 1.05, 3.5)
+      camera.lookAt(0, 0.9, 0)
+      renderer.render(scene, camera)
+      return
+    }
+    const [role, pose, origin, yaw, height, front] = cases[name]
+    for (const rig of roles.values()) rig.root.visible = false
+    const rig = roles.get(role)
+    rig.root.visible = true
+    rig.root.position.copy(origin)
+    rig.root.rotation.y = yaw
+    for (let frame = 1; frame <= 120; frame++) rig.applyPose(pose, frame / 60, 1 / 60)
+    const standing = name === 'walk' || name === 'coffee'
+    const offset = new T.Vector3(side ? (standing ? 3.05 : 2.55) : (standing ? 2.15 : 1.85), standing ? 0.34 : 0.61, side ? front : 2.25)
+    offset.applyAxisAngle(up, yaw)
+    camera.position.copy(origin).add(offset)
+    camera.position.y += height
+    camera.lookAt(origin.x, origin.y + height, origin.z)
+    renderer.render(scene, camera)
+  }
+}
+
+async function run() {
+try {
+  await mkdir(output, { recursive: true })
+  await send('Page.enable')
+  await send('Emulation.setDeviceMetricsOverride', { width: 1120, height: 720, deviceScaleFactor: 1, mobile: false })
+  if (prefix === 'activity-diff') {
+    await verifyActivityDiff()
+    return
+  }
+  if (prefix === 'states') {
+    const { createCrewDeckServer } = await import('../server/app-server.mjs')
+    const dataDir = await mkdtemp(fileURLToPath(new URL('../test-install/state-verification-', import.meta.url)))
+    isolatedServer = await createCrewDeckServer({ port: 0, dataDir })
+    isolatedServer.store.updateSettings({ onboardingCompleted: true })
+    devUrl = isolatedServer.url + '/'
+    const normal = { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }
+    await send('Network.enable')
+    await send('Network.emulateNetworkConditions', { ...normal, latency: 400, downloadThroughput: 380_000, uploadThroughput: 380_000 })
+    await send('Page.navigate', { url: devUrl })
+    await waitFor(`!!document.querySelector('#scene-message:not([hidden])') && (document.querySelector('#scene-progress-bar')?.value ?? 0) > 0`, 'scene loading percentage')
+    const loadingPercent = await evaluate(`document.querySelector('#scene-progress-bar').value`)
+    await capture('final-state-loading')
+    await send('Network.emulateNetworkConditions', normal)
+    await waitFor(`Boolean(document.querySelector('#office canvas')) && document.querySelector('#views')?.hidden === false`, '3D scene ready')
+    if (!(await evaluate(`document.querySelector('#scene-progress-bar').value === 100`))) throw new Error('Loading did not complete at 100%')
+    await evaluate(`document.querySelector('[data-rail="overview"]').click()`)
+    await waitFor(`document.querySelector('#overview-targets')?.textContent.includes('Chưa có mục tiêu')`, 'empty target state')
+    await capture('final-state-empty')
+
+    const target = isolatedServer.store.createTarget({ kind: 'repo', name: 'Repo kiểm tra lỗi', config: { repoPath: dataDir + '/missing-repo' } })
+    isolatedServer.store.updateSettings({ activeTargetId: target.id })
+    await evaluate(`document.querySelector('[data-rail="git"]').click(); document.querySelector('#refresh').click()`)
+    await waitFor(`document.querySelector('#files')?.textContent.includes('Chưa đọc được thay đổi Git')`, 'repository error state')
+    if (!await evaluate(`document.querySelector('#led-summary-card').textContent.includes('Chưa đọc được Git') && !document.querySelector('#file-count').textContent`)) {
+      throw new Error('Git summary implies a successful read when the repository failed')
+    }
+    await capture('final-state-error')
+
+    const port = isolatedServer.port
+    await isolatedServer.close()
+    isolatedServer = null
+    await evaluate(`document.querySelector('#refresh').click()`)
+    await waitFor(`document.querySelector('#updated')?.textContent === 'Mất kết nối'`, 'offline state')
+    await capture('final-state-offline')
+    isolatedServer = await createCrewDeckServer({ port, dataDir })
+    await waitFor(`document.querySelector('#updated')?.textContent.startsWith('Cập nhật')`, 'automatic reconnect')
+    await writeFile(new URL('verify-app-states.json', output), JSON.stringify({ loadingPercent, completedPercent: 100, empty: true, repoError: true, offline: true, recovered: true }, null, 2) + '\n')
+
+    const rootPath = dataDir + '/codex-fixture'
+    const pinnedId = 'd648af43-1804-49bf-bc81-37075a1782b3'
+    const pinnedPath = `${rootPath}/rollout-verified-${pinnedId}.jsonl`
+    await mkdir(rootPath)
+    const timestamp = new Date().toISOString()
+    const sessionRows = (id, model, task) => [
+      { type: 'session_meta', timestamp, payload: { id, cwd: dataDir } },
+      { type: 'turn_context', timestamp, payload: { model, cwd: dataDir } },
+      { type: 'event_msg', timestamp, payload: { type: task } },
+    ].map(row => JSON.stringify(row)).join('\n') + '\n'
+    await writeFile(pinnedPath, sessionRows(pinnedId, 'model-cua-phien-da-chon', 'task_started'))
+    await utimes(pinnedPath, 946684800, 946684800)
+    await Promise.all(Array.from({ length: 16 }, (_, index) => {
+      const id = `recent-${index}`
+      return writeFile(`${rootPath}/rollout-${id}.jsonl`, sessionRows(id, 'model-cua-phien-moi', 'task_started'))
+    }))
+    const unavailable = await fetch(isolatedServer.url + '/api/test-connection', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'codex', rootPath, sessionId: 'nonexistent-pinned-session' }),
+    }).then(response => response.json())
+    if (unavailable.ok !== false) throw new Error('Connection test used another session when the pinned one was missing')
+    isolatedServer.store.createTarget({ kind: 'session', name: 'Codex · phiên đã chọn', provider: 'codex', config: { rootPath, sessionId: pinnedId } })
+    isolatedServer.store.createTarget({ kind: 'agent', name: 'Codex · phiên tự động', provider: 'codex', config: { rootPath } })
+    isolatedServer.store.updateSettings({ activeTargetId: 'overview' })
+    await evaluate(`document.querySelector('[data-rail="agents"]').click(); document.querySelector('#refresh').click()`)
+    await waitFor(`document.querySelector('#agent-cards').children.length === 2`, 'agent rows loaded')
+    await evaluate(`(() => {
+      window.verifiedAgentRow = [...document.querySelectorAll('.agent-card')].find(row => row.querySelector('[data-field="sessionId"]').textContent === ${JSON.stringify(pinnedId)});
+      if (!verifiedAgentRow || verifiedAgentRow.querySelector('[data-field="model"]').textContent !== 'model-cua-phien-da-chon') throw new Error('Wrong model for pinned session');
+      const details = verifiedAgentRow.querySelector('details');
+      if (!details.querySelector('[data-field="filePath"]').textContent.endsWith(${JSON.stringify(`rollout-verified-${pinnedId}.jsonl`)})) throw new Error('Wrong source log');
+      details.open = true;
+      verifiedAgentRow.querySelector('.agent-test').click();
+      details.querySelector('summary').focus();
+    })()`)
+    await waitFor(`verifiedAgentRow.querySelector('.agent-test-output.ok')?.textContent.includes('model-cua-phien-da-chon')`, 'connection test reads selected session')
+    await writeFile(pinnedPath, sessionRows(pinnedId, 'model-cua-phien-da-chon', 'task_complete'))
+    await waitFor(`verifiedAgentRow.querySelector('[data-field="status"]').textContent === 'Đang rảnh'`, 'agent updates in place on automatic refresh')
+    if (!await evaluate(`verifiedAgentRow.isConnected && verifiedAgentRow.querySelector('details').open && document.activeElement === verifiedAgentRow.querySelector('summary') && !verifiedAgentRow.querySelector('.agent-test-output').hidden`)) {
+      throw new Error('Automatic refresh interrupted the open source details, focus, or result')
+    }
+    await capture('final-agent-source-verified')
+    await isolatedServer.close()
+    isolatedServer = null
+    await evaluate(`document.querySelector('#refresh').click()`)
+    await waitFor(`verifiedAgentRow.querySelector('[data-field="status"]').textContent === 'Mất kết nối'`, 'agent marks prior state offline')
+    await capture('final-agent-source-offline')
+    isolatedServer = await createCrewDeckServer({ port, dataDir })
+    await waitFor(`verifiedAgentRow.querySelector('[data-field="status"]').textContent === 'Đang rảnh'`, 'agent resumes after automatic reconnect')
+    await writeFile(new URL('verify-agent-panel.json', output), JSON.stringify({ pinnedSession: true, missingPinnedSessionRejected: true, exactModelAndSource: true, automaticUpdate: true, detailsAndFocusPreserved: true, resultPreserved: true, offline: true, recovered: true }, null, 2) + '\n')
+    return
+  }
+  await send('Page.navigate', { url: devUrl })
+  for (let i = 0; i < 100; i++) {
+    const ready = await evaluate(`location.href === ${JSON.stringify(devUrl)} && document.readyState === 'complete'`)
+    if (ready) break
+    if (i === 99) throw new Error(`Page did not load: ${devUrl}`)
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+  if (prefix === 'workstations-before' || prefix === 'workstations-after') {
+    const preview = await evaluate(`(${preparePreview})(false, false, [], true)`)
+    const views = {}
+    for (const [name, index] of [['overview', null], ['river', 0], ['collaboration', 4], ['studio', 10]]) {
+      views[name] = await evaluate(`window.renderWorkstations(${index})`)
+      await capture(`${prefix}-${name}`)
+    }
+    await writeFile(new URL(`${prefix}.json`, output), JSON.stringify({ ...preview, views }, null, 2) + '\n')
+    return
+  }
+  if (prefix === 'sample-office') {
+    await waitFor(`!document.querySelector('#views')?.hidden && document.querySelector('#target-select')?.selectedOptions[0]?.textContent.includes('Văn phòng mẫu')`, 'sample office ready')
+    await evaluate(`document.querySelector('[data-rail="activity"]').click()`)
+    await waitFor(`document.querySelector('#events').textContent.includes('Đọc tệp') && document.querySelector('#events button')`, 'sample activity ready')
+    await capture('sample-office-activity')
+    await evaluate(`document.querySelector('#events button[aria-label="Xem diff sample.js"]').click()`)
+    await waitFor(`document.querySelector('#diff-output').textContent.includes('+export const soManHinh = 2')`, 'sample Git diff ready')
+    await capture('sample-office-diff')
+    return
+  }
+  const showAssets = prefix === 'source'
+  const verifySeatExit = prefix === 'seat-exit'
+  const officeViews = prefix === 'office'
+  const verifyNavigation = prefix === 'navigation'
+  const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
+    const file = await readFile(new URL(`../test-install/avatar-assets/${id}.glb`, import.meta.url))
+    return [id, file.toString('base64')]
+  })) : []
+  if (officeViews || verifyNavigation) {
+    for (let i = 0; i < 100; i++) {
+      if (await evaluate(`Boolean(document.querySelector('#office canvas')) && !document.querySelector('#views')?.hidden`)) break
+      if (i === 99) throw new Error('Office canvas did not load')
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+  }
+  if (verifyNavigation) {
+    await waitFor(`document.querySelector('#updated')?.textContent.startsWith('Cập nhật')`, 'monitor data ready')
+    const report = []
+    for (const [width, height] of [[1280, 720], [1920, 1080]]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+      const result = await evaluate(`(() => {
+        document.querySelectorAll('dialog[open]').forEach(item => item.close());
+        const rail = [...document.querySelectorAll('[data-rail]')];
+        const scene = document.querySelector('.scene');
+        const inspector = document.querySelector('#inspector');
+        const body = document.querySelector('#inspector-body');
+        const fullSceneWidth = scene.clientWidth;
+        if (!inspector.hidden || fullSceneWidth < innerWidth - 50) throw new Error('The office should open without a panel');
+        for (const item of rail) {
+          item.click();
+          const active = [...document.querySelectorAll('.inspector-section:not([hidden])')];
+          if (active.length !== 1 || active[0].id !== 'panel-' + item.dataset.rail) throw new Error('Wrong panel: ' + item.dataset.rail);
+          if (document.querySelector('#inspector-title').textContent !== item.getAttribute('aria-label')) throw new Error('Wrong pane heading');
+          if (body.scrollWidth > body.clientWidth + 1) throw new Error('Panel overflows horizontally: ' + item.dataset.rail);
+        }
+        document.querySelector('[data-rail="overview"]').click();
+        const camera = document.querySelector('#views');
+        if (document.querySelector('.panel-nav, .titlebar #views, .titlebar #daylight-toggle, #inspect-toggle') || camera.getBoundingClientRect().top < scene.getBoundingClientRect().bottom) {
+          throw new Error('Duplicate navigation or camera controls covering the viewport');
+        }
+        const headingTop = document.querySelector('.inspector-status').getBoundingClientRect().top;
+        body.scrollTop = 120;
+        if (document.querySelector('.inspector-status').getBoundingClientRect().top !== headingTop) throw new Error('Status scrolled out of the dock header');
+        body.scrollTop = 0;
+        const first = camera.querySelector('button');
+        first.focus();
+        return { width: innerWidth, height: innerHeight, fullSceneWidth, sceneWidth: scene.clientWidth, rail: rail.length, camera: camera.children.length };
+      })()`)
+      const order = [await evaluate('document.activeElement.dataset.view')]
+      for (let i = 1; i < result.camera; i++) {
+        await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+        order.push(await evaluate('document.activeElement.dataset.view'))
+      }
+      if (order.join(',') !== 'entrance,agents,director,board,river') throw new Error(`Unexpected tab order: ${order}`)
+      report.push({ ...result, order })
+      const { data } = await send('Page.captureScreenshot', { format: 'png' })
+      const filename = width === 1280 ? 'final-dock-overview.png' : 'final-dock-overview-wide.png'
+      await writeFile(new URL(filename, output), Buffer.from(data, 'base64'))
+      if (width === 1280) {
+        for (const [panel, suffix] of [['agents', 'agents'], ['git', 'led'], ['activity', 'log']]) {
+          await evaluate(`document.querySelector('[data-rail="${panel}"]').click()`)
+          await capture(`final-dock-${suffix}`)
+        }
+      }
+      await evaluate(`document.querySelector('#inspect-close').click()`)
+      if (width === 1280) await capture('final-desktop-workspace')
+    }
+    await evaluate(`document.querySelector('#settings-open').click()`)
+    const settingsPages = await evaluate(`(() => {
+      const buttons = [...document.querySelectorAll('[data-settings-section]')];
+      for (const button of buttons) {
+        button.click();
+        const visible = [...document.querySelectorAll('.settings-page:not([hidden])')];
+        if (visible.length !== 1 || visible[0].id !== button.getAttribute('aria-controls')) throw new Error('Wrong settings page');
+      }
+      buttons.find(button => button.dataset.settingsSection === 'controls').click();
+      return buttons.map(button => button.dataset.settingsSection);
+    })()`)
+    await capture('final-settings')
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    await waitFor(`!document.querySelector('#settings-dialog').open`, 'Escape closes settings')
+    await writeFile(new URL('verify-desktop-navigation.json', output), JSON.stringify({ workspace: report, settingsPages }, null, 2) + '\n')
+  }
+  if (officeViews) {
+    for (const view of ['entrance', 'agents', 'director', 'river']) {
+      await evaluate(`document.querySelector('[data-view="${view}"]').click()`)
+      await new Promise(resolve => setTimeout(resolve, 1350))
+      const { data } = await send('Page.captureScreenshot', { format: 'png' })
+      const filename = `verify-office-${view}.png`
+      await writeFile(new URL(filename, output), Buffer.from(data, 'base64'))
+      console.log(filename)
+    }
+  }
+  const preview = officeViews || verifyNavigation ? null : await evaluate(`(${preparePreview})(${showAssets}, ${verifySeatExit}, ${JSON.stringify(riggedModels)})`)
+  if (verifySeatExit) {
+    const report = JSON.stringify(preview, null, 2) + '\n'
+    await writeFile(new URL('verify-seat-exit.json', output), report)
+    console.log(report)
+  }
+  const poses = verifySeatExit || officeViews || verifyNavigation ? [] : riggedModels.length ? ['idle', 'walk', 'sit_desk'] : showAssets ? ['walk'] : ['work', 'game', 'nap', 'movie', 'coffee', 'walk']
+  for (const name of poses) {
+    for (const side of [false, true]) {
+      await evaluate(`renderCharacterPreview(${JSON.stringify(name)}, ${side})`)
+      const { data } = await send('Page.captureScreenshot', { format: 'png' })
+      const file = `${prefix}-${name === 'walk' ? name : `pose-${name}`}${side ? '-side' : ''}.png`
+      await writeFile(new URL(file, output), Buffer.from(data, 'base64'))
+      console.log(file)
+    }
+  }
+} finally {
+  socket.close()
+  await isolatedServer?.close()
+}
+}
+
+await run()

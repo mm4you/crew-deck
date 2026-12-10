@@ -1,0 +1,59 @@
+{
+  "measuredAt": "2026-12-10T09:23:07.849Z",
+  "gpu": {
+    "renderer": "ANGLE (Intel, Intel(R) Graphics (0x0000A7AB) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "vendor": "Google Inc. (Intel)",
+    "dpr": 1,
+    "viewport": [
+      1440,
+      900
+    ]
+  },
+  "rendererStats": null,
+  "scenarios": {
+    "walk": {
+      "count": 209,
+      "avgFps": 68.4,
+      "low1Fps": 28.8,
+      "avgMs": 14.62,
+      "p95Ms": 27.7,
+      "maxMs": 48.5
+    },
+    "cameraOrbit": {
+      "count": 523,
+      "avgFps": 91.2,
+      "low1Fps": 36.2,
+      "avgMs": 10.96,
+      "p95Ms": 15.4,
+      "maxMs": 34.7
+    },
+    "floorSwitch": {
+      "count": 476,
+      "avgFps": 128.8,
+      "low1Fps": 71.9,
+      "avgMs": 7.76,
+      "p95Ms": 7.1,
+      "maxMs": 270.8,
+      "totalMs": 3703
+    },
+    "multiAgentLoop": {
+      "count": 861,
+      "avgFps": 143.5,
+      "low1Fps": 131.6,
+      "avgMs": 6.97,
+      "p95Ms": 7.1,
+      "maxMs": 20.7
+    },
+    "diffAndBackgroundPoll": {
+      "count": 70,
+      "avgFps": 140.1,
+      "low1Fps": 48.5,
+      "avgMs": 7.14,
+      "p95Ms": 7.1,
+      "maxMs": 20.6,
+      "inspectorOpenMs": 235,
+      "diffLatencyMs": null
+    }
+  },
+  "issues": []
+}

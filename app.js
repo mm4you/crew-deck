@@ -1,0 +1,1241 @@
+const $ = id => document.getElementById(id)
+const timeFmt = new Intl.DateTimeFormat('vi-VN', {
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  timeZone: 'Asia/Ho_Chi_Minh',
+})
+const dateTimeFmt = new Intl.DateTimeFormat('vi-VN', {
+  day: '2-digit',
+  month: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Asia/Ho_Chi_Minh',
+})
+
+const fmtTime = at => (at && Number.isFinite(Date.parse(at)) ? timeFmt.format(new Date(at)) : 'Chưa có tín hiệu')
+const fmtDateTime = at => (at && Number.isFinite(Date.parse(at)) ? dateTimeFmt.format(new Date(at)) : 'Chưa có tín hiệu')
+
+let state = null
+let office = null
+let pendingFetch = false
+let refreshGeneration = 0
+let activePanel = 'overview'
+let kindFilter = 'all'
+let sourceFilter = 'all'
+let searchQuery = ''
+let historySearch = null
+let historyRequest = null
+let diffRequest = null
+let currentView = 'entrance'
+let nightMode = false
+let onboardingOpenedOnce = false
+let returnFocusEl = null
+
+function el(tag, text = '', className = '') {
+  const node = document.createElement(tag)
+  if (text) node.textContent = text
+  if (className) node.className = className
+  return node
+}
+
+async function apiJson(url, opts = {}) {
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    ...opts,
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const error = new Error(data.error || `Lỗi HTTP ${res.status}`)
+    error.status = res.status
+    throw error
+  }
+  return data
+}
+
+function showTransientNotice(msg, isError = false) {
+  const box = $('notice')
+  box.textContent = msg
+  box.classList.toggle('error', isError)
+  box.hidden = false
+}
+
+function statusPillInfo(target) {
+  if (target.paused) return { cls: 'warn', text: 'Đang tạm dừng' }
+  if (target.kind === 'repo') {
+    if (!target.live?.ok) return { cls: 'err', text: 'Lỗi đọc Git' }
+    const n = target.live.files?.length || 0
+    return n > 0 ? { cls: 'live', text: `${n} thay đổi` } : { cls: '', text: 'Worktree sạch' }
+  }
+  const st = target.live?.status || 'no_signal'
+  if (st === 'working') return { cls: 'live', text: 'Đang làm việc' }
+  if (st === 'idle') return { cls: 'warn', text: 'Đang rảnh' }
+  if (st === 'last_seen') return { cls: '', text: `Hoạt động gần nhất ${fmtTime(target.live?.lastEventAt)}` }
+  return { cls: 'err', text: 'Chưa có tín hiệu' }
+}
+
+function updateDirectorDisplays(name) {
+  const clean = (name || '').trim() || 'Giám đốc'
+  const roomLabel = name?.trim() ? `Phòng ${clean}` : 'Phòng Giám đốc'
+  $('view-director-btn').textContent = roomLabel
+  $('view-director-btn').title = roomLabel
+  $('director-tag').querySelector('strong').textContent = clean
+  office?.setDirectorName(clean)
+  if (currentView === 'director') $('title').textContent = roomLabel
+}
+
+function syncTargetSwitcher(next) {
+  const select = $('target-select')
+  const prev = next.activeTargetId || 'overview'
+  const opts = [new Option('Tổng quan mục tiêu', 'overview')]
+  for (const t of next.targets) {
+    const kindPrefix = t.kind === 'repo' ? 'Repo' : t.kind === 'session' ? 'Phiên' : 'Agent'
+    const suffix = t.paused ? ' (tạm dừng)' : ''
+    opts.push(new Option(`${kindPrefix}: ${t.name}${suffix}`, t.id))
+  }
+  select.replaceChildren(...opts)
+  select.value = prev
+}
+
+function renderOverview(next) {
+  const wrap = $('overview-targets')
+  $('overview-metric-targets').textContent = String(next.targets.length)
+  $('overview-metric-agents').textContent = String(next.sceneAgents.filter(agent => agent.status === 'working').length)
+  $('overview-metric-files').textContent = String(next.targets.reduce((count, target) =>
+    count + (target.kind === 'repo' && !target.paused ? target.live?.files?.length ?? 0 : 0), 0))
+  if (!next.targets.length) {
+    const empty = el('div', '', 'target-card')
+    empty.append(
+      el('strong', 'Chưa có mục tiêu theo dõi nào'),
+      el('span', 'Chọn Thêm mục tiêu trên thanh tiêu đề để theo dõi repo, agent hoặc phiên làm việc.', 'muted-meta'),
+    )
+    wrap.replaceChildren(empty)
+  } else {
+    wrap.replaceChildren(
+      ...next.targets.map(t => {
+        const card = el('button', '', `target-card${next.activeTargetId === t.id ? ' active' : ''}`)
+        card.type = 'button'
+        const top = el('div', '', 'card-top')
+        const pill = statusPillInfo(t)
+        top.append(el('strong', t.name), el('span', pill.text, `pill ${pill.cls}`))
+
+        const sub =
+          t.kind === 'repo'
+            ? `Repo · ${t.live?.branch || '—'} · ${t.config?.repoPath || ''}`
+            : `${t.kind === 'session' ? 'Phiên' : 'Agent'} · ${t.live?.model || 'Chưa rõ model'} · ${t.resolvedBoundRepoName || 'Chưa gắn repo'}`
+        card.append(top, el('span', sub, 'muted-meta'))
+        card.addEventListener('click', () => selectTarget(t.id))
+        return card
+      }),
+    )
+  }
+
+  const recent = (next.filtered?.events || []).slice(0, 12)
+  $('overview-activity-count').textContent = recent.length ? `${recent.length} gần đây` : ''
+  renderEventList('overview-events', recent, 'Chưa có hoạt động nào được ghi nhận ở mục tiêu đang chọn.')
+}
+
+const agentCards = new Map()
+
+function createAgentCard(targetId) {
+  const root = $('agent-card-template').content.firstElementChild.cloneNode(true)
+  const fields = Object.fromEntries([...root.querySelectorAll('[data-field]')].map(node => [node.dataset.field, node]))
+  const repoSelect = root.querySelector('.agent-repo-select')
+  const testButton = root.querySelector('.agent-test')
+  const testOutput = root.querySelector('.agent-test-output')
+  const bindingError = root.querySelector('.agent-binding-error')
+  const card = { root, fields, repoSelect, testOutput, bindingPending: false }
+
+  repoSelect.addEventListener('change', async () => {
+    card.bindingPending = true
+    repoSelect.disabled = true
+    bindingError.hidden = true
+    try {
+      await apiJson(`/api/targets/${encodeURIComponent(targetId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ boundRepoId: repoSelect.value || null }),
+      })
+      await refresh(true)
+    } catch (err) {
+      bindingError.textContent = `Không lưu được repo. ${err.message}`
+      bindingError.hidden = false
+    } finally {
+      card.bindingPending = false
+      repoSelect.disabled = false
+      repoSelect.value = state?.targets.find(target => target.id === targetId)?.boundRepoId || ''
+    }
+  })
+
+  testButton.addEventListener('click', async () => {
+    const target = state?.targets.find(item => item.id === targetId)
+    if (!target) return
+    const sourceKey = card.sourceKey
+    testButton.disabled = true
+    testOutput.className = 'test-result agent-test-output'
+    testOutput.textContent = 'Đang kiểm tra kết nối…'
+    testOutput.hidden = false
+    try {
+      const result = await apiJson('/api/test-connection', {
+        method: 'POST',
+        body: JSON.stringify({
+          provider: target.provider,
+          rootPath: target.config?.rootPath || '',
+          sessionId: target.kind === 'session' ? target.config?.sessionId : undefined,
+        }),
+      })
+      if (card.sourceKey !== sourceKey) return
+      testOutput.classList.add(result.ok ? 'ok' : 'fail')
+      const sessionId = result.sessionId || result.latestSessionId
+      testOutput.textContent = result.ok
+        ? `Kiểm tra lúc ${fmtTime(new Date().toISOString())}. ${result.message}${sessionId ? ` Phiên ${sessionId}.` : ''} Model ${result.model || 'chưa rõ'} · Sự kiện cuối ${fmtDateTime(result.lastEventAt)}`
+        : [result.error, result.hint].filter(Boolean).join(' ')
+    } catch (err) {
+      if (card.sourceKey !== sourceKey) return
+      testOutput.classList.add('fail')
+      testOutput.textContent = err.message
+    } finally {
+      testButton.disabled = false
+    }
+  })
+  return card
+}
+
+function renderAgentCards(next, connectionError = '') {
+  const list = next.filtered?.agents ?? next.targets.filter(t => t.kind === 'agent' || t.kind === 'session')
+  const repos = next.targets.filter(t => t.kind === 'repo').map(repo => [repo.id, repo.name])
+  const providers = new Map((next.providers || []).map(provider => [provider.provider, provider]))
+  const container = $('agent-cards')
+  $('agent-summary-count').textContent = list.length ? `${list.length} nguồn đã thêm` : 'Chưa có nguồn agent trong mục tiêu này'
+  $('agent-empty').hidden = list.length > 0
+
+  const ids = new Set(list.map(target => target.id))
+  for (const [id, card] of agentCards) {
+    if (ids.has(id)) continue
+    card.root.remove()
+    agentCards.delete(id)
+  }
+
+  const optionsKey = JSON.stringify(repos)
+  for (const [index, target] of list.entries()) {
+    let card = agentCards.get(target.id)
+    if (!card) {
+      card = createAgentCard(target.id)
+      agentCards.set(target.id, card)
+    }
+    if (container.children[index] !== card.root) container.insertBefore(card.root, container.children[index] ?? null)
+
+    const live = target.live || {}
+    const doc = providers.get(target.provider)
+    const providerLabel = doc?.label || target.provider
+    const sessionId = live.sessionId || target.config?.sessionId
+    const files = [...new Set([live.filePath, live.metadataPath].filter(Boolean))]
+    const sourceKey = JSON.stringify([target.provider, target.config?.rootPath, target.config?.sessionId])
+    if (sourceKey !== card.sourceKey) {
+      card.sourceKey = sourceKey
+      card.testOutput.hidden = true
+      card.root.querySelector('.tracked-events').replaceChildren(...(doc?.eventsTracked || []).map(event => el('li', event)))
+    }
+
+    const pill = connectionError && !target.paused ? { cls: 'err', text: connectionError } : statusPillInfo(target)
+    card.fields.status.className = `pill ${pill.cls}`
+    card.testOutput.classList.toggle('stale', Boolean(connectionError))
+    const values = {
+      name: target.name,
+      status: pill.text,
+      source: [providerLabel === target.name ? '' : providerLabel, target.paused ? 'Tạm dừng đọc' : files.length ? 'Log cục bộ' : 'Chưa xác nhận tệp log'].filter(Boolean).join(' · '),
+      model: live.model || 'Chưa rõ',
+      session: live.title || (sessionId ? 'Phiên đã chọn' : 'Chưa có phiên'),
+      lastEvent: fmtDateTime(live.lastEventAt),
+      repo: target.resolvedBoundRepoName
+        ? `${target.resolvedBoundRepoName} ${target.bindingMode === 'auto' ? '(tự ghép)' : '(gắn thủ công)'}`
+        : 'Chưa gắn repo',
+      error: live.error || '',
+      sessionId: sessionId || '—',
+      filePath: files.join('\n') || '—',
+      rootPath: target.config?.rootPath || doc?.defaultRoots?.join('\n') || doc?.defaultRoot || '—',
+      cwd: live.cwd || '—',
+      config: doc?.configRequired || '',
+    }
+    for (const [key, value] of Object.entries(values)) {
+      if (card.fields[key].textContent !== value) card.fields[key].textContent = value
+    }
+    card.fields.session.title = values.session
+    card.fields.error.hidden = !values.error
+
+    const select = card.repoSelect
+    select.setAttribute('aria-label', `Gắn repo cho ${target.name}`)
+    if (card.optionsKey !== optionsKey) {
+      select.replaceChildren(new Option('Tự ghép repo theo thư mục', ''), ...repos.map(([id, name]) => new Option(name, id)))
+      card.optionsKey = optionsKey
+    }
+    if (!card.bindingPending && select.value !== (target.boundRepoId || '')) select.value = target.boundRepoId || ''
+  }
+}
+
+function renderGitPanel(next) {
+  const b = next.board || {}
+  const ledCard = $('led-summary-card')
+  ledCard.replaceChildren(
+    el('div', '', 'card-top'),
+    el('p', [`Nhánh: ${b.branch || '—'}`, b.countText].filter(Boolean).join(' · '), 'muted-meta'),
+    el('p', `Thay đổi gần nhất: ${b.fileText || '—'}`, 'workspace'),
+  )
+  ledCard.firstChild.append(el('strong', 'Nội dung bảng LED'))
+  if (b.fileSource) ledCard.append(el('span', b.fileSource, `attr-badge ${b.fileSource.startsWith('Agent') ? 'agent' : 'git'}`))
+
+  const repos = next.filtered?.repos || []
+  const files = next.filtered?.files || []
+  const commits = next.filtered?.commits || []
+
+  const readCount = repos.filter(repo => !repo.paused && repo.live?.ok).length
+  const failedRepos = repos.filter(repo => !repo.paused && !repo.live?.ok)
+  $('file-count').textContent = readCount ? `${files.length} tệp trong ${readCount} repo đã đọc` : ''
+  $('workspace').textContent = repos.length
+    ? repos.map(r => `${r.name} (${r.live?.branch || '?'}) · ${r.config?.repoPath || ''}`).join(' | ')
+    : 'Mục tiêu hiện tại chưa gắn thư mục Git nào.'
+  $('head-commit').textContent = commits[0] ? `HEAD: ${commits[0].hash} · ${commits[0].title}` : ''
+
+  const activeFile = $('files').contains(document.activeElement) ? document.activeElement.dataset.path : ''
+  const fileItems = files.map(f => {
+    const row = el('li', '', 'file')
+    row.append(el('span', f.status))
+    if (!f.protected && f.repoId) {
+      const btn = el('button')
+      btn.type = 'button'
+      btn.dataset.path = f.path
+      btn.setAttribute('aria-label', `Xem diff ${f.path}`)
+      btn.append(el('span', f.path), el('span', 'Xem diff', 'file-action'))
+      btn.addEventListener('click', () => openDiffModal(f, btn))
+      row.append(btn)
+    } else {
+      row.append(el('span', `${f.path} (được bảo vệ)`, 'file-name'))
+    }
+    const badge = el(
+      'span',
+      f.attribution === 'agent' ? `Agent báo · ${f.attributedAgent?.name || 'Agent'}` : 'Git phát hiện · chưa xác định agent',
+      `attr-badge ${f.attribution === 'agent' ? 'agent' : 'git'}`,
+    )
+    row.append(badge)
+    return row
+  })
+
+  if (failedRepos.length) {
+    fileItems.unshift(el('li', `Chưa đọc được thay đổi Git ở ${failedRepos.map(repo => repo.name).join(', ')}. Kiểm tra đường dẫn repo trong Cài đặt rồi làm mới.`, 'empty'))
+  }
+  if (!fileItems.length) {
+    const message = readCount ? 'Không có thay đổi chưa commit ở các repo đã đọc.'
+      : repos.length ? 'Các repo đang tạm dừng.' : 'Gắn repo cho mục tiêu này để xem tệp và diff.'
+    fileItems.push(el('li', message, 'empty'))
+  }
+  $('files').replaceChildren(...fileItems)
+  if (activeFile) [...$('files').querySelectorAll('button')].find(button => button.dataset.path === activeFile)?.focus({ preventScroll: true })
+
+  const commitItems = commits.map(c => {
+    const li = el('li')
+    li.append(el('code', c.hash), el('span', `${c.title}`), el('time', fmtTime(c.at)))
+    return li
+  })
+  $('commits').replaceChildren(...(commitItems.length ? commitItems
+    : [el('li', failedRepos.length ? 'Chưa xác nhận được lịch sử commit.' : 'Chưa có lịch sử commit cho mục tiêu này.', 'empty')]))
+}
+
+function renderEventList(containerId, items, emptyMessage) {
+  const ul = $(containerId)
+  const focusId = ul.contains(document.activeElement) ? document.activeElement.closest('.event')?.dataset.eventId : ''
+  if (!items.length) {
+    ul.replaceChildren(el('li', emptyMessage, 'empty'))
+    return
+  }
+  ul.replaceChildren(
+    ...items.map(ev => {
+      const li = el('li', '', 'event')
+      li.dataset.eventId = ev.id
+      li.dataset.attribution = ev.attribution || 'agent'
+      const marker = el('i')
+      marker.setAttribute('aria-hidden', 'true')
+      const body = el('div')
+      body.append(el('strong', ev.title || 'Sự kiện'))
+      if (ev.filePath || ev.detail) body.append(el('small', ev.filePath || ev.detail))
+      const meta = el('div', '', 'ev-meta')
+      meta.append(
+        el(
+          'span',
+          ev.attribution === 'git' ? 'Git phát hiện · chưa xác định agent' : `Agent báo · ${ev.targetName || ev.provider || 'Agent'}`,
+          `attr-badge ${ev.attribution === 'git' ? 'git' : 'agent'}`,
+        ),
+      )
+      if (ev.model) meta.append(el('span', ev.model, 'pill'))
+      if (ev.diffFile) {
+        const diffBtn = el('button', 'Xem diff', 'secondary small-btn')
+        diffBtn.type = 'button'
+        diffBtn.setAttribute('aria-label', `Xem diff ${ev.diffFile.path}`)
+        diffBtn.addEventListener('click', () => openDiffModal(ev.diffFile, diffBtn))
+        meta.append(diffBtn)
+      }
+      body.append(meta)
+      li.append(el('time', fmtTime(ev.at)), marker, body)
+      return li
+    }),
+  )
+  if (focusId) [...ul.children].find(row => row.dataset.eventId === focusId)?.querySelector('button')?.focus({ preventScroll: true })
+}
+
+function renderLogsPanel(next) {
+  const key = historyKey(next)
+  const result = key && historySearch?.key === key ? historySearch : null
+  const status = $('log-status')
+  const pending = key && !result
+  status.textContent = pending ? 'Đang tìm trong nhật ký…' : result?.error || ''
+  status.hidden = !status.textContent
+  if (!status.hidden) {
+    $('event-count').textContent = ''
+    $('events').replaceChildren()
+    return
+  }
+
+  const base = result?.items || next.filtered?.events || []
+  const filtered = base
+    .filter(ev => kindFilter === 'all' || ev.kind === kindFilter)
+    .filter(ev => sourceFilter === 'all' || (ev.attribution || 'agent') === sourceFilter)
+
+  $('event-count').textContent = `${filtered.length} sự kiện`
+  renderEventList(
+    'events',
+    filtered,
+    searchQuery.trim()
+      ? 'Không tìm thấy lịch sử khớp từ khóa.'
+      : 'Chưa có sự kiện nào ở bộ lọc này.',
+  )
+}
+
+function renderChecklist(next) {
+  const items = next.checklist || []
+  const doneCount = items.filter(i => i.done).length
+  $('office-progress').textContent = items.length ? `${doneCount}/${items.length} hoàn thành` : 'Chưa có dữ liệu'
+  $('office-checklist-items').replaceChildren(
+    ...(items.length
+      ? items.map(item => {
+          const li = el('li')
+          li.dataset.done = String(Boolean(item.done))
+          li.append(el('span', item.done ? 'Đã đạt' : 'Chưa tick'), el('p', item.label))
+          return li
+        })
+      : [el('li', 'Không tìm thấy CHECKLIST.md.', 'empty')]),
+  )
+}
+
+function renderSettingsModal(next) {
+  if (!$('settings-dialog').open) return
+  if (document.activeElement !== $('settings-director-name')) {
+    $('settings-director-name').value = next.settings?.directorName || ''
+  }
+  $('settings-quality').value = next.settings?.qualityPreset || 'balanced'
+  $('settings-db-path').textContent = next.dbPath ? `Lưu trữ cục bộ (${next.storageEngine}): ${next.dbPath}` : ''
+
+  const repos = next.targets.filter(t => t.kind === 'repo')
+  const list = $('settings-targets-list')
+  if (!next.targets.length) {
+    list.replaceChildren(el('p', 'Chưa có mục tiêu theo dõi nào.', 'empty'))
+  } else {
+    list.replaceChildren(
+      ...next.targets.map(t => {
+        const row = el('div', '', 'settings-target-row')
+        const top = el('div', '', 'card-top')
+        const pill = statusPillInfo(t)
+        top.append(el('strong', `${t.name} (${t.kind === 'repo' ? 'Repo' : t.kind === 'session' ? 'Phiên' : 'Agent'})`), el('span', pill.text, `pill ${pill.cls}`))
+
+        const sub =
+          t.kind === 'repo'
+            ? t.config?.repoPath || ''
+            : `${t.provider} · ${t.resolvedBoundRepoName || 'Chưa gắn repo'}`
+        row.append(top, el('p', sub, 'muted-meta'))
+
+        const actions = el('div', '', 'card-actions')
+        const focusBtn = el('button', 'Mở xem', 'secondary small-btn')
+        focusBtn.type = 'button'
+        focusBtn.addEventListener('click', async () => {
+          await selectTarget(t.id)
+          $('settings-dialog').close()
+          showInspector(true, t.kind === 'repo' ? 'git' : 'agents')
+        })
+
+        const pauseBtn = el('button', t.paused ? 'Tiếp tục' : 'Tạm dừng', 'secondary small-btn')
+        pauseBtn.type = 'button'
+        pauseBtn.addEventListener('click', async () => {
+          await apiJson(`/api/targets/${encodeURIComponent(t.id)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ paused: !t.paused }),
+          })
+          await refresh(true)
+        })
+
+        actions.append(focusBtn, pauseBtn)
+
+        if (t.kind !== 'repo') {
+          const bindSel = el('select')
+          bindSel.append(new Option('Chưa gắn repo', ''))
+          for (const r of repos) bindSel.append(new Option(`Repo: ${r.name}`, r.id))
+          bindSel.value = t.boundRepoId || ''
+          bindSel.addEventListener('change', async () => {
+            await apiJson(`/api/targets/${encodeURIComponent(t.id)}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ boundRepoId: bindSel.value || null }),
+            })
+            await refresh(true)
+          })
+          actions.append(bindSel)
+        }
+
+        const delBtn = el('button', 'Bỏ theo dõi', 'secondary small-btn danger-btn')
+        delBtn.type = 'button'
+        delBtn.addEventListener('click', async () => {
+          await apiJson(`/api/targets/${encodeURIComponent(t.id)}`, { method: 'DELETE' })
+          await refresh(true)
+        })
+        actions.append(delBtn)
+        row.append(actions)
+        return row
+      }),
+    )
+  }
+
+  $('capabilities-tbody').replaceChildren(
+    ...(next.providers || []).map(p => {
+      const tr = el('tr')
+      tr.append(
+        el('td', p.label),
+        el('td', p.source),
+        el('td', 'Có (đọc từ log chính thức)'),
+        el('td', 'Working / Idle / Hoạt động cuối + tự khớp cwd'),
+        el('td', p.requiresApiKey ? 'Có' : 'Không cần'),
+      )
+      return tr
+    }),
+  )
+}
+
+function render(next) {
+  state = next
+  $('lamp').classList.remove('err')
+  $('lamp').classList.add('live')
+  $('updated').textContent = `Cập nhật ${fmtTime(next.at)}`
+
+  const scopeTarget = next.targets.find(t => t.id === next.activeTargetId)
+  const scopeLabel = scopeTarget?.name || 'Tất cả mục tiêu'
+  $('inspector-scope-label').textContent = scopeLabel
+  $('inspector-scope-label').title = scopeLabel
+
+  syncTargetSwitcher(next)
+  updateDirectorDisplays(next.settings?.directorName)
+  if (next.settings?.qualityPreset) office?.setQuality(next.settings.qualityPreset)
+  if (typeof next.settings?.nightMode === 'boolean' && next.settings.nightMode !== nightMode) {
+    applyNightMode(next.settings.nightMode, false)
+  }
+
+  renderOverview(next)
+  renderAgentCards(next)
+  renderGitPanel(next)
+  renderLogsPanel(next)
+  scheduleHistorySearch()
+  renderChecklist(next)
+  renderSettingsModal(next)
+
+  office?.update(next)
+
+  if (!onboardingOpenedOnce && next.settings && next.settings.onboardingCompleted === false) {
+    onboardingOpenedOnce = true
+    openOnboarding()
+  }
+}
+
+async function openDiffModal(file, trigger) {
+  diffRequest?.controller.abort()
+  const controller = new AbortController()
+  const eventRow = trigger?.closest('.event')
+  const origin = { node: trigger, eventId: eventRow?.dataset.eventId, list: eventRow?.parentElement, path: trigger?.dataset.path }
+  diffRequest = { controller, origin }
+  const dialog = $('diff')
+  $('diff-title').textContent = file.path
+  const provenance = file.attribution === 'agent'
+    ? `Agent báo · ${file.attributedAgent?.name || 'Agent'}`
+    : 'Git phát hiện · chưa xác định agent'
+  $('diff-meta').textContent = [file.repoName, file.branch ? `Nhánh ${file.branch}` : '', provenance].filter(Boolean).join(' · ')
+  const out = $('diff-output')
+  const status = $('diff-status')
+  status.dataset.tone = ''
+  status.textContent = 'Đang đọc diff từ Git…'
+  status.hidden = false
+  out.hidden = true
+  out.replaceChildren()
+  dialog.setAttribute('aria-busy', 'true')
+  office?.stopWalking()
+  office?.setSuspendedWater(true)
+  if (!dialog.open) dialog.showModal()
+
+  try {
+    const query = new URLSearchParams({ repoId: file.repoId, path: file.path })
+    const res = await apiJson(`/api/diff?${query}`, { signal: controller.signal })
+    if (controller.signal.aborted) return
+    if (res.binary || !res.diff) {
+      status.textContent = res.binary ? 'Tệp nhị phân. Git không có diff văn bản cho tệp này.' : 'Tệp hiện không có chênh lệch nội dung so với HEAD.'
+      return
+    }
+    let inHunk = false
+    const nodes = res.diff.replace(/\r?\n$/, '').split('\n').map(line => {
+      const header = line.startsWith('@@')
+      if (header || line.startsWith('diff --git ')) inHunk = header
+      const cls = header ? 'hunk' : inHunk && line.startsWith('+') ? 'addition' : inHunk && line.startsWith('-') ? 'deletion' : ''
+      return el('span', line || ' ', cls)
+    })
+    out.replaceChildren(...nodes)
+    out.hidden = false
+    out.scrollTo(0, 0)
+    status.hidden = !res.truncated
+    status.textContent = res.truncated ? 'Bản xem trước đã rút gọn. Diff dài hơn giới hạn 40 KB.' : ''
+  } catch (err) {
+    if (!controller.signal.aborted) {
+      status.dataset.tone = 'error'
+      status.textContent = err.status ? `Không đọc được diff. ${err.message}` : 'Mất kết nối máy chủ cục bộ. Mở lại diff khi CrewDeck kết nối lại.'
+    }
+  } finally {
+    if (!controller.signal.aborted) dialog.setAttribute('aria-busy', 'false')
+  }
+}
+
+$('close-diff').addEventListener('click', () => $('diff').close())
+$('diff').addEventListener('close', () => {
+  if ($('diff').open) return
+  const origin = diffRequest?.origin
+  diffRequest?.controller.abort()
+  diffRequest = null
+  $('diff').setAttribute('aria-busy', 'false')
+  $('diff-output').replaceChildren()
+  office?.setSuspendedWater(false)
+  const newRow = origin?.eventId && [...origin.list.children].find(row => row.dataset.eventId === origin.eventId)
+  const fileButton = origin?.path && [...$('files').querySelectorAll('button')].find(button => button.dataset.path === origin.path)
+  const focus = origin?.node?.isConnected ? origin.node : newRow?.querySelector('button') || fileButton || $('inspect-close')
+  focus?.focus({ preventScroll: true })
+})
+
+// Reusable 3-choice Target Wizard (Repo / Agent / Session)
+function mountTargetWizard(container, { onAdded } = {}) {
+  let mode = 'repo'
+  let providerId = 'codex'
+  let sessionsCache = []
+  let selectedSessionId = ''
+
+  const root = el('div', '', 'target-wizard')
+  const tabs = el('div', '', 'choice-tabs')
+  const body = el('div', '', 'wizard-body')
+  const errLine = el('p', '', 'form-error')
+
+  const tabDefs = [
+    ['repo', 'Repo trên máy', 'Chọn thư mục Git bất kỳ'],
+    ['agent', 'Agent', 'Codex, Antigravity, Claude Code'],
+    ['session', 'Phiên làm việc', 'Chọn phiên cụ thể từ nguồn'],
+  ]
+
+  function renderTabs() {
+    tabs.replaceChildren(
+      ...tabDefs.map(([id, title, sub]) => {
+        const b = el('button', '', 'choice-tab')
+        b.type = 'button'
+        b.setAttribute('aria-pressed', String(mode === id))
+        b.append(el('strong', title), el('span', sub))
+        b.addEventListener('click', () => {
+          mode = id
+          errLine.textContent = ''
+          renderTabs()
+          renderBody()
+        })
+        return b
+      }),
+    )
+  }
+
+  async function loadSessions(rootPath) {
+    const listWrap = body.querySelector('.session-list')
+    if (!listWrap) return
+    listWrap.replaceChildren(el('p', 'Đang quét danh sách phiên cục bộ…', 'muted-meta'))
+    try {
+      const data = await apiJson(`/api/sessions?provider=${encodeURIComponent(providerId)}&rootPath=${encodeURIComponent(rootPath || '')}`)
+      sessionsCache = data.sessions || []
+      if (!sessionsCache.length) {
+        listWrap.replaceChildren(el('p', 'Chưa tìm thấy phiên nào ở thư mục nguồn này.', 'empty'))
+        selectedSessionId = ''
+        return
+      }
+      if (!selectedSessionId || !sessionsCache.some(s => s.id === selectedSessionId)) {
+        selectedSessionId = sessionsCache[0].id
+      }
+      listWrap.replaceChildren(
+        ...sessionsCache.map(s => {
+          const btn = el('button', '', 'session-item')
+          btn.type = 'button'
+          btn.setAttribute('aria-pressed', String(s.id === selectedSessionId))
+          btn.append(
+            el('strong', s.title || s.id),
+            el('small', `${s.model || 'Chưa rõ model'} · ${s.cwd || 'Chưa rõ thư mục'} · ${fmtDateTime(s.lastEventAt)}`),
+          )
+          btn.addEventListener('click', () => {
+            selectedSessionId = s.id
+            for (const item of listWrap.querySelectorAll('.session-item')) {
+              item.setAttribute('aria-pressed', String(item === btn))
+            }
+          })
+          return btn
+        }),
+      )
+    } catch (err) {
+      listWrap.replaceChildren(el('p', err.message, 'form-error'))
+    }
+  }
+
+  function renderBody() {
+    body.replaceChildren()
+    const repos = (state?.targets || []).filter(t => t.kind === 'repo')
+
+    if (mode === 'repo') {
+      const hint = el('p', 'Ví dụ thư mục Git: C:\\DuAn\\ung-dung', 'field-hint')
+      const row = el('div', '', 'inline-row')
+      const input = el('input')
+      input.type = 'text'
+      input.id = 'wizard-repo-path'
+      input.setAttribute('aria-label', 'Đường dẫn thư mục Git')
+      input.placeholder = 'Đường dẫn thư mục Git…'
+      const pickBtn = el('button', 'Chọn thư mục', 'secondary')
+      pickBtn.type = 'button'
+      pickBtn.addEventListener('click', async () => {
+        errLine.textContent = ''
+        pickBtn.disabled = true
+        try {
+          if (window.__TAURI__?.core?.invoke) {
+            const folder = await window.__TAURI__.core.invoke('pick_repo_folder')
+            if (folder) input.value = folder
+          } else {
+            const result = await apiJson('/api/fs/pick-folder', { method: 'POST', body: '{}' })
+            if (result.path && !result.canceled) input.value = result.path
+            if (!result.supported) {
+              input.focus()
+              errLine.textContent = 'Dán đường dẫn vào ô bên cạnh hoặc chọn thư mục trong app CrewDeck.'
+            }
+          }
+        } catch (err) {
+          errLine.textContent = `Không mở được hộp thoại chọn thư mục. ${err.message || err}`
+        } finally {
+          pickBtn.disabled = false
+        }
+      })
+      row.append(input, pickBtn)
+
+      const submit = el('button', 'Kiểm tra & Thêm repo', 'primary')
+      submit.type = 'button'
+      submit.style.marginTop = '10px'
+      submit.addEventListener('click', async () => {
+        errLine.textContent = ''
+        submit.disabled = true
+        try {
+          const res = await apiJson('/api/targets', {
+            method: 'POST',
+            body: JSON.stringify({ kind: 'repo', repoPath: input.value }),
+          })
+          input.value = ''
+          await refresh(true)
+          onAdded?.(res.target)
+        } catch (err) {
+          errLine.textContent = err.message
+        } finally {
+          submit.disabled = false
+        }
+      })
+      body.append(hint, row, submit)
+      return
+    }
+
+    // Agent or Session mode
+    const providers = state?.providers || [
+      { provider: 'codex', label: 'Codex' },
+      { provider: 'antigravity', label: 'Antigravity' },
+      { provider: 'claude-code', label: 'Claude Code' },
+    ]
+    const pPills = el('div', '', 'provider-pills')
+    const pInfoBox = el('div', '', 'agent-card')
+    const rootInput = el('input')
+    rootInput.type = 'text'
+    rootInput.placeholder = 'Để trống để dùng thư mục mặc định chính thức trên máy'
+
+    const bindSelect = el('select')
+    bindSelect.append(new Option('Tự gắn nếu nguồn xác nhận được cwd (mặc định)', ''))
+    for (const r of repos) bindSelect.append(new Option(`Gắn với repo: ${r.name}`, r.id))
+
+    const testOut = el('div', '', 'test-result')
+    testOut.hidden = true
+
+    function updateProviderInfo() {
+      const p = providers.find(x => x.provider === providerId) || providers[0]
+      pInfoBox.replaceChildren(
+        el('strong', `${p.label} · ${p.requiresApiKey ? 'Cần API key' : 'Không cần API key'}`),
+        el('p', `Nguồn dữ liệu: ${p.source || ''}`, 'muted-meta'),
+        el('p', `Cấu hình: ${p.configRequired || ''}`, 'muted-meta'),
+      )
+      if (mode === 'session') loadSessions(rootInput.value)
+    }
+
+    for (const p of providers) {
+      const b = el('button', p.label, 'secondary small-btn')
+      b.type = 'button'
+      b.setAttribute('aria-pressed', String(providerId === p.provider))
+      b.addEventListener('click', () => {
+        providerId = p.provider
+        for (const btn of pPills.querySelectorAll('button')) btn.setAttribute('aria-pressed', String(btn === b))
+        testOut.hidden = true
+        updateProviderInfo()
+      })
+      pPills.append(b)
+    }
+
+    const sessionContainer = el('div', '', 'session-list')
+    const testBtn = el('button', 'Kiểm tra kết nối', 'secondary')
+    testBtn.type = 'button'
+    testBtn.addEventListener('click', async () => {
+      errLine.textContent = ''
+      testBtn.disabled = true
+      try {
+        const res = await apiJson('/api/test-connection', {
+          method: 'POST',
+          body: JSON.stringify({ provider: providerId, rootPath: rootInput.value }),
+        })
+        testOut.hidden = false
+        testOut.className = `test-result ${res.ok ? 'ok' : 'fail'}`
+        testOut.textContent = res.ok
+          ? `${res.message} Model: ${res.model || 'chưa rõ'} · Sự kiện cuối: ${fmtDateTime(res.lastEventAt)}`
+          : `${res.error} ${res.hint || ''}`
+      } catch (err) {
+        testOut.hidden = false
+        testOut.className = 'test-result fail'
+        testOut.textContent = err.message
+      } finally {
+        testBtn.disabled = false
+      }
+    })
+
+    const addBtn = el('button', mode === 'agent' ? 'Thêm Agent theo dõi' : 'Thêm Phiên làm việc', 'primary')
+    addBtn.type = 'button'
+    addBtn.addEventListener('click', async () => {
+      errLine.textContent = ''
+      if (mode === 'session' && !selectedSessionId) {
+        errLine.textContent = 'Hãy chọn một phiên làm việc trong danh sách.'
+        return
+      }
+      addBtn.disabled = true
+      try {
+        const chosenSess = sessionsCache.find(s => s.id === selectedSessionId)
+        const res = await apiJson('/api/targets', {
+          method: 'POST',
+          body: JSON.stringify({
+            kind: mode,
+            provider: providerId,
+            rootPath: rootInput.value,
+            sessionId: mode === 'session' ? selectedSessionId : undefined,
+            name: mode === 'session' && chosenSess ? `${chosenSess.title.slice(0, 28)}` : undefined,
+            boundRepoId: bindSelect.value || null,
+          }),
+        })
+        await refresh(true)
+        onAdded?.(res.target)
+      } catch (err) {
+        errLine.textContent = err.message
+      } finally {
+        addBtn.disabled = false
+      }
+    })
+
+    const actionRow = el('div', '', 'card-actions')
+    actionRow.append(testBtn, addBtn)
+
+    body.append(pPills, pInfoBox)
+    if (mode === 'session') body.append(sessionContainer)
+    const rootLabel = el('label', 'Thư mục nguồn tùy chỉnh (không bắt buộc)', 'field-hint')
+    rootLabel.style.display = 'block'
+    rootLabel.style.marginTop = '8px'
+    const bindLabel = el('label', 'Gắn với Repo (có thể để trống và gắn sau)', 'field-hint')
+    bindLabel.style.display = 'block'
+    bindLabel.style.marginTop = '8px'
+    body.append(rootLabel, rootInput, bindLabel, bindSelect, actionRow, testOut)
+    updateProviderInfo()
+  }
+
+  renderTabs()
+  renderBody()
+  root.append(tabs, body, errLine)
+  container.replaceChildren(root)
+}
+
+function renderOnboardingAdded() {
+  const wrap = $('onboarding-added-list')
+  const targets = state?.targets || []
+  wrap.replaceChildren(
+    ...targets.map(t => el('span', `${t.kind === 'repo' ? 'Repo' : t.kind === 'session' ? 'Phiên' : 'Agent'}: ${t.name}`, 'pill live')),
+  )
+}
+
+function openOnboarding() {
+  $('onboarding-director-name').value = state?.settings?.directorName || ''
+  $('nameplate-preview').textContent = state?.settings?.directorName ? `Phòng ${state.settings.directorName}` : 'Phòng Giám đốc'
+  mountTargetWizard($('onboarding-target-form'), {
+    onAdded: () => renderOnboardingAdded(),
+  })
+  renderOnboardingAdded()
+  if (!$('onboarding-dialog').open) $('onboarding-dialog').showModal()
+}
+
+$('onboarding-director-name').addEventListener('input', e => {
+  const val = e.target.value.trim()
+  $('nameplate-preview').textContent = val ? `Phòng ${val}` : 'Phòng Giám đốc'
+  updateDirectorDisplays(val)
+})
+
+async function finishOnboarding(allowBlank) {
+  const raw = $('onboarding-director-name').value.trim()
+  if (!allowBlank && !raw) {
+    $('onboarding-error').textContent = 'Hãy nhập tên nhân vật giám đốc (ví dụ: Khang).'
+    $('onboarding-director-name').focus()
+    return
+  }
+  const name = raw || 'Giám đốc'
+  $('onboarding-error').textContent = ''
+  await apiJson('/api/settings', {
+    method: 'POST',
+    body: JSON.stringify({ directorName: name, onboardingCompleted: true }),
+  })
+  $('onboarding-dialog').close()
+  await refresh(true)
+}
+
+$('onboarding-finish').addEventListener('click', () => finishOnboarding(false))
+$('onboarding-skip').addEventListener('click', () => finishOnboarding(true))
+
+function openAddTargetModal() {
+  mountTargetWizard($('modal-target-form'), {
+    onAdded: () => {
+      $('add-target-dialog').close()
+    },
+  })
+  $('add-target-dialog').showModal()
+}
+
+$('quick-add-btn').addEventListener('click', openAddTargetModal)
+$('settings-add-target').addEventListener('click', () => {
+  $('settings-dialog').close()
+  openAddTargetModal()
+})
+$('close-add-target').addEventListener('click', () => $('add-target-dialog').close())
+
+const desktopWindow = window.__TAURI__?.window?.getCurrentWindow()
+if (desktopWindow) {
+  $('win-controls').hidden = false
+  $('win-min').addEventListener('click', () => desktopWindow.minimize().catch(console.error))
+  $('win-max').addEventListener('click', () => desktopWindow.toggleMaximize().catch(console.error))
+  $('win-close').addEventListener('click', () => desktopWindow.close().catch(console.error))
+}
+
+// Settings actions
+$('settings-open').addEventListener('click', () => {
+  $('director-save-status').textContent = ''
+  $('settings-dialog').showModal()
+  if (state) renderSettingsModal(state)
+})
+$('settings-dialog').querySelectorAll('[data-settings-section]').forEach(button => {
+  button.addEventListener('click', () => {
+    for (const item of $('settings-dialog').querySelectorAll('[data-settings-section]')) {
+      const selected = item === button
+      item.setAttribute('aria-pressed', String(selected))
+      $(item.getAttribute('aria-controls')).hidden = !selected
+    }
+    $('settings-dialog').querySelector('.settings-pages').scrollTop = 0
+  })
+})
+$('close-settings').addEventListener('click', () => $('settings-dialog').close())
+$('save-director-name').addEventListener('click', async () => {
+  const clean = $('settings-director-name').value.trim()
+  if (!clean) {
+    $('director-save-status').textContent = 'Tên không được để trống.'
+    return
+  }
+  await apiJson('/api/settings', { method: 'POST', body: JSON.stringify({ directorName: clean }) })
+  $('director-save-status').textContent = `Đã lưu tên "${clean}" trên máy.`
+  await refresh(true)
+})
+$('settings-quality').addEventListener('change', async e => {
+  const q = e.target.value
+  office?.setQuality(q)
+  await apiJson('/api/settings', { method: 'POST', body: JSON.stringify({ qualityPreset: q }) })
+  await refresh(true)
+})
+
+// Target selection & inspector tabs
+async function selectTarget(targetId) {
+  await apiJson('/api/settings', { method: 'POST', body: JSON.stringify({ activeTargetId: targetId }) })
+  await refresh(true)
+}
+
+$('target-select').addEventListener('change', e => selectTarget(e.target.value))
+
+function selectPanel(name) {
+  activePanel = name
+  const inspectorOpen = !$('inspector').hidden
+  for (const rb of document.querySelectorAll('[data-rail]')) {
+    const active = rb.dataset.rail === name
+    $(`panel-${rb.dataset.rail}`).hidden = !active
+    rb.setAttribute('aria-pressed', String(inspectorOpen && active))
+    if (active) $('inspector-title').textContent = rb.getAttribute('aria-label')
+  }
+  $('inspector-body').scrollTop = 0
+}
+for (const rb of document.querySelectorAll('[data-rail]')) {
+  rb.setAttribute('aria-controls', `panel-${rb.dataset.rail}`)
+  rb.setAttribute('aria-pressed', 'false')
+  rb.addEventListener('click', () => {
+    const targetPanel = rb.dataset.rail
+    if (!$('inspector').hidden && activePanel === targetPanel) {
+      showInspector(false)
+    } else {
+      showInspector(true, targetPanel, rb)
+    }
+  })
+}
+
+function showInspector(open, panel, trigger) {
+  if (open && $('inspector').hidden) returnFocusEl = trigger ?? document.activeElement
+  if (open) office?.stopWalking()
+  $('inspector').hidden = !open
+  selectPanel(panel || activePanel)
+  scheduleHistorySearch()
+  if (open) $('inspect-close').focus()
+  else {
+    const railButton = document.querySelector(`[data-rail="${activePanel}"]`)
+    const focusTarget = returnFocusEl?.getClientRects().length ? returnFocusEl : railButton
+    focusTarget?.focus()
+  }
+}
+
+$('inspect-close').addEventListener('click', () => showInspector(false))
+$('board-action').addEventListener('click', () => showInspector(true, 'git', $('board-action')))
+$('interact-prompt').addEventListener('click', () => office?.interact())
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('inspector').hidden && !document.querySelector('dialog[open]')) {
+    showInspector(false)
+    return
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+    e.preventDefault()
+    $('director-save-status').textContent = ''
+    $('settings-dialog').showModal()
+    if (state) renderSettingsModal(state)
+    return
+  }
+  if (!e.ctrlKey && !e.altKey && !e.metaKey && !e.target.closest?.('input,textarea,select') && !document.querySelector('dialog[open]')) {
+    const viewKeys = { '1': 'entrance', '2': 'agents', '3': 'director', '4': 'board', '5': 'river' }
+    if (viewKeys[e.key]) {
+      document.querySelector(`[data-view="${viewKeys[e.key]}"]`)?.click()
+    }
+  }
+})
+
+function historyKey(next) {
+  const q = searchQuery.trim()
+  if (!q || !next) return ''
+  return new URLSearchParams({ targetId: next.activeTargetId || 'overview', q, kind: kindFilter, attribution: sourceFilter }).toString()
+}
+
+function scheduleHistorySearch(delay = 0) {
+  const key = activePanel === 'activity' && !$('inspector').hidden ? historyKey(state) : ''
+  if (key && historyRequest?.key === key) return
+  if (historyRequest) {
+    clearTimeout(historyRequest.timer)
+    historyRequest.controller.abort()
+    historyRequest = null
+  }
+  if (!key) return
+
+  const controller = new AbortController()
+  const timer = setTimeout(async () => {
+    try {
+      const result = await apiJson(`/api/history?${key}`, { signal: controller.signal })
+      if (!controller.signal.aborted) historySearch = { key, items: result.items || [] }
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        historySearch = { key, error: err.status ? `Không tìm được nhật ký. ${err.message}` : 'Mất kết nối khi tìm nhật ký. CrewDeck đang thử lại.' }
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        historyRequest = null
+        renderLogsPanel(state)
+      }
+    }
+  }, delay)
+  historyRequest = { key, controller, timer }
+}
+
+for (const btn of document.querySelectorAll('[data-filter]')) {
+  btn.addEventListener('click', () => {
+    kindFilter = btn.dataset.filter
+    for (const o of document.querySelectorAll('[data-filter]')) o.setAttribute('aria-pressed', String(o === btn))
+    if (state) renderLogsPanel(state)
+    scheduleHistorySearch()
+  })
+}
+for (const btn of document.querySelectorAll('[data-source-filter]')) {
+  btn.addEventListener('click', () => {
+    sourceFilter = btn.dataset.sourceFilter
+    for (const o of document.querySelectorAll('[data-source-filter]')) o.setAttribute('aria-pressed', String(o === btn))
+    if (state) renderLogsPanel(state)
+    scheduleHistorySearch()
+  })
+}
+$('history-search').addEventListener('input', e => {
+  searchQuery = e.target.value
+  if (!searchQuery.trim()) historySearch = null
+  if (state) renderLogsPanel(state)
+  scheduleHistorySearch(220)
+})
+
+// Camera viewpoints & Day/Night
+const viewTitles = {
+  entrance: ['Lối vào văn phòng mở', 'Tầng dưới · Saigon Marina IFC'],
+  agents: ['Khu cụm bàn Agent', 'Tầng dưới · 3 cụm làm việc mở'],
+  director: ['Phòng Giám đốc', 'Tầng trên · Thông tầng nhìn xuống khu agent'],
+  board: ['Bảng LED điều hành', 'Trục lối đi chung · Dữ liệu theo mục tiêu'],
+  river: ['Cầu Ba Son & Sông Sài Gòn', 'Tầm nhìn từ Saigon Marina IFC'],
+}
+
+for (const btn of document.querySelectorAll('[data-view]')) {
+  btn.addEventListener('click', () => {
+    const v = btn.dataset.view
+    currentView = v
+    office?.setView(v)
+    const [t, f] = viewTitles[v]
+    $('title').textContent = v === 'director' && state?.settings?.directorName ? `Phòng ${state.settings.directorName}` : t
+    $('floor-label').textContent = f
+    $('board-action').hidden = v !== 'board'
+    for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String(b === btn))
+  })
+}
+
+function applyNightMode(nextNight, persist = true) {
+  nightMode = Boolean(nextNight)
+  office?.setNight(nightMode)
+  $('daylight-toggle').setAttribute('aria-pressed', String(nightMode))
+  $('daylight-label').textContent = nightMode ? 'Ban ngày' : 'Ban đêm'
+  $('daylight-icon').setAttribute(
+    'd',
+    nightMode
+      ? 'M12 3v2m0 14v2M3 12h2m14 0h2M6 6l1.4 1.4m9.2 9.2L18 18M6 18l1.4-1.4m9.2-9.2L18 6M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z'
+      : 'M20 15.2A8.5 8.5 0 0 1 8.8 4 8.5 8.5 0 1 0 20 15.2Z',
+  )
+  if (persist) {
+    apiJson('/api/settings', { method: 'POST', body: JSON.stringify({ nightMode }) }).catch(() => {})
+  }
+}
+
+$('daylight-toggle').addEventListener('click', () => applyNightMode(!nightMode, true))
+$('refresh').addEventListener('click', () => refresh(true))
+
+async function refresh(force = false) {
+  if (!force && (pendingFetch || document.hidden)) return
+  const generation = ++refreshGeneration
+  pendingFetch = true
+  $('inspector').setAttribute('aria-busy', String(!state))
+  $('refresh').disabled = true
+  try {
+    const data = await apiJson(`/api/state?force=${force ? '1' : '0'}`)
+    if (generation !== refreshGeneration) return
+    $('notice').hidden = true
+    render(data)
+  } catch (err) {
+    if (generation !== refreshGeneration) return
+    $('lamp').classList.remove('live')
+    $('lamp').classList.add('err')
+    const connectionError = err.status ? 'Không đọc được dữ liệu' : 'Mất kết nối'
+    $('updated').textContent = connectionError
+    if (state) renderAgentCards(state, connectionError)
+    office?.update({
+      board: { ...state?.board, connectionLabel: connectionError },
+      sceneAgents: state?.sceneAgents.map(agent => ({ ...agent, status: 'no_signal', statusText: connectionError })),
+    })
+    const prior = state?.at ? ` Dữ liệu hiển thị từ ${fmtTime(state.at)}.` : ''
+    showTransientNotice(err.status
+      ? `Lỗi tải dữ liệu. ${err.message}${prior}`
+      : `Mất kết nối máy chủ cục bộ. CrewDeck đang thử lại.${prior}`, true)
+  } finally {
+    if (generation === refreshGeneration) {
+      $('inspector').setAttribute('aria-busy', 'false')
+      $('refresh').disabled = false
+      pendingFetch = false
+    }
+  }
+}
+
+refresh()
+setInterval(() => refresh(false), 3500)
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh() })
+
+function setSceneProgress(message, percent) {
+  $('scene-status').textContent = message
+  $('scene-progress-bar').value = percent
+  $('scene-progress-value').textContent = `${percent}%`
+}
+
+async function loadOffice() {
+  $('scene-retry').hidden = true
+  $('scene-progress').hidden = false
+  setSceneProgress('Đang mở không gian 3D…', 0)
+  try {
+    const { mountOffice } = await import('./office.js')
+    office = await mountOffice($('office'), {
+      onLoadStage: setSceneProgress,
+      onBoardClick: () => showInspector(true, 'git', document.querySelector('[data-rail="git"]')),
+      onAgentClick: async agentId => {
+        if (state?.targets?.some(t => t.id === agentId)) {
+          await selectTarget(agentId)
+        }
+        showInspector(true, 'agents', document.querySelector('[data-rail="agents"]'))
+      },
+      onPromptChange: prompt => {
+        if (!prompt) {
+          $('interact-prompt').hidden = true
+          return
+        }
+        $('interact-label').textContent = prompt.label
+        $('interact-prompt').hidden = false
+      },
+      onNotice: msg => {
+        $('floor-label').textContent = msg
+      },
+      directorTag: $('director-tag'),
+      agentPinsContainer: $('agent-pins'),
+      movePad: $('move-pad'),
+    })
+    setSceneProgress('Văn phòng đã sẵn sàng', 100)
+    requestAnimationFrame(() => { $('scene-message').hidden = true })
+    $('views').hidden = false
+    $('move-pad').hidden = false
+    $('director-tag').hidden = false
+    $('daylight-toggle').disabled = false
+    if (state) {
+      updateDirectorDisplays(state.settings?.directorName)
+      if (state.settings?.qualityPreset) office.setQuality(state.settings.qualityPreset)
+      if (state.settings?.nightMode) applyNightMode(true, false)
+      office.update(state)
+    }
+  } catch (err) {
+    console.error(err)
+    $('scene-status').textContent = 'Không mở được cảnh 3D. Bạn vẫn có thể mở Bảng theo dõi hoặc thử tải lại cảnh.'
+    $('scene-progress').hidden = true
+    $('scene-retry').hidden = false
+  }
+}
+
+$('scene-retry').addEventListener('click', loadOffice)
+loadOffice()

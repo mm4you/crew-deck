@@ -1,0 +1,665 @@
+import * as THREE from 'three'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js'
+import { buildSaigon } from './saigon.js'
+import { buildOfficeLayout, createSurfaces, loadOfficeAssets, OFFICE_BOUNDS } from './office-layout.js'
+import { createAgentManager, createDirectorController } from './office-characters.js'
+
+RectAreaLightUniformsLib.init()
+
+const VIEWPOINTS = {
+  entrance: {
+    pos: new THREE.Vector3(0.45, 1.85, 9.8),
+    target: new THREE.Vector3(0.1, 1.28, -2.8),
+    fov: 55,
+    directorPos: new THREE.Vector3(-1.15, 0, 7.2),
+  },
+  agents: {
+    pos: new THREE.Vector3(-1.8, 2.1, 6.4),
+    target: new THREE.Vector3(3.4, 1.05, -1.8),
+    fov: 52,
+    directorPos: new THREE.Vector3(-0.6, 0, 4.4),
+  },
+  director: {
+    pos: new THREE.Vector3(-11.4, OFFICE_BOUNDS.upperY + 1.92, -1.4),
+    target: new THREE.Vector3(1.8, 1.25, -3.5),
+    fov: 54,
+    directorPos: new THREE.Vector3(-6.2, OFFICE_BOUNDS.upperY, -2.5),
+  },
+  board: {
+    pos: new THREE.Vector3(-0.6, 2.0, -2.5),
+    target: new THREE.Vector3(-0.6, 2.1, OFFICE_BOUNDS.back + 0.25),
+    fov: 40,
+    directorPos: new THREE.Vector3(-0.6, 0, -4.4),
+  },
+  river: {
+    pos: new THREE.Vector3(-3.6, OFFICE_BOUNDS.upperY + 1.8, -1.5),
+    target: new THREE.Vector3(14.0, OFFICE_BOUNDS.upperY + 0.3, -7.2),
+    fov: 48,
+    directorPos: new THREE.Vector3(-4.4, OFFICE_BOUNDS.upperY, -1.8),
+  },
+}
+
+const KEY_DIRS = {
+  KeyW: 'forward',
+  ArrowUp: 'forward',
+  KeyS: 'back',
+  ArrowDown: 'back',
+  KeyA: 'left',
+  ArrowLeft: 'left',
+  KeyD: 'right',
+  ArrowRight: 'right',
+}
+
+function poseFromView(view) {
+  const sight = view.target.clone().sub(view.pos).normalize()
+  return {
+    pos: view.pos.clone(),
+    yaw: Math.atan2(sight.x, -sight.z),
+    pitch: Math.asin(THREE.MathUtils.clamp(sight.y, -0.85, 0.85)),
+    fov: view.fov,
+  }
+}
+
+export async function mountOffice(container, callbacks) {
+  const {
+    onBoardClick,
+    onAgentClick,
+    onPromptChange,
+    onNotice,
+    onLoadStage,
+    directorTag,
+    agentPinsContainer,
+    movePad,
+  } = callbacks
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.4))
+  renderer.outputColorSpace = THREE.SRGBColorSpace
+  renderer.toneMapping = THREE.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.1
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = THREE.PCFShadowMap
+  renderer.shadowMap.autoUpdate = false
+
+  const canvas = renderer.domElement
+  canvas.setAttribute('aria-hidden', 'true')
+
+  const scene = new THREE.Scene()
+  let assets
+  try {
+    const message = 'Đang tải mô hình và vật liệu văn phòng…'
+    onLoadStage?.(message, 10)
+    assets = await loadOfficeAssets(Math.min(renderer.capabilities.getMaxAnisotropy(), 6), fraction => {
+      onLoadStage?.(message, Math.round(10 + fraction * 65))
+    })
+  } catch (err) {
+    renderer.dispose()
+    throw err
+  }
+
+  onLoadStage?.('Đang dựng ánh sáng và bố cục…', 75)
+  await new Promise(requestAnimationFrame)
+  const env = new RoomEnvironment()
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  scene.environment = pmrem.fromScene(env, 0.04).texture
+  scene.environmentIntensity = 0.48
+  env.dispose()
+  pmrem.dispose()
+
+  const saigon = buildSaigon(scene)
+  const surfaces = createSurfaces(assets)
+  const layout = buildOfficeLayout(scene, assets, surfaces)
+  const director = createDirectorController(scene, layout, assets.getAvatar)
+  const agentManager = createAgentManager(scene, layout, assets.getAvatar)
+  onLoadStage?.('Đang chuẩn bị nhân vật và camera…', 90)
+  await director.rig.setModel()
+
+  // Subtle floor ring showing Click-to-Walk target
+  const walkRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.18, 0.27, 28),
+    new THREE.MeshBasicMaterial({ color: 0x49d6b7, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false }),
+  )
+  walkRing.rotation.x = -Math.PI / 2
+  walkRing.visible = false
+  scene.add(walkRing)
+
+  renderer.shadowMap.needsUpdate = true
+  container.append(canvas)
+
+  let viewName = 'entrance'
+  let followMode = false
+  let current = poseFromView(VIEWPOINTS.entrance)
+  let aim = poseFromView(VIEWPOINTS.entrance)
+  let followDistance = 2.35
+  let quality = 'balanced'
+  let nightMode = false
+  let canvasWidth = 0
+  let canvasHeight = 0
+  let suspendedWater = false
+  let rafId = null
+  let prevTime = 0
+  let lastActiveAt = performance.now()
+  let lastRenderAt = 0
+  let idleThrottled = false
+  let drag = null
+  let lastPromptKey = ''
+  let currentNearest = null
+  let frameCounter = 0
+  let measuredFps = 60
+  let fpsFrames = 0
+  let fpsLastCheck = performance.now()
+  const movement = new Map()
+  const camera = new THREE.PerspectiveCamera(current.fov, 1, 0.08, 2200)
+  const raycaster = new THREE.Raycaster()
+  const projVec = new THREE.Vector3()
+  const agentBadgeMap = new Map()
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+
+  function markActive() {
+    lastActiveAt = performance.now()
+  }
+
+  function clampCameraPos(origin, desired) {
+    const out = desired.clone()
+    const { left, right, back, front, roofY } = OFFICE_BOUNDS
+    out.x = THREE.MathUtils.clamp(out.x, left + 0.35, right - 0.35)
+    out.z = THREE.MathUtils.clamp(out.z, back + 0.35, front - 0.35)
+    out.y = THREE.MathUtils.clamp(out.y, 0.65, roofY - 0.45)
+
+    // Pull camera in smoothly if a partition wall sits between director head and desired camera
+    const dir = out.clone().sub(origin)
+    const dist = dir.length()
+    if (dist > 0.05) {
+      for (const c of layout.colliders) {
+        if (c.disabled) continue
+        if (Math.abs(c.floor - (origin.y > 1.85 ? 1 : 0)) > 0) continue
+        const mid = origin.clone().lerp(out, 0.55)
+        if (mid.x > c.minX - 0.25 && mid.x < c.maxX + 0.25 && mid.z > c.minZ - 0.25 && mid.z < c.maxZ + 0.25) {
+          out.copy(origin).addScaledVector(dir.normalize(), Math.max(0.65, dist * 0.48))
+          break
+        }
+      }
+    }
+    return out
+  }
+
+  function findNearestInteractable() {
+    const dPos = director.state.pos
+    const dFloor = director.state.floor
+
+    if (director.state.sitSpot) {
+      return {
+        kind: 'standup',
+        label: 'Đứng dậy khỏi ghế',
+        target: director.state.sitSpot,
+      }
+    }
+
+    let best = null
+    let bestDist = Infinity
+
+    // Check agents first if close
+    for (const ag of agentManager.getAgentStates()) {
+      if (dFloor !== 0) continue
+      const d = dPos.distanceTo(ag.pos)
+      if (d < 2.25 && d < bestDist) {
+        bestDist = d
+        best = {
+          kind: 'agent',
+          agentId: ag.id,
+          label: `Xem tiến độ ${ag.name}`,
+          target: ag,
+        }
+      }
+    }
+
+    for (const item of layout.interactables) {
+      if (item.floor !== dFloor) continue
+      const d = dPos.distanceTo(item.pos)
+      if (d < item.radius && d < bestDist) {
+        bestDist = d
+        let label = item.label
+        if (item.type === 'door') {
+          label = item.door.open ? (item.altLabel || item.label) : item.label
+        }
+        best = { kind: item.type, label, item }
+      }
+    }
+    return best
+  }
+
+  function updateProjections() {
+    const w = container.clientWidth
+    const h = container.clientHeight
+    if (!w || !h) return
+
+    const placed = []
+    function positionBadge(element, x, y, width, height) {
+      element.style.left = `${x.toFixed(1)}px`
+      element.style.top = `${y.toFixed(1)}px`
+      placed.push({ left: x - width / 2, right: x + width / 2, top: y - height, bottom: y })
+    }
+
+    if (directorTag) {
+      director.getLabelPosition(projVec).project(camera)
+      const offscreen = projVec.z > 1 || projVec.z < -1 || Math.abs(projVec.x) > 0.96 || Math.abs(projVec.y) > 0.88
+      directorTag.hidden = offscreen
+      if (!offscreen) {
+        const width = directorTag.offsetWidth
+        const height = directorTag.offsetHeight
+        const margin = width / 2 + 8
+        const px = THREE.MathUtils.clamp((projVec.x + 1) * w * 0.5, margin, w - margin)
+        const py = THREE.MathUtils.clamp((1 - projVec.y) * h * 0.5, height + 8, h - 66)
+        positionBadge(directorTag, px, py, width, height)
+      }
+    }
+
+    // Agent floating tags
+    const states = agentManager.getAgentStates()
+    const alive = new Set(states.map(s => s.id))
+    for (const [id, item] of agentBadgeMap.entries()) {
+      if (!alive.has(id)) {
+        item.badge.remove()
+        agentBadgeMap.delete(id)
+      }
+    }
+
+    // Hide lower-floor agent pins when inside Director's Suite unless looking steeply down over the mezzanine railing
+    const hideLowerAgents = director.state.floor === 1 && camera.position.y > 3.2 && current.pitch > -0.45
+
+    const visiblePins = []
+    for (const ag of states) {
+      let item = agentBadgeMap.get(ag.id)
+      if (!item) {
+        const badge = document.createElement('button')
+        badge.type = 'button'
+        badge.className = 'agent-pin'
+        badge.innerHTML = '<i aria-hidden="true"></i><div><strong></strong><span></span></div>'
+        badge.addEventListener('click', () => onAgentClick?.(ag.id))
+        agentPinsContainer.append(badge)
+        item = { badge, heading: badge.querySelector('strong'), caption: badge.querySelector('span'), metricsKey: '' }
+        agentBadgeMap.set(ag.id, item)
+      }
+      projVec.copy(ag.labelPos).project(camera)
+      const distCam = camera.position.distanceTo(ag.labelPos)
+      const hidden = hideLowerAgents || projVec.z > 1 || projVec.z < -1 || Math.abs(projVec.x) > 0.96 || Math.abs(projVec.y) > 0.86 || distCam > 22
+      if (hidden) {
+        item.badge.hidden = true
+        continue
+      }
+      const px = (projVec.x + 1) * w * 0.5
+      const py = (1 - projVec.y) * h * 0.5
+      visiblePins.push({ item, ag, px, py, distCam, priority: Number(ag.selected || item.badge === document.activeElement) })
+    }
+
+    visiblePins.sort((a, b) => b.priority - a.priority || a.distCam - b.distCam)
+    const maxPins = w < 850 ? 4 : 6
+    for (const { item, ag, px, py, distCam, priority } of visiblePins) {
+      const { badge, heading, caption } = item
+      if (placed.length >= maxPins) {
+        badge.hidden = true
+        continue
+      }
+      const compact = !priority && distCam > 10
+      const fullName = ag.model ? `${ag.name} · ${ag.model}` : ag.name
+      const status = ag.status === 'idle' ? ag.sceneActivityLabel : ag.statusText
+      const metricsKey = JSON.stringify([fullName, status, compact])
+      badge.hidden = false
+      badge.dataset.status = ag.status
+      if (metricsKey !== item.metricsKey) {
+        badge.classList.toggle('compact', compact)
+        badge.title = fullName
+        badge.setAttribute('aria-label', `${fullName}. ${status}`)
+        heading.textContent = compact ? ag.name : fullName
+        caption.textContent = status
+        item.width = badge.offsetWidth
+        item.height = badge.offsetHeight
+        item.metricsKey = metricsKey
+      }
+      const margin = item.width / 2 + 8
+      const x = THREE.MathUtils.clamp(px, margin, w - margin)
+      const firstY = THREE.MathUtils.clamp(py, item.height + 8, h - 65)
+      const y = [firstY, firstY - item.height - 7, firstY + item.height + 7].find(candidate =>
+        candidate >= item.height + 8 && candidate <= h - 65 && !placed.some(rect =>
+          x - margin < rect.right && x + margin > rect.left && candidate - item.height - 6 < rect.bottom && candidate + 6 > rect.top),
+      )
+      badge.hidden = y === undefined
+      if (y !== undefined) positionBadge(badge, x, y, item.width, item.height)
+    }
+  }
+
+  function renderFrame(now) {
+    rafId = requestAnimationFrame(renderFrame)
+    if (document.hidden) return
+
+    const agentsWalking = agentManager.hasWalkingAgents()
+    const camMoving = current.pos.distanceToSquared(aim.pos) > 0.0005 || Math.abs(current.yaw - aim.yaw) > 0.001 || Math.abs(current.pitch - aim.pitch) > 0.001
+    const activeInteraction = movement.size > 0 || director.state.moving || director.state.walkQueue.length > 0 || drag !== null || camMoving || agentsWalking
+    if (activeInteraction) markActive()
+
+    idleThrottled = quality !== 'high' && (now - lastActiveAt > 2500)
+    if (idleThrottled && now - lastRenderAt < 48) return
+    lastRenderAt = now
+
+    const dt = Math.min((now - (prevTime || now - 16)) / 1000, 0.065)
+    prevTime = now
+    const elapsed = now / 1000
+    frameCounter++
+    fpsFrames++
+    if (now - fpsLastCheck >= 1000) {
+      measuredFps = Math.round((fpsFrames * 1000) / (now - fpsLastCheck))
+      fpsFrames = 0
+      fpsLastCheck = now
+    }
+
+    // Movement input
+    const dirs = new Set(movement.values())
+    const forward = Number(dirs.has('forward')) - Number(dirs.has('back'))
+    const strafe = Number(dirs.has('right')) - Number(dirs.has('left'))
+    if (forward !== 0 || strafe !== 0) {
+      followMode = true
+    }
+
+    director.step(dt, forward, strafe, aim.yaw, elapsed)
+    if (director.state.walkQueue.length) {
+      const targetPt = director.state.walkQueue[director.state.walkQueue.length - 1]
+      walkRing.position.set(targetPt.x, targetPt.y + 0.025, targetPt.z)
+      walkRing.scale.setScalar(1 + Math.sin(elapsed * 6) * 0.1)
+      walkRing.visible = true
+    } else {
+      walkRing.visible = false
+    }
+    const ambient = agentManager.step(dt, elapsed)
+    layout.updateDoors(dt)
+    layout.updateAmbientScreens(elapsed, ambient.movieActive, ambient.gameActive, ambient.coffeeActive || director.state.coffeeTimer > 0)
+
+    if (followMode) {
+      const headPos = director.state.pos.clone().add(new THREE.Vector3(0, 1.56, 0))
+      const backDir = new THREE.Vector3(-Math.sin(aim.yaw), Math.sin(-aim.pitch) * 0.55 + 0.18, Math.cos(aim.yaw)).normalize()
+      const desiredCam = clampCameraPos(headPos, headPos.clone().addScaledVector(backDir, followDistance))
+      aim.pos.copy(desiredCam)
+    }
+
+    const blend = reducedMotion.matches ? 1 : 1 - Math.exp(-dt * 12)
+    current.pos.lerp(aim.pos, blend)
+    current.yaw = THREE.MathUtils.lerp(current.yaw, aim.yaw, blend)
+    current.pitch = THREE.MathUtils.lerp(current.pitch, aim.pitch, blend)
+    current.fov = THREE.MathUtils.lerp(current.fov, aim.fov, blend)
+
+    camera.position.copy(current.pos)
+    camera.rotation.set(current.pitch, -current.yaw, 0, 'YXZ')
+    const narrow = container.clientWidth / Math.max(container.clientHeight, 1) < 0.85
+    camera.fov = current.fov + (narrow ? (viewName === 'board' ? 18 : 12) : 0)
+    camera.updateProjectionMatrix()
+
+    if (!reducedMotion.matches && !suspendedWater && (!idleThrottled || frameCounter % 2 === 0)) {
+      saigon.frame(elapsed)
+    }
+
+    renderer.render(scene, camera)
+    updateProjections()
+
+    const nearest = findNearestInteractable()
+    currentNearest = nearest
+    const promptKey = nearest ? `${nearest.kind}:${nearest.label}` : ''
+    if (promptKey !== lastPromptKey) {
+      lastPromptKey = promptKey
+      onPromptChange?.(nearest ? { kind: nearest.kind, label: nearest.label } : null)
+    }
+  }
+
+  function startWalking(key, direction) {
+    markActive()
+    movement.set(key, direction)
+  }
+
+  function interact() {
+    const nearest = currentNearest || findNearestInteractable()
+    if (!nearest) return false
+    if (nearest.kind === 'standup') {
+      const stood = director.standUp()
+      onNotice?.(stood ? 'Đã đứng dậy.' : 'Chưa tìm được chỗ đứng cạnh ghế.')
+      return true
+    }
+    if (nearest.kind === 'agent') {
+      onAgentClick?.(nearest.agentId)
+      return true
+    }
+    if (nearest.kind === 'board') {
+      onBoardClick?.()
+      return true
+    }
+    if (nearest.kind === 'door') {
+      const opened = layout.toggleDoor(nearest.item.door)
+      renderer.shadowMap.needsUpdate = true
+      onNotice?.(opened ? 'Đã mở cửa kính.' : 'Đã đóng cửa kính.')
+      return true
+    }
+    if (nearest.kind === 'coffee') {
+      director.brewCoffee()
+      onNotice?.('Đang pha một ly espresso tại quầy Pantry.')
+      return true
+    }
+    if (nearest.kind === 'sit') {
+      const { seatPos, seatRotY, standPos, seatPose } = nearest.item
+      const sat = director.sitAt({ pos: seatPos, rotY: seatRotY, standPos, pose: seatPose })
+      onNotice?.(sat ? `${nearest.item.label}. Nhấn E hoặc di chuyển để đứng dậy.` : 'Chưa tìm được chỗ đứng cạnh ghế.')
+      return true
+    }
+    return false
+  }
+
+  document.addEventListener('keydown', event => {
+    if (event.target.closest?.('textarea,input,select,[contenteditable]') || document.querySelector('dialog[open]')) {
+      return
+    }
+    if ((event.code === 'KeyE' || event.key === 'e' || event.key === 'E') && !event.ctrlKey && !event.metaKey) {
+      if (currentNearest) {
+        event.preventDefault()
+        interact()
+      }
+      return
+    }
+    const dir = KEY_DIRS[event.code]
+    if (!dir || event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented) return
+    if (document.querySelector('#inspector:not([hidden])')) return
+    event.preventDefault()
+    startWalking(event.code, dir)
+  })
+  document.addEventListener('keyup', event => movement.delete(event.code))
+  window.addEventListener('blur', () => movement.clear())
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) movement.clear()
+  })
+
+  if (movePad) {
+    for (const btn of movePad.querySelectorAll('button')) {
+      btn.addEventListener('pointerdown', e => {
+        if (e.button !== 0) return
+        btn.setPointerCapture(e.pointerId)
+        startWalking(e.pointerId, btn.dataset.move)
+      })
+      for (const evt of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+        btn.addEventListener(evt, e => movement.delete(e.pointerId))
+      }
+    }
+  }
+
+  function resize() {
+    const { clientWidth, clientHeight } = container
+    if (!clientWidth || !clientHeight || (clientWidth === canvasWidth && clientHeight === canvasHeight)) return
+    canvasWidth = clientWidth
+    canvasHeight = clientHeight
+    camera.aspect = clientWidth / clientHeight
+    renderer.setSize(clientWidth, clientHeight, false)
+  }
+  new ResizeObserver(resize).observe(container)
+  resize()
+
+  function pickAt(event, includeFloor = false) {
+    const bounds = canvas.getBoundingClientRect()
+    const pt = new THREE.Vector2(
+      ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
+      1 - ((event.clientY - bounds.top) / bounds.height) * 2,
+    )
+    raycaster.setFromCamera(pt, camera)
+    if (raycaster.intersectObjects([layout.ledBoardTarget, layout.ledScreenMesh], false).length > 0) {
+      return { kind: 'board' }
+    }
+    if (includeFloor && layout.walkSurfaces?.length) {
+      const hits = raycaster.intersectObjects(layout.walkSurfaces, false)
+      if (hits.length > 0) {
+        return { kind: 'floor', point: hits[0].point }
+      }
+    }
+    return null
+  }
+
+  canvas.addEventListener('pointerdown', e => {
+    if ((e.button !== 0 && e.button !== 2) || drag) return
+    markActive()
+    drag = { id: e.pointerId, button: e.button, x: e.clientX, y: e.clientY, yaw: aim.yaw, pitch: aim.pitch, moved: false }
+    canvas.setPointerCapture(e.pointerId)
+  })
+  canvas.addEventListener('contextmenu', e => e.preventDefault())
+  canvas.addEventListener('pointermove', e => {
+    if (!drag) {
+      canvas.classList.toggle('on-board', Boolean(pickAt(e, false)))
+      return
+    }
+    if (e.pointerId !== drag.id) return
+    markActive()
+    const dx = e.clientX - drag.x
+    const dy = e.clientY - drag.y
+    if (Math.hypot(dx, dy) > 5) drag.moved = true
+    if (!drag.moved) return
+    canvas.classList.add('dragging')
+    aim.yaw = drag.yaw - dx * 0.0042
+    aim.pitch = THREE.MathUtils.clamp(drag.pitch + dy * 0.003, -0.62, 0.55)
+  })
+  function endDrag(e) {
+    if (!drag || e.pointerId !== drag.id) return
+    if (e.type === 'pointerup' && !drag.moved && drag.button === 0) {
+      markActive()
+      const hit = pickAt(e, true)
+      if (hit?.kind === 'board') {
+        onBoardClick?.()
+      } else if (hit?.kind === 'floor') {
+        followMode = true
+        director.walkTo(hit.point)
+      }
+    }
+    drag = null
+    canvas.classList.remove('dragging')
+  }
+  canvas.addEventListener('pointerup', endDrag)
+  canvas.addEventListener('pointercancel', endDrag)
+  canvas.addEventListener('lostpointercapture', endDrag)
+
+  canvas.addEventListener(
+    'wheel',
+    e => {
+      e.preventDefault()
+      markActive()
+      if (followMode) {
+        followDistance = THREE.MathUtils.clamp(followDistance + Math.sign(e.deltaY) * 0.25, 1.4, 4.8)
+      } else {
+        aim.fov = THREE.MathUtils.clamp(aim.fov + Math.sign(e.deltaY) * 2.5, 30, 68)
+      }
+    },
+    { passive: false },
+  )
+
+  function setView(name) {
+    const view = VIEWPOINTS[name]
+    if (!view) return
+    markActive()
+    viewName = name
+    followMode = false
+    movement.clear()
+    const p = poseFromView(view)
+    aim = p
+    if (view.directorPos) {
+      director.teleport(view.directorPos, p.yaw)
+    }
+  }
+
+  function setNight(night) {
+    nightMode = Boolean(night)
+    saigon.setNight(nightMode)
+    layout.setNight(nightMode)
+    scene.environmentIntensity = nightMode ? 0.14 : 0.48
+    renderer.shadowMap.needsUpdate = true
+  }
+
+  function setQuality(preset) {
+    if (quality === preset) return
+    quality = preset
+    if (preset === 'performance') {
+      renderer.setPixelRatio(1)
+      renderer.shadowMap.enabled = false
+    } else if (preset === 'high') {
+      renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.75))
+      renderer.shadowMap.enabled = true
+      renderer.shadowMap.needsUpdate = true
+    } else {
+      renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.4))
+      renderer.shadowMap.enabled = true
+      renderer.shadowMap.needsUpdate = true
+    }
+    resize()
+  }
+
+  function setDirectorName(name) {
+    const clean = (name || '').trim() || 'Giám đốc'
+    director.state.name = clean
+    layout.updateDirectorName(clean)
+    if (directorTag) {
+      const strong = directorTag.querySelector('strong')
+      if (strong) strong.textContent = clean
+    }
+  }
+
+  function update(data) {
+    if (!data) return
+    if (data.board) layout.updateBoard(data.board)
+    if (Array.isArray(data.sceneAgents)) agentManager.syncAgents(data.sceneAgents)
+    if (data.settings?.directorName) setDirectorName(data.settings.directorName)
+  }
+
+  window.__crewdeckPerf = () => ({
+    drawCalls: renderer.info.render.calls,
+    triangles: renderer.info.render.triangles,
+    geometries: renderer.info.memory.geometries,
+    textures: renderer.info.memory.textures,
+    programs: renderer.info.programs?.length || 0,
+    agentsCount: agentManager.getAgentStates().length,
+    directorFloor: director.state.floor,
+    cameraPosition: camera.position.toArray(),
+    quality,
+    nightMode,
+    idleThrottled,
+    fps: measuredFps,
+  })
+
+  setNight(false)
+  rafId = requestAnimationFrame(renderFrame)
+
+  return {
+    update,
+    setView,
+    setNight,
+    setQuality,
+    setDirectorName,
+    interact,
+    setSuspendedWater(flag) {
+      suspendedWater = Boolean(flag)
+    },
+    stopWalking: () => movement.clear(),
+    dispose() {
+      if (rafId) cancelAnimationFrame(rafId)
+      renderer.dispose()
+    },
+  }
+}

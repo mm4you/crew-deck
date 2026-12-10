@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "CrewDeck",
+  "version": "0.1.0",
+  "identifier": "com.crewdeck.desktop",
+  "build": {
+    "devUrl": "http://localhost:5186"
+  },
+  "app": {
+    "windows": [],
+    "withGlobalTauri": true
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["../assets/crewdeck.ico"]
+  }
+}

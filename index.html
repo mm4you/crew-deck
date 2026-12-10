@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="application-name" content="CrewDeck">
+  <title>CrewDeck</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any">
+  <script type="importmap">{"imports":{"three":"/three.module.min.js","three/addons/":"/addons/"}}</script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="titlebar" id="top-bar">
+      <div class="tb-left">
+        <div class="wordmark" data-tauri-drag-region>
+          <img src="/favicon.svg" width="20" height="20" alt="">
+          <span>CrewDeck</span>
+        </div>
+        <div class="target-switcher">
+          <label class="sr-only" for="target-select">Mục tiêu đang theo dõi</label>
+          <select id="target-select" aria-label="Chọn mục tiêu theo dõi">
+            <option value="overview">Tổng quan mục tiêu</option>
+          </select>
+        </div>
+        <button class="tb-btn" id="quick-add-btn" type="button" title="Thêm mục tiêu theo dõi">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Thêm mục tiêu</span>
+        </button>
+      </div>
+      <div class="titlebar-drag" data-tauri-drag-region></div>
+
+      <div class="tb-right">
+        <div class="win-controls" id="win-controls" hidden>
+          <button type="button" class="win-btn" id="win-min" aria-label="Thu nhỏ"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10"/></svg></button>
+          <button type="button" class="win-btn" id="win-max" aria-label="Phóng to hoặc khôi phục"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="3" y="3" width="10" height="10"/></svg></button>
+          <button type="button" class="win-btn win-close" id="win-close" aria-label="Đóng ứng dụng"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3 3 10 10M3 13 13 3"/></svg></button>
+        </div>
+      </div>
+    </header>
+
+    <!-- MAIN DESKTOP WORKSPACE -->
+    <div class="app-workspace">
+      <!-- LEFT ACTIVITY RAIL (48px) -->
+      <aside class="activity-rail" aria-label="Thanh chức năng">
+        <div class="rail-group">
+          <button type="button" class="rail-btn" data-rail="overview" title="Tổng quan mục tiêu" aria-label="Tổng quan mục tiêu">
+            <svg viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          </button>
+          <button type="button" class="rail-btn" data-rail="agents" title="Trạng thái & Kết nối Agent" aria-label="Agent">
+            <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+          </button>
+          <button type="button" class="rail-btn" data-rail="git" title="Bảng LED & Trình xem Diff" aria-label="Bảng LED và Diff">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2z"/><path d="m9 15 2 2 4-4"/></svg>
+          </button>
+          <button type="button" class="rail-btn" data-rail="activity" title="Nhật ký hoạt động & Tìm kiếm" aria-label="Nhật ký">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+          </button>
+          <button type="button" class="rail-btn" data-rail="checklist" title="Checklist nghiệm thu" aria-label="Checklist">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          </button>
+        </div>
+        <div class="rail-group">
+          <button type="button" class="rail-btn" id="refresh" title="Làm mới dữ liệu" aria-label="Làm mới dữ liệu">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M19 12a7 7 0 1 1-2-5l2 2m0-5v5h-5"/></svg>
+          </button>
+          <button type="button" class="rail-btn" id="settings-open" title="Cài đặt (Ctrl+,)" aria-label="Cài đặt">
+            <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.82 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.69 0-1.25.4-1.51 1Z"/></svg>
+          </button>
+        </div>
+      </aside>
+
+      <!-- 3D OFFICE VIEWPORT -->
+      <main id="main" class="office-view">
+        <div class="scene">
+          <div class="office" id="office" aria-label="Không gian văn phòng 3D Saigon Marina IFC"></div>
+          <div class="scene-message" id="scene-message">
+            <p id="scene-status" role="status">Đang mở không gian 3D…</p>
+            <div class="scene-progress" id="scene-progress">
+              <progress id="scene-progress-bar" aria-label="Tiến độ mở văn phòng 3D" value="0" max="100"></progress>
+              <span id="scene-progress-value" aria-hidden="true">0%</span>
+            </div>
+            <button class="secondary small-btn" id="scene-retry" type="button" hidden>Thử tải lại cảnh</button>
+          </div>
+
+          <div class="scene-label">
+            <h1 id="title">Lối vào văn phòng mở</h1>
+            <p id="floor-label">Tầng dưới · Saigon Marina IFC</p>
+          </div>
+
+          <button class="interact-prompt" id="interact-prompt" type="button" hidden>
+            <kbd>E</kbd>
+            <span id="interact-label">Tương tác</span>
+          </button>
+
+          <div class="move-pad" id="move-pad" aria-label="Di chuyển trong văn phòng" hidden>
+            <button type="button" data-move="forward" aria-label="Đi tới"><svg viewBox="0 0 24 24" fill="none"><path d="m6 15 6-6 6 6"/></svg></button>
+            <button type="button" data-move="left" aria-label="Đi sang trái"><svg viewBox="0 0 24 24" fill="none"><path d="m15 6-6 6 6 6"/></svg></button>
+            <button type="button" data-move="back" aria-label="Đi lùi"><svg viewBox="0 0 24 24" fill="none"><path d="m6 9 6 6 6-6"/></svg></button>
+            <button type="button" data-move="right" aria-label="Đi sang phải"><svg viewBox="0 0 24 24" fill="none"><path d="m9 6 6 6-6 6"/></svg></button>
+          </div>
+
+          <div class="director-tag" id="director-tag" hidden>
+            <span class="director-role">Giám đốc</span>
+            <strong>Giám đốc</strong>
+          </div>
+          <div class="agent-pins" id="agent-pins"></div>
+
+          <button class="board-action" id="board-action" type="button" hidden>
+            Mở Bảng LED &amp; Diff
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+          </button>
+        </div>
+        <div class="viewport-tools">
+          <nav class="views" id="views" aria-label="Góc nhìn văn phòng" hidden>
+            <button type="button" data-view="entrance" aria-pressed="true">Cửa vào</button>
+            <button type="button" data-view="agents" aria-pressed="false">Khu agent</button>
+            <button type="button" data-view="director" id="view-director-btn" aria-pressed="false">Phòng giám đốc</button>
+            <button type="button" data-view="board" aria-pressed="false">Bảng LED</button>
+            <button type="button" data-view="river" aria-pressed="false">Cầu Ba Son</button>
+          </nav>
+          <button class="tb-btn" id="daylight-toggle" type="button" aria-label="Chế độ ban đêm" aria-pressed="false" disabled>
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path id="daylight-icon" d="M20 15.2A8.5 8.5 0 0 1 8.8 4 8.5 8.5 0 1 0 20 15.2Z"/></svg>
+            <span id="daylight-label">Ban đêm</span>
+          </button>
+        </div>
+      </main>
+
+      <!-- RIGHT DOCKED PANEL (NOT FLOATING WEB POPUP) -->
+      <aside class="inspector" id="inspector" aria-labelledby="inspector-title" hidden>
+        <div class="inspector-head">
+          <h2 id="inspector-title">Tổng quan</h2>
+          <button type="button" class="secondary icon-button" id="inspect-close" aria-label="Đóng bảng theo dõi">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+
+        <div class="inspector-status">
+          <span id="inspector-scope-label">Tất cả mục tiêu</span>
+          <span class="connection" id="connection-pill" role="status">
+            <i id="lamp" aria-hidden="true"></i>
+            <span id="updated">Đang khởi động…</span>
+          </span>
+        </div>
+        <div class="notice" id="notice" role="status">Đang tải dữ liệu theo dõi…</div>
+
+        <div class="inspector-body" id="inspector-body">
+        <!-- TAB 1: TỔNG QUAN -->
+        <section class="inspector-section" id="panel-overview" aria-label="Tổng quan mục tiêu">
+          <dl class="overview-metrics" aria-label="Số liệu theo dõi">
+            <div><dt>Mục tiêu</dt><dd id="overview-metric-targets">—</dd></div>
+            <div><dt>Agent đang làm</dt><dd id="overview-metric-agents">—</dd></div>
+            <div><dt>Tệp thay đổi</dt><dd id="overview-metric-files">—</dd></div>
+          </dl>
+          <div class="section-head">
+            <h3>Mục tiêu đang theo dõi</h3>
+          </div>
+          <div id="overview-targets" class="target-cards"></div>
+          <div class="section-head mt-lg">
+            <h3>Hoạt động gần đây</h3>
+            <span id="overview-activity-count" class="muted-meta"></span>
+          </div>
+          <ol id="overview-events" class="events"></ol>
+        </section>
+
+        <!-- TAB 2: AGENT -->
+        <section class="inspector-section" id="panel-agents" aria-label="Chi tiết nguồn agent" hidden>
+          <p id="agent-summary-count" class="muted-meta agent-count">Đang đọc các nguồn agent…</p>
+          <p id="agent-empty" class="empty" hidden>Chọn Thêm mục tiêu trên thanh tiêu đề để kết nối một agent.</p>
+          <div id="agent-cards" class="agent-cards"></div>
+        </section>
+
+        <!-- TAB 3: BẢNG LED & DIFF -->
+        <section class="inspector-section" id="panel-git" aria-label="Bảng LED và Git diff" hidden>
+          <div class="led-summary-card" id="led-summary-card"></div>
+          <div class="section-head mt-md">
+            <h3>Thay đổi trên máy</h3>
+            <span id="file-count" class="muted-meta"></span>
+          </div>
+          <p id="workspace" class="workspace"></p>
+          <p id="head-commit" class="workspace"></p>
+          <ul class="file-list" id="files"><li class="empty">Đang đọc Git…</li></ul>
+          <h3 class="commits-heading">Commit mới nhất</h3>
+          <ul class="commit-list" id="commits"><li class="empty">Đang đọc Git…</li></ul>
+        </section>
+
+        <!-- TAB 4: NHẬT KÝ -->
+        <section class="inspector-section" id="panel-activity" aria-label="Nhật ký hoạt động" hidden>
+          <div class="section-head">
+            <h3>Nhật ký thao tác &amp; thay đổi</h3>
+            <span id="event-count" class="muted-meta"></span>
+          </div>
+          <div class="log-controls">
+            <input type="search" id="history-search" placeholder="Tìm theo tệp, lệnh hoặc tiêu đề…" aria-label="Tìm trong nhật ký">
+            <div class="filters" aria-label="Lọc loại sự kiện">
+              <button type="button" data-filter="all" aria-pressed="true">Tất cả</button>
+              <button type="button" data-filter="files" aria-pressed="false">Tệp</button>
+              <button type="button" data-filter="command" aria-pressed="false">Lệnh</button>
+              <button type="button" data-filter="browser" aria-pressed="false">Trình duyệt</button>
+            </div>
+            <div class="filters" aria-label="Lọc nguồn ghi nhận">
+              <button type="button" data-source-filter="all" aria-pressed="true">Mọi nguồn</button>
+              <button type="button" data-source-filter="agent" aria-pressed="false">Agent báo</button>
+              <button type="button" data-source-filter="git" aria-pressed="false">Git phát hiện</button>
+            </div>
+          </div>
+          <p class="empty" id="log-status" role="status" hidden></p>
+          <ol id="events" class="events"><li class="empty">Đang đọc nhật ký…</li></ol>
+        </section>
+
+        <!-- TAB 5: CHECKLIST -->
+        <section class="inspector-section" id="panel-checklist" aria-label="Checklist nghiệm thu" hidden>
+          <div class="section-head">
+            <h3>Checklist triển khai &amp; nghiệm thu</h3>
+            <span id="office-progress" class="muted-meta">Đang đọc checklist</span>
+          </div>
+          <ul class="office-checklist-items" id="office-checklist-items"></ul>
+        </section>
+        </div>
+      </aside>
+    </div>
+
+  </div>
+
+  <!-- ONBOARDING / THIẾT LẬP LẦN ĐẦU -->
+  <dialog id="onboarding-dialog" class="modal-wide" aria-labelledby="onboarding-title">
+    <div class="modal-head">
+      <div>
+        <p class="modal-kicker">Thiết lập lần đầu · CrewDeck Desktop</p>
+        <h2 id="onboarding-title">Chào mừng đến văn phòng Saigon Marina IFC</h2>
+      </div>
+    </div>
+    <div class="onboarding-grid">
+      <section class="onboarding-block">
+        <h3>1. Đặt tên nhân vật giám đốc</h3>
+        <p class="field-hint">Tên hiển thị trên nhân vật bạn điều khiển và bảng tên phòng tầng trên.</p>
+        <div class="inline-row">
+          <input type="text" id="onboarding-director-name" maxlength="32" placeholder="Ví dụ: Khang, Minh, Lan…">
+          <div class="nameplate-preview" id="nameplate-preview">Phòng Giám đốc</div>
+        </div>
+      </section>
+
+      <section class="onboarding-block">
+        <h3>2. Thêm mục tiêu theo dõi</h3>
+        <p class="field-hint">Bạn có thể kết nối agent trước khi thêm repo, hoặc thêm thư mục Git bất kỳ trên máy.</p>
+        <div id="onboarding-target-form"></div>
+        <div class="added-pills" id="onboarding-added-list"></div>
+      </section>
+    </div>
+    <p class="form-error" id="onboarding-error" role="status"></p>
+    <div class="dialog-actions">
+      <button type="button" class="secondary" id="onboarding-skip">Vào văn phòng ngay</button>
+      <button type="button" class="primary" id="onboarding-finish">Hoàn tất thiết lập</button>
+    </div>
+  </dialog>
+
+  <!-- THÊM MỤC TIÊU THEO DÕI -->
+  <dialog id="add-target-dialog" class="modal-wide" aria-labelledby="add-target-title">
+    <div class="modal-head">
+      <div>
+        <p class="modal-kicker">CrewDeck</p>
+        <h2 id="add-target-title">Thêm mục tiêu theo dõi</h2>
+      </div>
+      <button type="button" class="secondary icon-button" id="close-add-target" aria-label="Đóng">
+        <svg viewBox="0 0 24 24" fill="none"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div id="modal-target-form"></div>
+  </dialog>
+
+  <!-- TRÌNH XEM DIFF -->
+  <dialog id="diff" aria-labelledby="diff-title">
+    <div class="diff-head">
+      <h2 id="diff-title">Thay đổi trong tệp</h2>
+      <button type="button" class="secondary icon-button" id="close-diff" aria-label="Đóng diff" autofocus>
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <p id="diff-meta" class="diff-meta"></p>
+    <p id="diff-status" role="status" hidden></p>
+    <pre id="diff-output" tabindex="0" aria-label="Nội dung diff" hidden></pre>
+  </dialog>
+
+  <!-- CÀI ĐẶT -->
+  <dialog id="settings-dialog" class="modal-wide" aria-labelledby="settings-title">
+    <div class="modal-head">
+      <h2 id="settings-title">Cài đặt</h2>
+      <button type="button" class="secondary icon-button" id="close-settings" aria-label="Đóng cài đặt">
+        <svg viewBox="0 0 24 24" fill="none"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+
+    <div class="settings-layout">
+      <nav class="settings-nav" aria-label="Mục cài đặt">
+        <button type="button" data-settings-section="general" aria-pressed="true" aria-controls="settings-general">Chung</button>
+        <button type="button" data-settings-section="graphics" aria-pressed="false" aria-controls="settings-graphics">Đồ họa 3D</button>
+        <button type="button" data-settings-section="controls" aria-pressed="false" aria-controls="settings-controls">Phím &amp; điều khiển</button>
+        <button type="button" data-settings-section="targets" aria-pressed="false" aria-controls="settings-targets">Mục tiêu</button>
+        <button type="button" data-settings-section="connections" aria-pressed="false" aria-controls="settings-connections">Kết nối agent</button>
+        <button type="button" data-settings-section="storage" aria-pressed="false" aria-controls="settings-storage">Dữ liệu</button>
+      </nav>
+      <div class="settings-pages">
+      <section class="settings-page" id="settings-controls" aria-labelledby="shortcuts-title" hidden>
+        <h3 id="shortcuts-title">Phím &amp; điều khiển</h3>
+        <dl class="shortcuts">
+          <dt>Di chuyển</dt><dd><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> hoặc các phím mũi tên</dd>
+          <dt>Đi tới vị trí</dt><dd>Bấm chuột trái lên sàn</dd>
+          <dt>Xoay và thu phóng camera</dt><dd>Kéo chuột để xoay, cuộn để thu phóng</dd>
+          <dt>Tương tác với người hoặc đồ vật</dt><dd><kbd>E</kbd> hoặc bấm gợi ý trong cảnh</dd>
+          <dt>Đổi góc nhìn</dt><dd>Các phím <kbd>1</kbd> đến <kbd>5</kbd></dd>
+          <dt>Mở Cài đặt</dt><dd><kbd>Ctrl</kbd> + <kbd>,</kbd></dd>
+          <dt>Đóng bảng theo dõi hoặc hộp thoại</dt><dd><kbd>Esc</kbd></dd>
+        </dl>
+      </section>
+      <section class="settings-page" id="settings-general" aria-labelledby="settings-general-title">
+        <h3 id="settings-general-title">Chung</h3>
+        <div class="settings-row">
+          <label for="settings-director-name">Tên nhân vật giám đốc</label>
+          <div class="inline-row">
+            <input type="text" id="settings-director-name" maxlength="32" placeholder="Nhập tên giám đốc">
+            <button type="button" class="primary" id="save-director-name">Lưu tên</button>
+          </div>
+          <p class="form-status" id="director-save-status" role="status"></p>
+        </div>
+      </section>
+
+      <section class="settings-page" id="settings-graphics" aria-labelledby="settings-graphics-title" hidden>
+        <h3 id="settings-graphics-title">Đồ họa 3D</h3>
+        <div class="settings-row">
+          <label for="settings-quality">Chất lượng đồ họa 3D</label>
+          <select id="settings-quality">
+            <option value="high">Cao (chi tiết sắc nét)</option>
+            <option value="balanced">Cân bằng (khuyên dùng)</option>
+            <option value="performance">Tối ưu FPS (giảm bóng đổ)</option>
+          </select>
+        </div>
+      </section>
+
+      <section class="settings-page" id="settings-targets" aria-labelledby="settings-targets-title" hidden>
+        <div class="section-head">
+          <h3 id="settings-targets-title">Mục tiêu theo dõi</h3>
+          <button type="button" class="secondary small-btn" id="settings-add-target">+ Thêm mục tiêu</button>
+        </div>
+        <div id="settings-targets-list" class="settings-targets-list"></div>
+      </section>
+
+      <section class="settings-page" id="settings-connections" aria-labelledby="settings-connections-title" hidden>
+        <h3 id="settings-connections-title">Kết nối agent</h3>
+        <div class="table-wrap">
+          <table class="cap-table">
+            <thead>
+              <tr>
+                <th>Agent</th>
+                <th>Nguồn dữ liệu cục bộ</th>
+                <th>Model</th>
+                <th>Trạng thái &amp; Repo</th>
+                <th>API key</th>
+              </tr>
+            </thead>
+            <tbody id="capabilities-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="settings-page" id="settings-storage" aria-labelledby="settings-storage-title" hidden>
+        <h3 id="settings-storage-title">Dữ liệu trên máy</h3>
+        <p class="muted-meta" id="settings-db-path"></p>
+      </section>
+      </div>
+    </div>
+  </dialog>
+  <template id="agent-card-template">
+    <article class="agent-card">
+      <div class="card-top"><h3 data-field="name"></h3><span data-field="status" class="pill"></span></div>
+      <dl class="kv-grid">
+        <dt>Nguồn</dt><dd data-field="source"></dd>
+        <dt>Model</dt><dd data-field="model"></dd>
+        <dt>Phiên theo dõi</dt><dd data-field="session"></dd>
+        <dt>Sự kiện cuối</dt><dd data-field="lastEvent"></dd>
+        <dt>Repo</dt><dd data-field="repo"></dd>
+      </dl>
+      <p data-field="error" class="test-result fail" hidden></p>
+      <div class="card-actions">
+        <select class="agent-repo-select"></select>
+        <button type="button" class="secondary small-btn agent-test">Kiểm tra kết nối</button>
+      </div>
+      <p class="test-result agent-test-output" role="status" hidden></p>
+      <p class="test-result fail agent-binding-error" role="status" hidden></p>
+      <details class="agent-docs">
+        <summary>Chi tiết phiên và dữ liệu đọc</summary>
+        <dl class="kv-grid">
+          <dt>Mã phiên</dt><dd data-field="sessionId"></dd>
+          <dt>Tệp đã đọc</dt><dd data-field="filePath"></dd>
+          <dt>Thư mục dò log</dt><dd data-field="rootPath"></dd>
+          <dt>Thư mục làm việc</dt><dd data-field="cwd"></dd>
+        </dl>
+        <p data-field="config"></p>
+        <ul class="tracked-events"></ul>
+      </details>
+    </article>
+  </template>
+</body>
+</html>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="CrewDeck">
+  <g stroke="#126654" stroke-width="2" stroke-linejoin="round">
+    <path fill="#49d6b7" d="M74 21H49a39 39 0 0 0 0 78h8l11-16H49a23 23 0 0 1 0-46h14z"/>
+    <path fill="#24b298" d="M79 29h3a39 39 0 0 1 0 78H63l11-16h8a23 23 0 0 0 2-46L63 76H46z"/>
+  </g>
+</svg>

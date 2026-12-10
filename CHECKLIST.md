@@ -1,0 +1,260 @@
+# CrewDeck — Checklist hoàn thiện & nghiệm thu
+
+**CrewDeck là ứng dụng desktop Tauri + Rust, giữ cảnh Three.js trong WebView2.** Đọc kèm [AGENTS.md](AGENTS.md) (ngữ cảnh, ràng buộc, sơ đồ mã).
+Dev: `http://localhost:5186` (`node monitor.mjs`). Mọi thứ trên ổ `E:`. `D:\khang-qlcsvc` chỉ ĐỌC.
+
+## Quy tắc
+1. Chỉ tick `[x]` khi đã chạy kiểm tra **và đã mở ảnh để nhìn**. Điền **Kết quả** + **Bằng chứng** (đường dẫn ảnh/log) ngay dưới mục.
+2. Sau mỗi sửa 3D/UI: chụp lại → `read_file` ảnh → đánh giá trung thực → mới tick.
+3. Chưa đạt thì giữ `[ ]` và ghi lý do. Không tick "cho xong".
+4. Mỗi mục có **Cách kiểm** để phiên sau làm lại được.
+
+**Ảnh chuẩn cần có trong `renders/`** (đặt tên cố định để so trước/sau): `final-entrance.png`, `final-agents-floor.png`, `final-meeting.png`, `final-pantry.png`, `final-lounge.png`, `final-director.png`, `final-director-down.png`, `final-balcony-river.png`, `final-night.png`, `final-pose-work.png`, `final-pose-game.png`, `final-pose-nap.png`, `final-pose-movie.png`, `final-pose-coffee.png`, `final-walk.png`, `final-onboarding.png`, `final-dock-overview.png`, `final-dock-agents.png`, `final-dock-led.png`, `final-dock-log.png`, `final-diff.png`, `final-settings.png`, `final-state-loading.png`, `final-state-empty.png`, `final-state-error.png`, `final-state-offline.png`.
+
+## Hiện trạng (đã xem ảnh `renders/verify-*.png`, chưa đạt)
+Giám đốc là robot đen-vàng bóng · agent là người xanh ngọc trơn · tay/hông ngồi sai (ảnh người dùng gửi) · nhãn agent chồng nhau và cắt tên model · titlebar còn nút góc nhìn, dock còn tab trùng · ngoại cảnh toà nhà khối xám, cây cầu tròn, nước phẳng, trời trắng, trần trắng · phòng giám đốc sơ sài · onboarding lỏng.
+
+## Tiêu chuẩn độ chi tiết (người dùng yêu cầu CAO — áp dụng cho mọi mục 3D)
+- **Mỗi món đồ gồm nhiều bộ phận thật**, không phải 1 khối hộp. Ví dụ ghế: đệm ngồi + lưng lưới + tay vịn + cần nâng + 5 chân + bánh xe; màn hình: viền + mặt + chân đế + cổ + logo + cổng; cốc: thân + quai + vành + cà phê bên trong.
+- **Đọc được bằng mắt ở 3 khoảng cách:** xa (nhận ra khu), vừa (nhận ra món), gần (thấy bản lề, núm, đường may, vân, chữ). Chụp cận từng khu để chứng minh.
+- **Vật liệu có thông số riêng** (màu, độ nhám, kim loại, normal/vân), không dùng một màu phẳng cho nhiều thứ. Vết mòn/bo cạnh nhẹ (bevel) cho đồ nội thất, không cạnh vuông cắt cứng.
+- **Có chữ/biển/logo thật** ở nơi đáng có (bảng tên, menu, bảng trắng, nhãn phòng, màn hình, poster), đọc được khi lại gần.
+- **Mật độ đồ đạc hợp lý:** mỗi khu ≥ số món tối thiểu ghi ở mục C (ví dụ mỗi bàn ≥ 8 món nhỏ, pantry ≥ 15 món, phòng họp ≥ 12 món, phòng giám đốc ≥ 25 món, góc game ≥ 12 món), nhưng không rối, vẫn chừa lối đi.
+- **Ánh sáng/bóng chi tiết:** vệt nắng, bóng tiếp xúc, phản chiếu kính, đèn phát sáng thật (emissive) cho màn hình/LED/đèn bàn.
+- **Có chuyển động nhỏ:** màn hình nhấp nháy nội dung, hơi nước ly cà phê, lá cây khẽ rung, rèm đung đưa nhẹ, đèn trạng thái.
+- **Tự kiểm bằng ảnh cận** (crop 100%) cho từng khu trước khi tick; ghi vào "Kết quả" những chi tiết còn thiếu.
+- **Cân bằng hiệu năng:** chi tiết cao ở mức Cao/Trung bình, giản lược có chủ ý ở mức Thấp (xem G7), dùng instancing/gộp mesh/LOD để vẫn nhẹ.
+
+---
+
+## A. Vỏ ứng dụng Desktop (không giống web)
+- [x] **A1. Một điều hướng duy nhất.** Rail trái là nơi duy nhất đổi panel. Xoá `.panel-nav` trong `#inspector`. Chuyển `#views` (Cửa vào / Khu agent / Phòng giám đốc / Bảng LED / Cầu Ba Son) từ titlebar xuống thanh camera gọn đáy khung 3D.
+  - Đạt: không còn 2 nơi cùng đổi panel; thanh camera không che gợi ý `E`, nhãn khu vực hay move-pad. Giữ nguyên các id `#views`, `[data-view]`, `[data-rail]`, `#inspector`.
+  - Cách kiểm: chụp `final-dock-overview.png`; Tab qua toàn bộ điều khiển, không có mục trùng.
+  - Kết quả: lúc mở app, bảng phải thu gọn. Năm nút bên trái mở đúng panel, Tab đi qua năm góc nhìn theo thứ tự. Góc nhìn và điều khiển ngày đêm nằm dưới canvas ở 1280×720 và 1920×1080. Đã xem lại ảnh ở cả hai cỡ cửa sổ. Kiểm nhãn trong các góc nhìn còn lại ở A12.
+  - Bằng chứng: `renders/final-desktop-workspace.png`, `renders/final-dock-overview.png`, `renders/final-dock-overview-wide.png`, `renders/verify-desktop-navigation.json`.
+- [ ] **A2. Titlebar kiểu app.** Vùng kéo, nút thu nhỏ/phóng to/đóng (Tauri), tên app + bộ chọn mục tiêu + nút thêm; bỏ "pill" kiểu web. Cao ~36px.
+  - Kết quả: thanh 36 px chỉ giữ các lệnh ở cấp cửa sổ và mục tiêu. Đã xem bố cục trong bản dev, còn kiểm vùng kéo và nút cửa sổ trên Tauri.
+- [x] **A3. Dock phải.** Thang chữ (tiêu đề/nhãn/số liệu), khoảng cách, màu trạng thái dùng chung toàn app. Không khoảng trống chết. Tổng quan có dải KPI: số mục tiêu · agent đang làm · thay đổi chưa commit.
+  - Đạt: ở 1280×720 và 1920×1080 đều không cắt chữ, không thanh cuộn ngang.
+  - Kết quả: dock rộng 358 px ở 1280×720 và 405 px ở 1920×1080. Tiêu đề và trạng thái đứng yên khi cuộn. Năm bảng không có cuộn ngang ở hai cỡ cửa sổ. Đã xem ảnh tổng quan, Agent, LED và nhật ký. Bảng Agent dùng các hàng có đường phân cách. Tiêu đề phiên dài có phần xem đầy đủ, còn model và đường dẫn tự xuống dòng.
+  - Bằng chứng: `renders/final-dock-*.png`, `renders/final-agent-source-verified.png`, `renders/verify-desktop-navigation.json`.
+- [x] **A4. Trạng thái và phím.** Hiện kết nối, giờ cập nhật và mục tiêu trong đầu bảng theo dõi. Hướng dẫn thao tác nằm trong Cài đặt → Phím & điều khiển. Bỏ thanh trạng thái ở đáy cửa sổ theo góp ý của người dùng.
+  - Kết quả: đã xem trạng thái cập nhật và mất kết nối, kiểm đầu bảng không cuộn theo nội dung và mở trang phím riêng trong Cài đặt.
+  - Bằng chứng: `renders/final-dock-overview.png`, `renders/final-state-offline.png`, `renders/final-settings.png`, `renders/verify-app-states.json`.
+- [ ] **A5. Thiết lập lần đầu.** Bước 1 đặt tên giám đốc (xem trước bảng tên, không chip lạc chỗ). Bước 2 "Thêm mục tiêu theo dõi" với 3 thẻ: Repo trên máy / Agent (Codex, Antigravity, Claude Code) / Phiên làm việc. Cho kết nối agent trước khi có repo. Có nút chọn thư mục bằng hộp thoại hệ điều hành.
+  - Đạt: hoàn tất được với chỉ tên + 1 agent, không repo. Ảnh `final-onboarding.png`.
+  - Kết quả bổ sung: kiểm nhận repo đã `git init` trước commit đầu tiên, thấy nhánh và tệp chưa theo dõi, mở được diff cho tệp đã stage. Đã mở Văn phòng mẫu ở `localhost:5187` với profile riêng trong `test-install/van-phong-mau`. Cả luồng đọc tệp, sửa tệp và Git phát hiện đều có mẫu để xem.
+  - Bằng chứng: `renders/sample-office-activity.png`, `renders/sample-office-diff.png`, `scripts/verify-characters.mjs` (lệnh `activity-diff`).
+- [ ] **A6. Cài đặt.** Tên giám đốc (lưu + báo đã lưu), đồ họa 3D (Tự động / Thấp / Trung bình / Cao + tuỳ chọn nâng cao, xem G7), danh sách mục tiêu (mở xem / tạm dừng / gắn repo / bỏ theo dõi), bảng tính năng theo agent, đường dẫn dữ liệu. Cuộn mượt, focus trap, Esc đóng.
+  - Kết quả: sáu trang có điều hướng riêng. Script mở từng trang, kiểm chỉ một trang hiển thị và đóng bằng Esc. Đã xem trang Phím & điều khiển. Còn cấu hình đồ họa G7 và nghiệm thu focus trên Tauri.
+  - Bằng chứng: `renders/final-settings.png`, `renders/verify-desktop-navigation.json`.
+- [x] **A7. Trình xem diff.** Chữ mono dễ đọc, màu thêm/xoá có độ tương phản, tên tệp + nhánh + nguồn (`Agent báo` / `Git phát hiện · chưa xác định agent`), nút đóng, cuộn dài, tệp nhị phân/quá lớn có thông báo. Mở khi dữ liệu đang cập nhật không giật camera.
+  - Kết quả: kiểm diff có cả dòng thêm và xoá, cuộn dài, focus trở lại sự kiện sau Esc. Vị trí camera giữ nguyên qua một lần tự làm mới khi diff mở. Đã kiểm tệp nhị phân, bản xem trước giới hạn 40 KB cho tệp lớn đã theo dõi và tệp mới, đang tải, tệp đã hết thay đổi, đường dẫn repo lỗi và mất kết nối. Các kiểm thử chạy với repo và profile riêng trên ổ E trong bản dev.
+  - Bằng chứng: `renders/final-diff.png`, `renders/final-diff-*.png`, `renders/verify-activity-diff.json`.
+- [x] **A8. Bảng LED & Nhật ký.** Lọc theo mục tiêu; tìm kiếm; lọc loại (tệp/lệnh/trình duyệt) và nguồn (Agent báo/Git phát hiện); bấm tên tệp → diff. Bảng LED 3D và panel cùng dữ liệu.
+  - Ghi riêng thao tác đọc và sửa tệp từ log. Mỗi thay đổi phải có nguồn `Agent báo` hoặc `Git phát hiện · chưa xác định agent`. Hiện nút **Xem diff** ngay ở mục có diff; khi chỉ có thao tác đọc thì hiện đường dẫn và sự kiện tương ứng.
+  - Kết quả: đã kiểm bộ lọc loại, nguồn và đổi mục tiêu khi đang tìm. Tìm được tiêu đề tiếng Việt theo chữ thường hoặc hoa. Tìm tên tệp có dấu `%` chỉ trả về tên chứa đúng ký tự đó. Mở diff từ sự kiện sửa và từ danh sách tệp Git. Sự kiện chỉ đọc giữ đường dẫn. LED 3D và bảng bên hiển thị cùng nhánh, tệp gần nhất và nguồn. Nhân vật còn che một phần chân bảng ở góc nhìn sát (C11).
+  - Bằng chứng: `renders/final-activity-filtered.png`, `renders/final-led-scoped.png`, `renders/verify-activity-diff.json`, `renders/verify-monitoring.json`.
+- [ ] **A9. Đủ 4 trạng thái** ở mỗi panel (Tổng quan, Agent, LED, Nhật ký, Diff): đang tải · trống (có hướng dẫn việc kế tiếp) · lỗi (nguyên nhân + cách xử lý) · mất kết nối (server dừng; tự thử lại; báo "mất tín hiệu"). Chụp 4 ảnh `final-state-*.png`.
+  - Cách kiểm: tắt `monitor.mjs` để mô phỏng mất kết nối; dùng đường dẫn repo sai để mô phỏng lỗi.
+  - Kết quả: đã xem mức 18% trong lúc tải, xác nhận hoàn thành ở 100%, mục tiêu trống, repo lỗi và mất kết nối trong profile kiểm thử riêng. Bảng LED hiện lỗi đọc Git và panel hiện thời điểm của dữ liệu cũ khi mất kết nối. Tự kết nối lại sau khi khởi động server thử. Đã kiểm đủ bốn trạng thái của Diff. Còn đối chiếu từng trạng thái của Tổng quan, Agent, LED và Nhật ký.
+  - Bằng chứng: `renders/final-state-*.png`, `renders/verify-app-states.json`.
+- [ ] **A10. Bàn phím & truy cập.** Mọi điều khiển Tab được theo thứ tự hợp lý, focus ring thấy rõ, `Esc` đóng dialog, `Ctrl+,` mở Cài đặt, `E` tương tác, `aria-label` đủ, tương phản chữ ≥ 4.5:1, tôn trọng `prefers-reduced-motion`.
+- [ ] **A11. Cửa sổ & DPI.** Kích thước tối thiểu hợp lý (~1100×680), phóng to/thu nhỏ, DPI 100/125/150%, panel thu gọn khi cửa sổ hẹp.
+- [ ] **A12. Nhãn nổi 3D không chồng nhau.** Thuật toán giãn/ẩn bớt theo khoảng cách + va chạm màn hình; chỉ nhãn gần/được chọn hiện đủ; tên model đầy đủ khi rê/chọn (tooltip), rút gọn có chủ ý khi chật. Ở view phòng giám đốc không còn nhãn tầng dưới đè lên nhân vật.
+- [ ] **A13. Nhất quán thị giác.** Một bảng token (màu, bán kính, bóng, cỡ chữ, khoảng cách) dùng ở onboarding, dock, dialog, nhãn 3D. Font Manrope hiển thị đúng tiếng Việt có dấu.
+- [ ] **A14. Tiếng Việt.** Mọi chuỗi UI đúng chính tả, không lẫn tiếng Anh thừa, không bị cắt dấu.
+
+## B. Nhân vật
+- [x] **B1. Giám đốc trông như người** (da, tóc, sơ mi/vest, quần, giày), không còn vỏ robot đen-vàng bóng của `Xbot`. Ảnh `final-walk.png`.
+  - Giám đốc mặc đồ công sở vừa vặn, tay không cầm cặp táp. Dùng nhân vật có bộ xương và trọng số da được thiết kế cho chuyển động. Kiểm cận vai, khuỷu, bàn tay và gối lúc đi, ngồi và đứng dậy.
+  - Kết quả: avatar low-poly có rig sẵn, mặc vest, tay trống, hình dáng ổn định trong ảnh đi. Kiểm chuyển động đi, ngồi và đứng đầy đủ ở B3/B5/B20.
+  - Bằng chứng: `renders/final-walk.png`, `renders/final-walk-side.png`, `renders/verify-office-director.png`.
+- [ ] **B2. Mỗi agent một ngoại hình** (tóc, màu da, màu áo, phụ kiện) ổn định giữa các lần mở app, khớp với màu nhận diện agent trên nhãn.
+- [ ] **B3. Đi bộ tự nhiên.** Xoay thân mượt theo hướng đi, tăng/giảm tốc, tốc độ clip khớp tốc độ di chuyển (không trượt chân), dừng không giật.
+- [ ] **B4. Tư thế ngồi đúng**, chụp cận `final-pose-*.png`:
+  - làm việc: hông trên mặt ghế, lưng thẳng nhẹ, tay trên bàn phím, mắt nhìn màn hình, gõ phím;
+  - chơi game: hai tay cầm tay cầm phía trước (sửa lỗi dang tay ở ảnh người dùng gửi);
+  - ngủ gục: đầu gục, tay thả/đặt bàn;
+  - xem phim: ngả sofa, mặt hướng TV;
+  - pha cà phê: đứng trước máy, tay cầm ly, uống.
+  - Gợi ý kỹ thuật ở AGENTS.md mục 7 (chưa kiểm chứng; thử rồi nhìn ảnh).
+  - Kết quả ảnh hiện tại: tay đã tới bàn phím và giữ tay cầm ở phía trước. Ở góc trước, chân tư thế xem phim còn xuyên mép đệm sofa. Kiểm lại cùng mẫu sofa mới ở C18.
+- [ ] **B5. Chuyển tiếp** đứng → ngồi → đứng, đi tới ghế rồi quay lưng ngồi xuống, đẩy ghế nhẹ; không teleport.
+- [ ] **B6. Đi theo lối, tránh nội thất.** Chạy 20 lộ trình ngẫu nhiên giữa bàn–pantry–sofa–góc game; không xuyên bàn/ghế/tường/kính; không kẹt.
+- [ ] **B7. Hoạt động lúc rảnh** (pha cà phê, ngủ gục, xem phim, chơi game) chọn ngẫu nhiên, thời lượng/thời điểm lệch nhau giữa các agent, không đồng bộ như robot.
+- [ ] **B8. Có tín hiệu việc mới** → kết thúc hoạt động đang dở (đứng dậy, đặt ly xuống…), đi về bàn, ngồi, gõ phím; đèn bàn/màn hình bật.
+- [ ] **B9. Trung thực trạng thái.** Chỉ "rảnh" khi nguồn xác nhận. Chỉ có thời điểm cuối → "Hoạt động gần nhất". Không dữ liệu → "Chưa có tín hiệu". Có test cho cả 3 trường hợp.
+  - Đã kiểm parser của ba nguồn với log thử cô lập ở bốn trạng thái, và đọc được model/phiên từ ba nguồn thật trên máy. Bằng chứng backend: `renders/verify-monitoring.json`. Còn ảnh và kiểm trạng thái trên giao diện.
+- [ ] **B10. Tên giám đốc** hiện trên nhãn nhân vật + bảng tên phòng giám đốc; đổi trong Cài đặt cập nhật ngay cả hai nơi.
+- [ ] **B11. Mỗi agent có bàn + màn hình riêng**; màn hình/đèn bàn/bảng việc phản ánh dữ liệu thật nhận được (tên task, model nếu có).
+
+### B+. Cải thiện nhân vật & tiểu tiết cầm nắm / ngồi / nằm / gõ phím (người dùng yêu cầu bổ sung)
+Mỗi mục chụp cận cảnh (góc trước + góc nghiêng) và mở ảnh xem; không tick nếu chỉ chạy script.
+- [ ] **B12. Cải thiện hình dáng nhân vật:** tỉ lệ cơ thể người thật (đầu/vai/tay/chân), có khuôn mặt (mắt, mày, mũi/miệng đơn giản), cổ, tai, tóc có khối, bàn tay có ngón (hoặc ít nhất ngón cái + bàn tay khum), giày có đế, trang phục có nếp (áo sơ mi, vest, váy/quần). Không còn khối hộp hay hình trụ rời nhau; khớp vai, khuỷu, gối, hông không lộ khe hở khi cử động.
+- [ ] **B13. Gõ phím:** hai bàn tay đặt đúng trên bàn phím, cổ tay hơi nâng, các ngón nhịp theo kiểu gõ (luân phiên, tốc độ thay đổi, thỉnh thoảng dừng nghĩ rồi gõ tiếp); đầu nhìn màn hình, thỉnh thoảng gật/nghiêng; thỉnh thoảng với tay cầm chuột, cuộn.
+- [ ] **B14. Cầm nắm:** tay cầm ly cà phê (ngón quấp quanh quai/thân ly, đưa lên miệng uống rồi hạ xuống), cầm tay cầm game (hai tay khum, ngón cái bấm nút, tay cầm nằm trong tay chứ không lơ lửng), cầm điện thoại, cầm tài liệu/sổ, cầm chuột. Vật cầm gắn xương bàn tay, không xuyên thân.
+- [ ] **B15. Ngồi:** mông trên mặt ghế (không lún, không lơ lửng), đùi song song mặt ghế, bàn chân chạm sàn hoặc gác bệ, lưng áp/ngả nhẹ tựa lưng, khoảng cách bụng–mép bàn hợp lý, ghế xoay/lùi khi đứng dậy hoặc ngồi xuống; đầu gối không xuyên bàn.
+- [ ] **B16. Nằm/ngả:** ngủ gục trên ghế (đầu ngả, vai chùng, tay buông hoặc gối đầu lên tay trên bàn, nhịp thở nhẹ); nằm dài/ngả người trên sofa khi xem phim (lưng tựa, chân gác, hoặc co chân); không xuyên đệm sofa/tựa lưng.
+- [ ] **B17. Đứng & di chuyển:** vung tay đi bộ ngược pha với chân, tay không xuyên thân, xoay đầu nhìn theo hướng đi, dừng thì thả lỏng (thở nhẹ, đổi chân, nhìn quanh); đứng trước máy pha cà phê tay thao tác nút/cần; đứng đọc bảng LED ngẩng đầu, tay chống hông hoặc khoanh tay.
+- [ ] **B18. Biểu cảm & cử chỉ nhỏ:** chớp mắt, gật đầu "agree", lắc đầu, vươn vai, ngáp, xoay cổ, xoa mặt khi rảnh; mỗi agent có thói quen khác nhau; tần suất ngẫu nhiên.
+- [ ] **B19. Giám đốc khác agent:** dáng đi tự tin, khi đến gần agent có cử chỉ chào/nhìn màn hình, khi ngồi ghế phòng giám đốc tay đặt lên bàn/chuột.
+- [ ] **B20. Kiểm tra va chạm cơ thể–đồ vật:** quay camera 360° quanh từng tư thế, không xuyên bàn/ghế/sofa/màn hình/ly; mỗi tư thế có ảnh cận `final-pose-*.png` (làm việc, gõ phím, chơi game, ngủ gục, xem phim, cà phê, đứng đọc LED, đi bộ).
+- [ ] **B21. Hiệu năng nhân vật:** dùng chung bộ xương/clip, ≤ vài chục draw call mỗi nhân vật, hoạt ảnh xa tự giảm tần suất cập nhật; không làm tụt FPS ở mức Thấp (xem G7).
+
+## C. Nội thất & tiểu tiết văn phòng
+(Mỗi mục: chụp ảnh cận và ảnh toàn cảnh, so với yêu cầu "văn phòng công nghệ mở".)
+
+Thiết kế lại phòng họp kính (C3/C16), phòng giám đốc (C8/C22), khu ăn uống (C4/C17) và khu nghỉ ngơi (C5/C18). So sánh cùng góc trước và sau để kiểm bố cục, đường đi, vật liệu và công năng từng khu.
+- [ ] **C1. Cụm bàn** (≥3 cụm, hướng ngồi khác nhau, lối đi rõ): màn hình, bàn phím, chuột, đèn bàn, ly, cây mini, sổ tay, khay cáp, bảng tên bàn, hộc tủ.
+- [ ] **C2. Ghế làm việc** có lưng lưới, tay vịn, trụ + 5 chân bánh xe, đúng tỉ lệ người; ghế không còn "xám trơ". Chân bàn dày hợp lý.
+- [ ] **C3. Phòng họp kính:** bàn họp, ≥6 ghế, màn hình/TV, bảng trắng có nội dung, cửa kính mở được (`E`), kính có phản chiếu nhẹ.
+- [ ] **C4. Pantry:** máy pha cà phê (tương tác được), tủ lạnh, bồn rửa, kệ, ly/đĩa, bảng menu, bàn bar + ghế cao.
+- [ ] **C5. Góc thư giãn:** sofa, bàn trà, TV lớn phát hình, máy chơi game + tay cầm, tai nghe, bean bag/đèn sàn, dải LED nhấn; góc chơi game có bàn + ghế riêng.
+- [ ] **C6. Trần:** hệ đèn hộp/dải, miệng gió, tấm tiêu âm, không trắng phẳng.
+- [ ] **C7. Sàn & tường:** sàn gỗ + thảm theo khu, tường có tranh/poster/logo, kệ sách, cây xanh lớn, đồ trang trí; không mảng tường trống lớn.
+- [ ] **C8. Phòng giám đốc (tầng trên):** bàn giám đốc đúng tỉ lệ (không bè), ghế da, laptop/giấy tờ, tủ sách, bộ sofa tiếp khách + bàn trà, thảm, tranh, đèn, bảng tên có tên động, tường LED gỗ; **kính/lan can nhìn xuống khu agent**; nhìn ra sông + cầu Ba Son.
+- [ ] **C9. Cầu thang & sảnh:** cầu thang bậc thang đúng góc, lan can, sảnh thang máy kín ngoài cửa nam (Saigon Marina IFC), cửa mở/đóng được.
+- [ ] **C10. Ánh sáng & vật liệu:** nắng chiếu qua kính tạo vệt sáng, bóng đổ mềm, gỗ/kính/kim loại phân biệt rõ, ban đêm đèn nội thất bật và không quá tối/cháy sáng. Không z-fighting, không khe hở lưới.
+- [ ] **C11. Bảng LED ở lối đi chung/khu điều hành**, giám đốc đi ngang thấy gợi ý `E` "Đọc bảng LED"; nội dung đọc được ở khoảng cách ~4m.
+- [ ] **C12. Tỉ lệ:** cửa ~2.1m, bàn ~0.75m, ghế ~0.45m, trần ~3m; nhân vật ~1.7m so với nội thất.
+
+### C+. Nâng cấp thẩm mỹ văn phòng & tiểu tiết đồ đạc (người dùng nhận xét: văn phòng đang xấu, thiếu tiểu tiết)
+Quy trình cho mỗi khu: chụp "trước" → thêm chi tiết → chụp "sau" cùng góc → so sánh bằng mắt → mới tick. Tránh đặt đồ rải rác vô nghĩa: mỗi món phải có công năng và đúng vị trí.
+- [ ] **C13. Phong cách tổng thể thống nhất:** chọn 1 bảng màu văn phòng công nghệ (gỗ sồi ấm + xám than + xanh ngọc nhấn của CrewDeck + trắng), vật liệu lặp lại có chủ ý; không còn mảng trắng phẳng, xám nhạt đơn điệu; có điểm nhấn màu ở từng khu.
+- [ ] **C14. Khu bàn làm việc – chi tiết thật:** mỗi bàn hai màn hình, có giá đỡ màn hình, laptop, dock, tai nghe, ly/chai nước, bình giữ nhiệt, giấy note dán, sổ + bút, kệ tài liệu mini, ổ cắm/dây điện gọn, thùng rác dưới bàn, hộc tủ di động, vách ngăn tiêu âm giữa cụm, cây để bàn, bảng tên, hình/figure nhỏ. Mỗi bàn hơi khác nhau, không copy giống hệt.
+  - Hiện trạng đã chụp và mở xem: 12 bàn, mỗi bàn một màn hình. Vách tiêu âm chắn một phần bàn và vùng ghế ở cụm giữa. Có góc tham chiếu tổng thể và ba góc cận lưu từ trước chỉnh sửa.
+  - Bằng chứng ban đầu: `renders/workstations-before-*.png`, `renders/workstations-before.json`.
+- [ ] **C15. Ghế:** ghế công thái học có đệm lưng lưới, tay vịn, 5 chân bánh xe, màu hợp bảng màu (không xám trơ); ghế họp, ghế bar, ghế sofa đơn, ghế giám đốc da khác nhau rõ.
+- [ ] **C16. Phòng họp kính:** khung kính mảnh + decal mờ ngang tầm mắt, bàn họp gỗ + ổ cắm âm bàn, ghế đều, màn hình lớn/TV treo, camera hội nghị, loa, bảng trắng có chữ/sơ đồ, đồng hồ, bảng tên phòng + màn hình đặt phòng ngoài cửa, rèm/roller blind.
+- [ ] **C16b. Rèm & nắng ở phòng họp (người dùng yêu cầu bổ sung):**
+  - Rèm cuộn (roller blind) hoặc rèm vải/lá sách ở các mặt kính phòng họp, có ray/hộp rèm, dây kéo hoặc thanh kéo, vải mờ cho ánh sáng xuyên qua nhẹ.
+  - **Kéo rèm được:** mở/đóng/kéo nửa chừng bằng tương tác `E` ("Kéo rèm" / "Mở rèm"), có hoạt ảnh mượt (vải cuộn lên/xuống hoặc xếp nếp), nhân vật đứng gần đưa tay kéo; rèm nhớ trạng thái. Họp thì tự kéo kín / khi không có người thì mở (tuỳ chọn).
+  - **Nắng chiếu thật:** ánh sáng mặt trời đi qua kính phòng họp tạo vệt sáng trên bàn/sàn/tường, vệt di chuyển theo giờ trong ngày; khi rèm kéo thì vệt sáng yếu đi/khuếch tán mềm, khi mở rèm thì sáng gắt hơn, có bóng đổ của khung kính và người/ghế.
+  - Hạt bụi/god-ray nhẹ (chỉ ở mức Trung bình/Cao); mức Thấp dùng vệt sáng bake sẵn rẻ tiền.
+  - Ban đêm: rèm mở thấy đèn thành phố/sông bên ngoài, rèm kéo thì phòng ấm, đèn phòng họp bật.
+  - Áp dụng cùng nguyên lý cho rèm/nắng ở phòng giám đốc, khu agent (mép kính phía sông) và pantry; có thể kéo rèm riêng từng ô kính.
+  - Đạt: ảnh `final-meeting-curtain-open.png`, `final-meeting-curtain-closed.png`, `final-meeting-sunbeam.png`; kiểm cùng góc, rèm mở/đóng, buổi sáng/trưa/chiều.
+- [ ] **C16c. Nắng & ánh sáng ngày–đêm toàn văn phòng:** hướng mặt trời đúng vị trí thật (Q1 TP.HCM, nhìn ra sông Sài Gòn), vệt nắng qua cửa kính trên sàn gỗ ở khu agent/lối vào/phòng giám đốc, đổi theo giờ; bóng đổ mềm; nắng gắt buổi trưa, vàng ấm buổi chiều, ban đêm ánh đèn nội thất; chuyển ngày/đêm không giật. Mức Thấp dùng ánh sáng bake/ít đèn nhưng vẫn thấy vệt nắng.
+- [ ] **C16e. Rèm ở mặt kính ngoài (view sông/thành phố) — toàn bộ vách kính bao quanh văn phòng (người dùng bổ sung):**
+  - Mỗi ô/nhịp kính mặt ngoài (khu agent, lối vào, pantry, lounge, phòng giám đốc, ban công) có rèm riêng: roller blind lọc nắng hoặc rèm voan + rèm dày hai lớp (chọn theo khu), có hộp rèm/ray trên trần, thanh dưới, dây/xích kéo.
+  - **Kéo từng ô hoặc cả dãy:** tương tác `E` ở gần ô kính ("Kéo rèm ô này" / "Kéo cả dãy"), có công tắc trung tâm ("Mở tất cả rèm" / "Đóng tất cả" / "Tự động theo nắng"); rèm cuộn lên/xuống hoặc dồn nếp mượt, kéo nửa chừng được, nhớ trạng thái (lưu SQLite).
+  - **Chế độ tự động theo nắng:** buổi sáng/chiều nắng chiếu thẳng vào thì rèm ô đó hạ xuống một phần; khi trời tối hoặc có tập trung xem cảnh thì mở; ghi rõ người dùng bật/tắt được.
+  - **Nhìn từ trong ra:** rèm mở thấy rõ sông Sài Gòn, cầu Ba Son, Thủ Thiêm; rèm hạ một phần vẫn lờ mờ thấy thành phố qua lớp voan (độ trong suốt đúng, không làm mất ánh sáng quá); rèm đóng kín thì phòng mát/tối, nắng chỉ lọt qua mép.
+  - **Nhìn từ ngoài vào** (camera ngoại cảnh/view cầu Ba Son nếu có): mặt kính thấy rèm ở các mức mở khác nhau, tạo cảm giác tòa nhà có người dùng, không đồng đều giả tạo.
+  - Ánh sáng: nắng xuyên rèm khuếch tán mềm trên sàn gỗ; khe hở mép rèm hắt vệt sáng; bóng của thanh rèm; ban đêm đèn nội thất hắt ra ngoài qua voan.
+  - Rèm không che nhãn/gợi ý tương tác, không xuyên qua ghế/bàn/cây gần kính; camera đi sát kính không xuyên rèm.
+  - Hiệu năng: dùng chung vật liệu + `InstancedMesh`/gộp mesh cho rèm lặp; ở mức Thấp dùng rèm đơn giản (mặt phẳng + texture), tắt mô phỏng nếp động; không làm tụt FPS (xem G7).
+  - Đạt: ảnh `final-curtain-facade-open.png`, `final-curtain-facade-half.png`, `final-curtain-facade-closed.png`, `final-curtain-night.png`, `final-curtain-from-outside.png`; kiểm ở khu agent và phòng giám đốc; thử "Tự động theo nắng" ở sáng/trưa/chiều.
+- [ ] **C16d. Cửa kính & rèm tương tác chung:** cửa mở/đóng, rèm kéo, đèn bật/tắt (công tắc) là tương tác `E` thống nhất, có gợi ý đúng ngữ cảnh, nhân vật có cử chỉ tay tương ứng (B17).
+- [ ] **C17. Pantry:** tủ bếp trên/dưới, mặt đá, bồn rửa + vòi, máy pha cà phê + cối xay + ly xếp, máy nước nóng/lạnh, tủ lạnh, lò vi sóng, giỏ trái cây, kệ ly/đĩa, thùng rác phân loại, bảng menu/nội quy, bàn bar + ghế cao, đèn thả.
+- [ ] **C18. Góc thư giãn & game:** sofa chữ L/ghế lười, thảm, bàn trà có sách/tạp chí/ly, TV lớn + kệ TV, console + tay cầm + loa, kệ đĩa/sách, bean bag, đèn sàn, đèn neon/LED nhấn, poster, cây lớn; góc game có bàn + ghế gaming + màn hình + tai nghe + bàn phím cơ + thảm chuột.
+- [ ] **C19. Quầy lễ tân/sảnh vào:** quầy hoặc kệ chào, logo CrewDeck phát sáng, kệ giày/mắc áo, thảm chùi chân, cây cảnh, ghế chờ, bảng chỉ dẫn; cửa kính có tay nắm, bản lề.
+- [ ] **C20. Tường & trần:** tường có tranh/typography/kệ trưng bày/bảng ghim, mảng gỗ lam, cột có ốp; trần có hệ đèn panel/dải LED, thanh ray, miệng gió, đầu phun sprinkler, tấm tiêu âm; biển EXIT, đồng hồ treo tường, camera an ninh nhỏ.
+- [ ] **C21. Cây xanh & trang trí:** nhiều loại cây (cây lớn trong chậu, cây treo, cây để bàn), chậu đa dạng; tranh, tượng nhỏ, đồng hồ, bình hoa; không đặt cây dạng "cầu xanh trơ".
+- [ ] **C22. Phòng giám đốc – nâng cấp:** bàn gỗ óc chó đúng tỉ lệ + laptop + màn hình + bút + đồng hồ để bàn + cúp/biển tên + đèn bàn, ghế da cao cấp, tủ sách đầy sách (nhiều màu gáy), bộ sofa tiếp khách + bàn trà + ấm trà/ly, thảm họa tiết, tranh lớn, cây, đèn sàn, tủ rượu/bar mini, bảng tên động, tường kính nhìn xuống khu agent + ban công nhìn sông; có cảm giác sang nhưng gọn.
+  - Phối cảnh cần ra chất tầng lửng văn phòng cao tầng. Dùng lan can, khung kính, trần và tỷ lệ nội thất đồng bộ; kiểm ảnh từ cửa phòng, từ bàn nhìn xuống và từ tầng dưới nhìn lên.
+- [ ] **C23. Chi tiết nhỏ có động:** màn hình hiển thị nội dung khác nhau (code/biểu đồ/terminal), TV chiếu phim, đèn LED đổi màu theo trạng thái agent, đèn bàn bật/tắt theo trạng thái, hơi nước từ ly cà phê, bảng LED cập nhật, rèm/lá cây rung nhẹ, đèn thang máy chỉ tầng.
+- [ ] **C24. Chất lượng vật liệu/ánh sáng khu nội thất:** gỗ có vân + roughness hợp lý, kim loại có phản chiếu nhẹ, kính có phản xạ, vải có normal/độ nhám; bóng tiếp xúc (contact shadow/AO giả) dưới bàn ghế để đồ không "nổi"; ánh sáng ấm cho pantry/lounge, trung tính cho khu làm việc; đèn nhấn tạo chiều sâu.
+- [ ] **C25. Bố cục & lối đi:** đo khoảng cách lối đi ≥ 1.2 m, không đồ chắn đường đi của nhân vật; bàn xếp theo cụm có hướng khác nhau; khu chức năng tách bằng vách/kệ/thảm; có "điểm nhìn" đẹp từ cửa vào (trục nhìn thẳng tới bảng LED hoặc cửa sổ sông).
+- [ ] **C26. Rà soát lỗi hình học:** không z-fighting, không đồ xuyên nhau, không đồ lơ lửng, không khe hở giữa sàn/tường/kính, không chữ bị ngược/mờ (đọc được bảng LED, bảng tên, menu, bảng trắng).
+- [ ] **C27. Ngân sách hiệu năng cho tiểu tiết:** dùng `InstancedMesh` cho vật lặp (ghế, sách, cây, đèn), gộp geometry tĩnh, tái dùng vật liệu, tắt chi tiết nhỏ ở mức Thấp (xem G7) nhưng giữ bố cục; đo draw call/triangles trước-sau trong `docs/PERFORMANCE.md`.
+- [ ] **C28. Khu hút thuốc:** có khu ngoài trời tách khỏi phòng họp, pantry và lounge, lối đi rõ, biển chỉ dẫn và gạt tàn. Chụp ảnh từ lối vào khu và góc nhìn ra sông. Kiểm cửa, lan can và lối đi trong app.
+
+## D. Ngoại cảnh TP.HCM
+Tham khảo người dùng đưa (chỉ để đối chiếu bố cục/silhouette; kiểm tra giấy phép trước khi dùng asset ngoài): https://ankapong.com/quy-hoach/ho-chi-minh-3d/ · https://sketchfab.com/saigon3dcity · https://sketchfab.com/3d-models/ho-chi-minh-city-vietnam-city-and-urban-9440e92e33ac4dbf9e9f430dbbc6f2f9
+- [ ] **D0. Nghiên cứu hướng nhìn thật:** từ Saigon Marina IFC (Ba Son, Q1) nhìn ra: sông Sài Gòn, cầu Ba Son, bán đảo Thủ Thiêm (Empire City, Metropole Thủ Thiêm, công viên ven sông), Landmark 81 phía xa, Bitexco phía trung tâm. Ghi hướng la bàn + khoảng cách vào `docs/` để dựng đúng.
+- [ ] **D1. Saigon Marina IFC + bến du thuyền Grand Marina** (toà nhà bên cạnh, bến tàu, du thuyền).
+- [ ] **D2. Cầu Ba Son** dây văng: đối chiếu hình dáng trụ tháp nghiêng về Thủ Thiêm và hai mặt phẳng dây, mặt cầu có làn xe và xe chạy. Ban đêm chiếu sáng dây văng theo các đoạn dọc cầu, các đoạn kế tiếp đổi màu trong bảng bảy màu và nhìn thấy nhiều vùng màu cùng lúc.
+  - Đối chiếu ảnh và thông số ở [Cổng thông tin du lịch TP.HCM](https://hello.hochiminhcity.gov.vn/vi/discover/cau-ba-son) và [hồ sơ chiếu sáng của Signify](https://www.assets.signify.com/is/content/Signify/Assets/signify/vietnam/20250528-signify-case-study-ba-son.pdf).
+- [ ] **D3. Thủ Thiêm:** công viên ven sông, cánh đồng hướng dương, đường dạo, Empire City, The Metropole.
+- [ ] **D4. Bitexco** (kèm sân đỗ trực thăng) và **Landmark 81** đúng hình dáng/vị trí.
+- [ ] **D5. Sông:** nước có sóng + phản chiếu bầu trời/toà nhà, tàu thuyền/phà/du thuyền di chuyển.
+- [ ] **D6. Bầu trời:** gradient, mặt trời, mây; chuyển ngày/đêm mượt; ban đêm đèn thành phố, đèn cầu, sao.
+- [ ] **D7. Toà nhà** đa dạng (cao thấp, vật liệu, mái, đèn), không phải hộp xám giống nhau; cây có thân + tán thật, không phải cầu xanh; đường bờ sông, giao thông.
+- [ ] **D8. Kiểm tra 6 góc:** cửa vào, khu agent, phòng giám đốc, nhìn xuống khu agent từ giám đốc, ban công/sông, ban đêm (ảnh `final-*.png`).
+- [ ] **D9. Hiệu năng ngoại cảnh:** không làm tụt FPS dưới ngưỡng ở mục G (dùng LOD/instancing, ẩn khi không nhìn thấy).
+
+## E. Điều khiển & camera (người dùng báo "khó khó")
+- [ ] **E1. Click sàn để đi:** vòng đánh dấu đích, đi theo đường tránh vật cản, click lại đổi đích.
+- [ ] **E2. WASD/mũi tên** theo hướng camera, `Shift` chạy (nếu có), gia tốc mượt, không trượt khi dừng.
+- [ ] **E3. `E` tương tác đúng ngữ cảnh:** xem tiến độ agent, mở cửa, ngồi ghế, dùng máy pha cà phê, đọc bảng LED; gợi ý hiện/ẩn đúng khoảng cách; bấm chuột vào gợi ý cũng chạy.
+  - Kiểm rời sofa ở cả hai tầng bằng `E`, WASD và bấm sàn. Bước đầu phải bắt đầu ở vị trí đi được ngoài collider. Bằng chứng bộ điều khiển: `renders/verify-seat-exit.json`. Còn kiểm thao tác trong cửa sổ app.
+- [ ] **E4. Camera ổn định** qua cửa, cầu thang, lối hẹp; không xuyên tường, không giật khi đổi tầng, không lật.
+- [ ] **E5. Xoay/zoom camera** bằng kéo chuột/cuộn, giới hạn góc hợp lý; nút camera đáy chuyển khu mượt.
+- [ ] **E6. Điều khiển có hướng dẫn nhìn thấy được** lần đầu (gợi ý ngắn, tự ẩn), không rườm rà.
+- [ ] **E7. Thử thực tế:** người dùng đi từ cửa vào → bảng LED → pantry → lên phòng giám đốc → ngồi ghế, không phải mò.
+
+## F. 11 mục nghiệm thu gốc
+- [ ] **F1.** Ảnh render từ cửa vào và từ tầng giám đốc nhìn xuống: cụm bàn, lối đi, phòng họp, pantry, góc thư giãn thành văn phòng mở.
+- [ ] **F2.** Kiểm tra toàn bộ giao diện: thiết lập lần đầu → bảng theo dõi → diff → Cài đặt.
+- [ ] **F3.** Đặt tên giám đốc; tên trên nhân vật + bảng phòng; đổi trong Cài đặt; **đóng và mở lại app** vẫn giữ.
+- [ ] **F4.** Giám đốc đi lại, tương tác nội thất, xem tiến độ agent, mở bảng LED.
+- [ ] **F5.** Quan sát agent: đi làm, pha cà phê, ngủ gục, xem phim, chơi game; phát tín hiệu mới → về hoạt ảnh làm việc.
+- [ ] **F6.** Từ cấu hình trống: kết nối 1 agent khi chưa có repo → thêm 2 repo local (`D:\khang-qlcsvc` chỉ đọc + `sandbox-repo`) → chuyển / tạm dừng / đổi mục tiêu.
+- [ ] **F7.** Tổng quan và từng mục tiêu lọc đúng theo repo/agent/phiên, kể cả agent chưa gắn repo.
+- [ ] **F8.** Hoạt động thật với từng tích hợp công bố hỗ trợ (Codex, Antigravity, Claude Code): tên agent, model nếu có, thời điểm, thông báo khi mất tín hiệu.
+- [ ] **F9.** Sửa 1 tệp thử trong `sandbox-repo` → hiện trên bảng LED → mở đúng diff; trường hợp Git thấy thay đổi chưa xác định agent.
+- [ ] **F10.** So sánh độ mượt trước/sau: di chuyển, nhiều agent, dữ liệu cập nhật, mở diff.
+- [ ] **F11.** Cài bộ cài Windows trong môi trường sạch; mở lại: tên, mục tiêu, kết nối, lịch sử còn nguyên.
+
+## G. Hiệu năng & tài nguyên (CPU / RAM / GPU) — chạy nhẹ trên máy yếu
+**Nguyên tắc: máy của người dùng có thể yếu hơn máy dev rất nhiều.** Máy dev (Intel Core 5 210H, 20 GB RAM, Intel Graphics + RTX 3050 Laptop) chỉ dùng để đo, KHÔNG phải cấu hình mục tiêu. Càng nhẹ càng tốt.
+
+**Cấu hình mục tiêu tối thiểu (người dùng đã đồng ý với đề xuất ở lượt 2026-12-10):** CPU 4 nhân (i3 đời cũ/Ryzen 3), RAM 8 GB, chỉ GPU tích hợp (Intel UHD / AMD Vega), màn hình 1366×768 đến 1080p, không cần card rời. Ứng dụng phải dùng được mượt trên mức này.
+
+- [ ] **G0. Giả lập máy yếu để đo:** hạ tải bằng cách ép chạy GPU tích hợp (Windows Graphics Settings → Power saving), giới hạn CPU (CDP `Emulation.setCPUThrottlingRate` 4× và 6×), cửa sổ 1366×768, thử luôn pixel ratio 1. Ghi từng mức vào `docs/PERFORMANCE.md`. Nếu có máy yếu thật thì đo thêm.
+- [ ] **G0b. Tự nhận diện cấu hình và chọn chất lượng:** lúc khởi động đọc `navigator.hardwareConcurrency`, `deviceMemory`, loại GPU (WebGL renderer string), tốc độ khung hình thử 2–3 giây → tự chọn "Tối ưu FPS / Cân bằng / Cao". Người dùng đổi tay được trong Cài đặt.
+- [ ] **G0c. Chế độ nhẹ (Lite):** tắt bóng đổ động, tắt `RectAreaLight`, bỏ phản chiếu nước (dùng màu/texture tĩnh), pixel ratio 1, nhân vật xa dùng mô hình/hoạt ảnh đơn giản, giảm mật độ toà nhà/cây ngoại cảnh, khung hình giới hạn 30 FPS. Vẫn nhìn đẹp, đủ nhận ra bối cảnh.
+- [ ] **G0d. Ngân sách tài nguyên (đề xuất, người dùng chốt):** nhàn rỗi < 2% CPU, < 400 MB RAM toàn bộ tiến trình app; đang đi bộ ≥ 30 FPS ổn định (1% low ≥ 24) ở chế độ Lite trên GPU tích hợp với CPU throttle 4×; khởi động đến thấy cảnh < 5 giây; dung lượng bộ cài càng nhỏ càng tốt (mục tiêu < 150 MB, đo thực tế).
+  - **Trần RAM toàn app 1 GB (1.000 MB).** Đo tổng bộ nhớ các tiến trình CrewDeck từ lúc mở đến lúc đi bộ, đổi tầng, theo dõi nhiều agent, cập nhật Git và mở diff. Ghi mức đỉnh, cấu hình đồ họa và phạm vi tiến trình tính vào số đo.
+- [ ] **G0e. Giảm tải nền:** quét Git/nhật ký theo sự kiện + khoảng nghỉ dài khi không có thay đổi (không poll dày), dừng đọc khi cửa sổ ẩn, giới hạn kích thước diff/log nạp vào bộ nhớ, SQLite cắt bớt lịch sử.
+- [ ] **G0f. Giảm bộ nhớ GPU/RAM:** nén texture (KTX2/giảm kích thước), nén mô hình (Draco/meshopt), dùng chung một bộ xương/clip cho mọi nhân vật, giải phóng tài nguyên khi đổi tầng/khu, giới hạn kích thước texture theo chất lượng.
+- [ ] **G0g. Giảm tiến trình desktop:** giữ một cửa sổ Tauri/WebView2, giảm tải khi ẩn, đo số tiến trình core, browser, renderer, GPU và tiến trình nền. So sánh cùng cảnh trước và sau khi bỏ backend Node chuyển tiếp.
+Chuẩn trước tối ưu (`docs/perf-before.json`, Intel Graphics 1440×900): đi bộ 68.4 FPS / 1% low 28.8 / max 48.5 ms · xoay camera 91.2 FPS · chuyển tầng hitch max 270.8 ms · nhiều agent 143.5 FPS.
+- [ ] **G1. Đo sau** bằng `scripts/perf-bench.mjs` → `docs/perf-after.json`, cùng máy, cùng kịch bản. Mục tiêu: 1% low ≥ 45 FPS khi đi bộ; hitch chuyển tầng < 100 ms.
+- [ ] **G2. Tiết kiệm điện:** nhàn rỗi ~20 FPS; cửa sổ ẩn/thu nhỏ → dừng render (GPU ~0%); khôi phục tức thì khi quay lại.
+- [ ] **G3. Tối ưu theo điểm nghẽn đo được:** tái dùng geometry/vật liệu, instancing (cây, cửa sổ toà nhà), giảm số đèn/bóng đổ, cắt vật thể ngoài tầm nhìn, tải theo khu vực, nén texture. Ghi từng thay đổi + số đo trước/sau.
+- [ ] **G4. Tài nguyên tiến trình:** RAM và CPU% của Tauri core, WebView2 (browser, renderer, GPU) và backend chạy cùng app, sau 5 phút nhàn rỗi và khi đi bộ. Đo GPU% từ Task Manager/`typeperf`. Đối chiếu ngân sách ở G0d.
+- [ ] **G5. Rò rỉ:** chạy 30 phút, đổi tầng/ngày-đêm lặp lại, JS heap và số geometry/texture trong `renderer.info` không tăng liên tục.
+- [ ] **G6. Đọc Git/nhật ký ở nền** (không chặn luồng render); mở diff lúc dữ liệu đang cập nhật không làm tụt FPS; hiện trạng thái chờ ngay khi bấm.
+- [ ] **G7. Tuỳ chỉnh đồ họa trong Cài đặt: Tự động / Thấp (Lite) / Trung bình / Cao.** Mặc định Tự động (theo G0b). Mỗi mức phải khác nhau thật và đo được:
+  - **Thấp (Lite):** theo G0c (không bóng động, không RectAreaLight, nước tĩnh, pixel ratio 1, 30 FPS, ngoại cảnh giản lược, texture nhỏ).
+  - **Trung bình:** bóng đổ độ phân giải vừa chỉ cho khu gần, ánh sáng cơ bản + vài đèn nhấn, nước có sóng nhưng không phản chiếu thật, pixel ratio ≤ 1.25, 45–60 FPS, ngoại cảnh đủ nhận ra Ba Son/Thủ Thiêm/Bitexco/Landmark 81.
+  - **Cao:** bóng đổ chất lượng, `RectAreaLight`, phản chiếu nước/kính, pixel ratio ≤ 2, antialias, ngoại cảnh đầy đủ chi tiết, 60 FPS.
+  - Đổi mức áp dụng ngay không cần khởi động lại, được lưu vào SQLite và khôi phục khi mở lại.
+  - Có tuỳ chọn riêng (nâng cao, tuỳ chọn): giới hạn FPS, bóng đổ bật/tắt, phản chiếu bật/tắt, độ phân giải render (%).
+  - Tự hạ mức khi FPS thấp kéo dài (có báo cho người dùng, tắt được).
+  - Đạt: bảng đo FPS + RAM + GPU% cho từng mức trong `docs/PERFORMANCE.md`; ảnh chụp cùng một góc ở 3 mức (`final-quality-low.png`, `final-quality-medium.png`, `final-quality-high.png`) để thấy khác biệt, mức Thấp vẫn nhìn đẹp.
+- [ ] **G8. `docs/PERFORMANCE.md`:** ghi rõ máy dùng để đo (Intel Core 5 210H, 20 GB, Intel Graphics + RTX 3050 Laptop, Win11) và nói rõ đây không phải cấu hình yêu cầu; bảng trước/sau theo từng mức giả lập máy yếu (G0); cấu hình tối thiểu khuyến nghị; chỗ còn giật.
+
+## H. Đóng gói & phân phối
+- [ ] **H1. Tauri + Rust** (`src-tauri/`): chạy giao diện Three.js trong một cửa sổ WebView2 và một bản app duy nhất. Hộp thoại chọn thư mục của hệ điều hành, quyền IPC theo đúng cửa sổ và chỉ cấp lệnh cần dùng. Bản thử có thể dùng Node dev server chỉ bind `127.0.0.1`. Nghiệm thu bản phân phối sau khi Git, connector log và SQLite chạy bằng Rust.
+- [ ] **H2. Dữ liệu người dùng** lưu ở thư mục dữ liệu của app (SQLite): tên giám đốc, cấu hình, mục tiêu, lịch sử; `CREWDECK_DATA_DIR` ghi đè được.
+- [ ] **H3. Bộ cài Windows (NSIS `.exe`)** build vào `E:\antigravity-monitor\release\`; có icon, tên, phiên bản, gỡ cài được.
+- [ ] **H4. Cài thử sạch** vào `E:\antigravity-monitor\test-install\CrewDeck` với profile `…\clean-profile`: mở app → onboarding → đặt tên + mục tiêu → tắt → mở lại → dữ liệu còn. Đo RAM/CPU của bản đã cài.
+- [ ] **H5. Microsoft Store:** cấu hình `appx`/MSIX (identity, publisher, logo các cỡ, capabilities tối thiểu), hướng dẫn ký + nộp; kiểm bằng công cụ có sẵn nếu chạy được (ghi rõ nếu chưa chạy được).
+- [ ] **H6. macOS:** `dmg`/`zip` universal (x64 + arm64), `entitlements.mac.plist`, workflow `.github/workflows/release.yml` trên runner macOS, đường dẫn log agent trên macOS (`~/.codex`, `~/.claude`, …) xử lý đúng khác Windows, ghi chú ký + notarize. Ghi rõ nếu chưa thể build thử trên máy này.
+- [ ] **H7. Kết nối từng agent** (cách lấy dữ liệu, cấu hình cần, sự kiện theo dõi được, "Kiểm tra kết nối", hướng xử lý lỗi) trình bày trong app + `docs/AGENT_CAPABILITIES.md`; không yêu cầu API key trừ khi bắt buộc.
+  - Trong luồng thiết lập, mỗi nguồn cần chỉ rõ cách kết nối, thư mục hoặc cơ chế cung cấp dữ liệu, cách kiểm tra và cách khôi phục khi mất tín hiệu. Trong bảng theo dõi, hiển thị model và phiên thật, phân biệt đọc/sửa tệp, cho mở diff từ sự kiện có thay đổi Git, và giữ trạng thái chưa xác định khi nguồn không đủ dữ liệu. Avatar theo model độc lập với hỗ trợ connector.
+  - Kết quả: đã kiểm đường dẫn tệp nguồn cho Codex, Antigravity, Claude Code và chế độ chỉ có tệp trạng thái của Claude Code. Bảng Agent mở chi tiết để thấy mã phiên, file đã đọc và thư mục dò log. Kiểm tra kết nối một phiên đọc đúng phiên đã ghim, kể cả khi có 16 phiên mới hơn, và báo lỗi nếu không tìm thấy phiên. Làm mới tự động giữ mục chi tiết, focus và kết quả kiểm tra. Đã kiểm mất kết nối và tự phục hồi trong profile tách riêng.
+  - Bằng chứng: `renders/verify-monitoring.json`, `renders/verify-agent-panel.json`, `renders/final-agent-source-verified.png`, `renders/final-agent-source-offline.png`.
+- [ ] **H8. Tài liệu:** `docs/USER_GUIDE.md` (cài, thiết lập lần đầu, kết nối agent, điều khiển), `docs/AGENT_CAPABILITIES.md`, `docs/PERFORMANCE.md`, `docs/DISTRIBUTION.md`.
+- [ ] **H9. Bảo mật cơ bản:** chỉ đọc cục bộ; chặn đọc `.env`/khoá/bí mật trong diff; kiểm tra Host/Origin; không gửi dữ liệu ra ngoài.
+
+## I. Bàn giao cuối
+- [ ] Link localhost `http://localhost:5186` chạy được.
+- [ ] Ảnh/video thao tác (bộ `final-*.png`).
+- [ ] Kết quả đo hiệu năng (`docs/perf-after.json`, `docs/PERFORMANCE.md`).
+- [ ] Bộ cài Windows trong `release/`.
+- [ ] Hướng dẫn sử dụng + bảng tính năng theo agent.
+- [ ] Báo cáo trung thực: liệt kê mục chưa đạt / chưa làm.
+
+---
+## Thứ tự làm đề xuất
+1. B (nhân vật) → nhìn ảnh cận từng hoạt động.
+2. A (vỏ app, nhãn nổi, onboarding, dock).
+3. C (nội thất, phòng giám đốc) rồi D (ngoại cảnh, có D0 nghiên cứu).
+4. E (điều khiển) thử đi một vòng thật.
+5. G (đo hiệu năng) → H (Tauri + Rust, bộ cài, Store, macOS) → F (nghiệm thu) → tick.

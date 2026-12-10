@@ -1,0 +1,65 @@
+{
+  "director": "director",
+  "agent": "claude-code",
+  "profiles": [
+    {
+      "id": "director",
+      "file": "crewdeck-office-manager.glb",
+      "scale": 1.07,
+      "source": "https://polymolly.dev/characters/office-manager",
+      "license": "https://polymolly.dev/license"
+    },
+    {
+      "id": "codex",
+      "file": "crewdeck-it-tech.glb",
+      "scale": 1.05,
+      "providers": [
+        "codex"
+      ],
+      "source": "https://polymolly.dev/characters/it-tech",
+      "license": "https://polymolly.dev/license"
+    },
+    {
+      "id": "antigravity",
+      "file": "crewdeck-it-tech-f.glb",
+      "scale": 1.13,
+      "providers": [
+        "antigravity"
+      ],
+      "source": "https://polymolly.dev/characters/it-tech-f",
+      "license": "https://polymolly.dev/license"
+    },
+    {
+      "id": "claude-code",
+      "file": "crewdeck-office-clerk.glb",
+      "scale": 1.07,
+      "providers": [
+        "claude-code"
+      ],
+      "source": "https://polymolly.dev/characters/office-clerk",
+      "license": "https://polymolly.dev/license"
+    },
+    {
+      "id": "deepseek",
+      "base": "codex",
+      "providers": [
+        "deepseek"
+      ],
+      "modelPrefixes": [
+        "deepseek"
+      ]
+    },
+    {
+      "id": "openclaw",
+      "base": "antigravity",
+      "providers": [
+        "openclaw",
+        "claw"
+      ],
+      "modelPrefixes": [
+        "openclaw",
+        "claw-"
+      ]
+    }
+  ]
+}

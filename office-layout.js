@@ -1,0 +1,1440 @@
+import * as THREE from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+
+export const OFFICE_BOUNDS = {
+  left: -13.5,
+  right: 9.0,
+  back: -8.0,
+  front: 10.5,
+  upperY: 3.7,
+  roofY: 7.2,
+  mezzRight: -3.2,
+  mezzFront: 4.3,
+}
+
+const vec = (x, y, z) => new THREE.Vector3(x, y, z)
+
+function makeGeoCache() {
+  const map = new Map()
+  return {
+    box(w, h, d, r = 0) {
+      const k = `b:${w.toFixed(3)}:${h.toFixed(3)}:${d.toFixed(3)}:${r.toFixed(3)}`
+      if (!map.has(k)) {
+        map.set(k, r > 0 ? new RoundedBoxGeometry(w, h, d, 2, r) : new THREE.BoxGeometry(w, h, d))
+      }
+      return map.get(k)
+    },
+    cyl(rTop, rBot, h, seg = 24) {
+      const k = `c:${rTop.toFixed(3)}:${rBot.toFixed(3)}:${h.toFixed(3)}:${seg}`
+      if (!map.has(k)) {
+        map.set(k, new THREE.CylinderGeometry(rTop, rBot, h, seg))
+      }
+      return map.get(k)
+    },
+    plane(w, h) {
+      const k = `p:${w.toFixed(3)}:${h.toFixed(3)}`
+      if (!map.has(k)) {
+        map.set(k, new THREE.PlaneGeometry(w, h))
+      }
+      return map.get(k)
+    },
+  }
+}
+
+export function canvasTexture(width, height, paint) {
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const context = canvas.getContext('2d')
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  if (paint) paint(context, width, height)
+  return { context, texture, canvas }
+}
+
+function fitText(ctx, text, maxWidth, font) {
+  ctx.font = font
+  if (ctx.measureText(text).width <= maxWidth) return text
+  let end = text.length
+  while (end > 1 && ctx.measureText(text.slice(0, end) + '…').width > maxWidth) end--
+  return text.slice(0, end).trimEnd() + '…'
+}
+
+export async function loadOfficeAssets(anisotropy, onProgress) {
+  const gltf = new GLTFLoader()
+  const textures = new THREE.TextureLoader()
+  const downloads = [
+    gltf.loadAsync('/assets/agent-office.glb'),
+    gltf.loadAsync('/assets/executive-office.glb'),
+    textures.loadAsync('/assets/oak.jpg'),
+    textures.loadAsync('/assets/floor.jpg'),
+    textures.loadAsync('/assets/floor-normal.jpg'),
+    gltf.loadAsync('/assets/ficus.glb'),
+    fetch('/assets/avatars.json').then(response => {
+      if (!response.ok) throw new Error(`Avatar catalog returned ${response.status}`)
+      return response.json()
+    }).catch(error => {
+      console.warn('CrewDeck avatar catalog:', error.message)
+      return { profiles: [] }
+    }),
+    document.fonts.load('600 32px Manrope', 'Văn phòng mở · Saigon Marina IFC'),
+  ]
+  let completed = 0
+  const [work, executive, oak, floor, normal, plant, avatarCatalog] = await Promise.all(downloads.map(async download => {
+    const result = await download
+    onProgress?.(++completed / downloads.length)
+    return result
+  }))
+  for (const t of [oak, floor, normal]) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping
+    t.anisotropy = anisotropy
+  }
+  oak.colorSpace = floor.colorSpace = THREE.SRGBColorSpace
+  const profiles = new Map(avatarCatalog.profiles.map(profile => [profile.id, profile]))
+  const models = new Map()
+  function getAvatar({ role, model = '' }) {
+    const modelName = model?.toLowerCase() || ''
+    const profile = role === 'director'
+      ? profiles.get(avatarCatalog.director)
+      : avatarCatalog.profiles.find(item => item.modelPrefixes?.some(prefix => modelName.startsWith(prefix)))
+        || avatarCatalog.profiles.find(item => item.providers?.includes(role)) || profiles.get(avatarCatalog.agent)
+    if (!profile) return null
+    const base = profiles.get(profile.base) ?? profile
+    let modelAsset = models.get(base.file)
+    if (!modelAsset) {
+      modelAsset = gltf.loadAsync(`/assets/${base.file}`).catch(error => {
+        models.delete(base.file)
+        throw error
+      })
+      models.set(base.file, modelAsset)
+    }
+    return modelAsset.then(asset => ({ asset, profile: { ...base, ...profile } }))
+  }
+  return {
+    work: work.scene,
+    executive: executive.scene,
+    plant: plant.scene,
+    getAvatar,
+    oak,
+    floor,
+    normal,
+  }
+}
+
+function makeShadowBlobMaterial() {
+  const { texture } = canvasTexture(96, 96, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2)
+    g.addColorStop(0, 'rgba(18, 15, 11, 0.52)')
+    g.addColorStop(0.5, 'rgba(18, 15, 11, 0.20)')
+    g.addColorStop(1, 'rgba(18, 15, 11, 0)')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, w, h)
+  })
+  return new THREE.MeshBasicMaterial({
+    map: texture,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  })
+}
+
+function makeRugMaterial(baseHex, accentHex) {
+  const { texture } = canvasTexture(256, 256, (ctx, w, h) => {
+    ctx.fillStyle = baseHex
+    ctx.fillRect(0, 0, w, h)
+    let seed = 131
+    for (let y = 0; y < h; y += 2) {
+      for (let x = 0; x < w; x += 2) {
+        seed = (seed * 16807) % 2147483647
+        const v = (seed % 26) - 13
+        ctx.fillStyle = v > 4 ? accentHex : 'rgba(255,255,255,0.035)'
+        ctx.fillRect(x, y, 2, 1)
+      }
+    }
+  })
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping
+  texture.repeat.set(4, 3)
+  return new THREE.MeshStandardMaterial({ map: texture, roughness: 0.94, metalness: 0.02 })
+}
+
+export function createSurfaces({ oak, floor, normal }) {
+  const std = (color, roughness = 0.7, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, ...extra })
+  const floorGround = std(0xcbbba8, 0.56, { map: floor.clone(), normalMap: normal.clone(), normalScale: new THREE.Vector2(0.22, 0.22) })
+  floorGround.map.repeat.set(9.5, 8)
+  floorGround.map.needsUpdate = true
+  floorGround.normalMap.repeat.copy(floorGround.map.repeat)
+  floorGround.normalMap.needsUpdate = true
+
+  const floorMezz = std(0xc6b49e, 0.54, { map: floor.clone(), normalMap: normal.clone(), normalScale: new THREE.Vector2(0.2, 0.2) })
+  floorMezz.map.repeat.set(4.5, 5.2)
+  floorMezz.map.needsUpdate = true
+  floorMezz.normalMap.repeat.copy(floorMezz.map.repeat)
+  floorMezz.normalMap.needsUpdate = true
+
+  return {
+    ceiling: std(0xedeae2, 0.88, { emissive: 0x6f6a60, emissiveIntensity: 0.22 }),
+    plaster: std(0xd2cec3, 0.86),
+    warmWall: std(0xa8a193, 0.84),
+    sageWall: std(0x4f5c52, 0.82),
+    slabEdge: std(0x3a3e3b, 0.45, { metalness: 0.35 }),
+    frame: std(0x282c2a, 0.34, { metalness: 0.62 }),
+    graphite: std(0x232826, 0.48, { metalness: 0.3 }),
+    chrome: std(0xc8cecb, 0.22, { metalness: 0.88 }),
+    brass: std(0xc9a96e, 0.32, { metalness: 0.75 }),
+    walnut: std(0x7c583f, 0.56, { map: oak }),
+    lightWood: std(0xc5a882, 0.52, { map: oak }),
+    terrazzo: std(0xdcd8ce, 0.42),
+    floorGround,
+    floorMezz,
+    glass: new THREE.MeshPhysicalMaterial({
+      color: 0xdff2f4,
+      roughness: 0.06,
+      metalness: 0.08,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      envMapIntensity: 1.25,
+    }),
+    partitionGlass: new THREE.MeshPhysicalMaterial({
+      color: 0xd6eceb,
+      roughness: 0.08,
+      metalness: 0.05,
+      clearcoat: 0.85,
+      transparent: true,
+      opacity: 0.19,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      envMapIntensity: 1.05,
+    }),
+    lightStrip: new THREE.MeshBasicMaterial({ color: 0xffefd2, toneMapped: false }),
+    rugLounge: makeRugMaterial('#3b453f', 'rgba(165,216,176,0.06)'),
+    rugExec: makeRugMaterial('#55594f', 'rgba(233,210,165,0.07)'),
+    shadowBlob: makeShadowBlobMaterial(),
+    sofaFabric: std(0x46524b, 0.9),
+    leatherDark: std(0x2c2825, 0.55),
+    fabricWarm: std(0x9a8f7d, 0.88),
+  }
+}
+
+export function buildOfficeLayout(scene, assets, surfaces) {
+  const geo = makeGeoCache()
+  const root = new THREE.Group()
+  scene.add(root)
+
+  const { left, right, back, front, upperY, roofY, mezzRight, mezzFront } = OFFICE_BOUNDS
+  const width = right - left
+  const depth = front - back
+  const cx = (left + right) / 2
+  const cz = (back + front) / 2
+
+  const colliders = []
+  const interactables = []
+  const doors = []
+  const chairSpots = []
+  const walkSurfaces = []
+
+  const addBox = (parent, mat, x, y, z, w, h, d, r = 0, shadow = true) => {
+    const m = new THREE.Mesh(geo.box(w, h, d, r), mat)
+    m.position.set(x, y, z)
+    m.castShadow = shadow
+    m.receiveShadow = shadow
+    parent.add(m)
+    return m
+  }
+  const addCyl = (parent, mat, x, y, z, rt, rb, h, seg = 20, shadow = true) => {
+    const m = new THREE.Mesh(geo.cyl(rt, rb, h, seg), mat)
+    m.position.set(x, y, z)
+    m.castShadow = shadow
+    m.receiveShadow = shadow
+    parent.add(m)
+    return m
+  }
+  const addPlane = (parent, mat, x, y, z, w, h) => {
+    const m = new THREE.Mesh(geo.plane(w, h), mat)
+    m.position.set(x, y, z)
+    parent.add(m)
+    return m
+  }
+  const addFootShadow = (parent, x, z, w, d, y = 0.008) => {
+    const m = addPlane(parent, surfaces.shadowBlob, x, y, z, w, d)
+    m.rotation.x = -Math.PI / 2
+    m.renderOrder = 1
+    return m
+  }
+  const blockWalk = (minX, maxX, minZ, maxZ, floorLevel = 0) => {
+    colliders.push({ minX, maxX, minZ, maxZ, floor: floorLevel })
+  }
+  const cloneModel = (source, name, parent, x, y, z, rotY = 0, scale = 1, center = false, shadow = true) => {
+    const orig = name ? source.getObjectByName(name) : source
+    if (!orig) return null
+    const clone = orig.clone()
+    const holder = new THREE.Group()
+    holder.position.set(x, y, z)
+    holder.rotation.y = rotY
+    holder.scale.setScalar(scale)
+    clone.position.set(0, 0, 0)
+    clone.rotation.set(0, 0, 0)
+    if (center) {
+      const box = new THREE.Box3().setFromObject(clone)
+      const mid = box.getCenter(new THREE.Vector3())
+      clone.position.set(-mid.x, -box.min.y, -mid.z)
+    }
+    clone.traverse(n => {
+      if (n.isMesh) {
+        n.castShadow = shadow
+        n.receiveShadow = true
+      }
+    })
+    holder.add(clone)
+    parent.add(holder)
+    return holder
+  }
+
+  // ================= 1. ARCHITECTURE SHELL & CURTAIN WALLS =================
+  // Ground slab & double-height ceiling
+  const groundFloorMesh = addBox(root, surfaces.floorGround, cx, -0.1, cz, width, 0.2, depth, 0, true)
+  walkSurfaces.push(groundFloorMesh)
+  addBox(root, surfaces.ceiling, cx, roofY + 0.08, cz, width, 0.16, depth, 0, false)
+
+  // West solid wall
+  addBox(root, surfaces.plaster, left - 0.1, roofY / 2, cz, 0.2, roofY, depth)
+
+  // North back wall: Left/Center solid + Sage accent up to x = 2.0, Right (x = 2.0..9.0) is full double-height glass to Ba Son Bridge
+  const northSolidW = 2.0 - left
+  addBox(root, surfaces.sageWall, left + northSolidW / 2, roofY / 2, back - 0.1, northSolidW, roofY, 0.2)
+
+  // North-East curtain glass bay (x: 2.0 .. 9.0)
+  const neBayCount = 3
+  const neBayW = (right - 2.0) / neBayCount
+  for (let i = 0; i < neBayCount; i++) {
+    const bx = 2.0 + (i + 0.5) * neBayW
+    addBox(root, surfaces.frame, bx, 0.11, back, neBayW, 0.22, 0.14, 0, false)
+    addBox(root, surfaces.frame, bx, roofY - 0.08, back, neBayW, 0.16, 0.14, 0, false)
+    addBox(root, surfaces.frame, bx, upperY, back, neBayW, 0.14, 0.14, 0, false)
+    const pane = addPlane(root, surfaces.glass, bx, roofY / 2, back, neBayW - 0.06, roofY - 0.3)
+    pane.renderOrder = 2
+  }
+  for (let i = 0; i <= neBayCount; i++) {
+    addBox(root, surfaces.frame, 2.0 + i * neBayW, roofY / 2, back, 0.08, roofY, 0.15, 0, true)
+  }
+
+  // East curtain wall (x = right = 9.0, z: -8.0 .. 10.5) — 7 panoramic glass bays
+  const eastBays = 7
+  const eastBayW = depth / eastBays
+  addBox(root, surfaces.frame, right, 0.11, cz, 0.16, 0.22, depth, 0, false)
+  addBox(root, surfaces.frame, right, roofY - 0.08, cz, 0.18, 0.16, depth, 0, false)
+  addBox(root, surfaces.frame, right, upperY, cz, 0.14, 0.14, depth, 0, false)
+  for (let i = 0; i <= eastBays; i++) {
+    addBox(root, surfaces.frame, right, roofY / 2, back + i * eastBayW, 0.16, roofY, 0.08, 0, true)
+  }
+  for (let i = 0; i < eastBays; i++) {
+    const bz = back + (i + 0.5) * eastBayW
+    const pane = addPlane(root, surfaces.glass, right, roofY / 2, bz, eastBayW - 0.08, roofY - 0.3)
+    pane.rotation.y = -Math.PI / 2
+    pane.renderOrder = 2
+  }
+
+  // South front wall with Main Entrance Opening (x: -1.8 .. 1.8)
+  const southLeftW = -1.8 - left
+  const southRightW = right - 1.8
+  addBox(root, surfaces.plaster, left + southLeftW / 2, roofY / 2, front + 0.1, southLeftW, roofY, 0.2)
+  addBox(root, surfaces.plaster, 1.8 + southRightW / 2, roofY / 2, front + 0.1, southRightW, roofY, 0.2)
+  addBox(root, surfaces.plaster, 0, (roofY + 2.8) / 2, front + 0.1, 3.6, roofY - 2.8, 0.2)
+
+  // Main Entrance Glass Double Door, Welcome Mat & Full Saigon Marina IFC Elevator Lobby
+  addBox(root, surfaces.walnut, 0, 2.84, front, 3.8, 0.14, 0.28)
+  for (const sx of [-1.82, 1.82]) addBox(root, surfaces.frame, sx, 1.4, front, 0.1, 2.8, 0.22)
+  addBox(root, surfaces.graphite, 0, 0.006, front - 0.9, 2.8, 0.012, 1.4, 0.01, false)
+  // Left & Right glass door leaves (open inward smoothly)
+  for (const [hingeX, dir, angle] of [[-1.76, 1, 0.58], [1.76, -1, -0.32]]) {
+    const leafPivot = new THREE.Group()
+    leafPivot.position.set(hingeX, 0, front)
+    const cxLeaf = dir * 0.85
+    const glassLeaf = addPlane(leafPivot, surfaces.partitionGlass, cxLeaf, 1.38, 0, 1.66, 2.7)
+    glassLeaf.renderOrder = 2
+    addBox(leafPivot, surfaces.frame, cxLeaf, 0.04, 0, 1.68, 0.08, 0.05, 0, false)
+    addBox(leafPivot, surfaces.frame, cxLeaf, 2.72, 0, 1.68, 0.08, 0.05, 0, false)
+    addBox(leafPivot, surfaces.chrome, dir * 1.48, 1.15, -0.05, 0.03, 0.45, 0.05, 0.01, false)
+    leafPivot.rotation.y = angle
+    root.add(leafPivot)
+  }
+
+  // Enclosed Elevator Lobby outside South Main Entrance (z: 10.5 .. 14.4, x: -4.6 .. +4.6)
+  const lobby = new THREE.Group()
+  lobby.position.set(0, 0, front + 2.0)
+  root.add(lobby)
+  addBox(lobby, surfaces.terrazzo, 0, -0.09, 0, 9.2, 0.18, 4.2, 0, true)
+  addBox(lobby, surfaces.ceiling, 0, 3.55, 0, 9.2, 0.16, 4.2, 0, false)
+  addBox(lobby, surfaces.warmWall, 0, 1.75, 2.05, 9.2, 3.5, 0.2, 0, true)
+  addBox(lobby, surfaces.plaster, -4.55, 1.75, 0, 0.2, 3.5, 4.2, 0, true)
+  addBox(lobby, surfaces.plaster, 4.55, 1.75, 0, 0.2, 3.5, 4.2, 0, true)
+  // Lobby linear light & Walnut Elevator Feature Wall
+  addBox(lobby, surfaces.lightStrip, 0, 3.44, 0.2, 4.8, 0.03, 0.14, 0, false)
+  addBox(lobby, surfaces.walnut, 0, 1.75, 1.9, 5.2, 3.3, 0.08, 0.01, true)
+  // Two brushed-metal elevator doors + floor indicator screen
+  for (const ex of [-1.25, 1.25]) {
+    addBox(lobby, surfaces.frame, ex, 1.32, 1.84, 1.56, 2.64, 0.07, 0.01, false)
+    addBox(lobby, surfaces.chrome, ex - 0.36, 1.3, 1.81, 0.68, 2.52, 0.04, 0, false)
+    addBox(lobby, surfaces.chrome, ex + 0.36, 1.3, 1.81, 0.68, 2.52, 0.04, 0, false)
+  }
+  const lobbySign = canvasTexture(512, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#151c19'
+    ctx.fillRect(0, 0, w, h)
+    ctx.strokeStyle = '#c9a96e'
+    ctx.lineWidth = 3
+    ctx.strokeRect(6, 6, w - 12, h - 12)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#e6c380'
+    ctx.font = '700 22px Manrope'
+    ctx.fillText('SAIGON MARINA IFC · TẦNG 24', w / 2, 44)
+    ctx.fillStyle = '#49d6b7'
+    ctx.font = '600 26px Manrope'
+    ctx.fillText('CREWDECK STUDIO', w / 2, 86)
+  })
+  const lobbySignMesh = addPlane(lobby, new THREE.MeshBasicMaterial({ map: lobbySign.texture, toneMapped: false }), 0, 2.86, 1.84, 1.8, 0.44)
+  lobbySignMesh.rotation.y = Math.PI
+
+  // Structural columns positioned cleanly along the mezzanine edge (clear open-plan floor!)
+  for (const [colX, colZ] of [
+    [-3.2, -3.8],
+    [-3.2, 4.3],
+    [-6.6, 1.8],
+  ]) {
+    addBox(root, surfaces.plaster, colX, roofY / 2, colZ, 0.38, roofY, 0.38, 0.025)
+    blockWalk(colX - 0.22, colX + 0.22, colZ - 0.22, colZ + 0.22, 0)
+  }
+
+  // ================= 2. MEZZANINE SLAB & STAIRCASE =================
+  const mezzW = mezzRight - left
+  const mezzD = mezzFront - back
+  const mezzCx = (left + mezzRight) / 2
+  const mezzCz = (back + mezzFront) / 2
+  // Floor slab of Director level (y = 3.55..3.70)
+  const mezzFloorMesh = addBox(root, surfaces.floorMezz, mezzCx, upperY - 0.08, mezzCz, mezzW, 0.16, mezzD, 0, true)
+  walkSurfaces.push(mezzFloorMesh)
+  addBox(root, surfaces.slabEdge, mezzRight + 0.03, upperY - 0.11, mezzCz, 0.08, 0.24, mezzD + 0.04, 0, true)
+  addBox(root, surfaces.slabEdge, mezzCx, upperY - 0.11, mezzFront + 0.03, mezzW + 0.04, 0.24, 0.08, 0, true)
+
+  // Mezzanine Glass Balustrade along East edge (x = mezzRight) & South stair landing edge
+  const railH = 1.08
+  addPlane(root, surfaces.glass, mezzRight, upperY + railH / 2, mezzCz, mezzD - 0.1, railH).rotation.y = Math.PI / 2
+  addBox(root, surfaces.walnut, mezzRight, upperY + railH, mezzCz, 0.09, 0.05, mezzD + 0.05, 0.01, false)
+  // Balustrade on South edge excluding stair opening (stair opening x: -6.4 .. -4.6)
+  const railLeftW = -6.4 - left
+  addPlane(root, surfaces.glass, left + railLeftW / 2, upperY + railH / 2, mezzFront, railLeftW, railH)
+  addBox(root, surfaces.walnut, left + railLeftW / 2, upperY + railH, mezzFront, railLeftW, 0.05, 0.09, 0.01, false)
+  const railRightW = mezzRight - -4.6
+  addPlane(root, surfaces.glass, -4.6 + railRightW / 2, upperY + railH / 2, mezzFront, railRightW, railH)
+  addBox(root, surfaces.walnut, -4.6 + railRightW / 2, upperY + railH, mezzFront, railRightW, 0.05, 0.09, 0.01, false)
+
+  // Instanced balustrade steel posts
+  const postPositions = []
+  for (let z = back + 0.4; z <= mezzFront; z += 1.6) postPositions.push([mezzRight, upperY + railH / 2, z])
+  for (let x = left + 0.4; x <= -6.4; x += 1.6) postPositions.push([x, upperY + railH / 2, mezzFront])
+  postPositions.push([-4.6, upperY + railH / 2, mezzFront], [-3.3, upperY + railH / 2, mezzFront])
+  const postInst = new THREE.InstancedMesh(geo.box(0.038, railH, 0.038), surfaces.frame, postPositions.length)
+  const tmpObj = new THREE.Object3D()
+  postPositions.forEach(([px, py, pz], idx) => {
+    tmpObj.position.set(px, py, pz)
+    tmpObj.updateMatrix()
+    postInst.setMatrixAt(idx, tmpObj.matrix)
+  })
+  root.add(postInst)
+
+  // Sleek Open-Riser Staircase (x: -6.35 .. -4.65, z: 9.2 -> 4.3, y: 0 -> 3.7) using exact vector alignment
+  const stairCount = 16
+  const treadInst = new THREE.InstancedMesh(geo.box(1.64, 0.06, 0.34, 0.01), surfaces.lightWood, stairCount)
+  treadInst.castShadow = true
+  treadInst.receiveShadow = true
+  for (let i = 0; i < stairCount; i++) {
+    const f = (i + 0.5) / stairCount
+    tmpObj.position.set(-5.5, f * upperY, 9.2 - f * 4.9)
+    tmpObj.updateMatrix()
+    treadInst.setMatrixAt(i, tmpObj.matrix)
+  }
+  root.add(treadInst)
+  const upAxis = new THREE.Vector3(0, 1, 0)
+  const addBeam = (mat, x1, y1, z1, x2, y2, z2, w, d) => {
+    const p1 = vec(x1, y1, z1)
+    const p2 = vec(x2, y2, z2)
+    const delta = p2.clone().sub(p1)
+    const len = delta.length()
+    const beamMesh = new THREE.Mesh(geo.box(w, len, d, 0.008), mat)
+    beamMesh.position.copy(p1).add(p2).multiplyScalar(0.5)
+    beamMesh.quaternion.setFromUnitVectors(upAxis, delta.normalize())
+    beamMesh.castShadow = true
+    root.add(beamMesh)
+    return beamMesh
+  }
+  const stairSlopeLen = Math.hypot(upperY, 4.9)
+  for (const sx of [-6.32, -4.68]) {
+    addBeam(surfaces.frame, sx, -0.04, 9.28, sx, upperY - 0.06, 4.22, 0.07, 0.14)
+    addBeam(surfaces.walnut, sx, 0.98, 9.28, sx, upperY + 0.96, 4.22, 0.055, 0.06)
+    for (const f of [0.02, 0.34, 0.67, 0.98]) {
+      addBox(root, surfaces.frame, sx, f * upperY + 0.48, 9.28 - f * 5.06, 0.04, 1.0, 0.04, 0, false)
+    }
+    const glassPanel = new THREE.Mesh(geo.plane(0.9, stairSlopeLen), surfaces.glass)
+    glassPanel.position.set(sx, upperY / 2 + 0.46, 6.75)
+    glassPanel.rotation.order = 'YXZ'
+    glassPanel.rotation.y = Math.PI / 2
+    glassPanel.rotation.x = Math.atan2(upperY, 4.9)
+    root.add(glassPanel)
+  }
+  const stairWalkRamp = new THREE.Mesh(geo.plane(1.64, stairSlopeLen), new THREE.MeshBasicMaterial({ visible: false }))
+  stairWalkRamp.position.set(-5.5, upperY / 2 + 0.05, 6.75)
+  stairWalkRamp.rotation.x = -Math.PI / 2 + Math.atan2(upperY, 4.9)
+  root.add(stairWalkRamp)
+  walkSurfaces.push(stairWalkRamp)
+
+  // Architectural details: South wall walnut feature panels + CrewDeck sign + Ceiling acoustic oak baffles
+  for (const sx of [-2.9, 2.9]) {
+    addBox(root, surfaces.walnut, sx, 1.6, front - 0.05, 1.35, 3.1, 0.05, 0.01, false)
+  }
+  const southSign = canvasTexture(420, 110, (ctx, w, h) => {
+    ctx.fillStyle = '#151c19'
+    ctx.fillRect(0, 0, w, h)
+    ctx.strokeStyle = '#49d6b7'
+    ctx.lineWidth = 3
+    ctx.strokeRect(5, 5, w - 10, h - 10)
+    ctx.fillStyle = '#f3f0e8'
+    ctx.font = '700 28px Manrope'
+    ctx.fillText('CREWDECK STUDIO', 26, 46)
+    ctx.fillStyle = '#e6c380'
+    ctx.font = '600 16px Manrope'
+    ctx.fillText('Saigon Marina IFC · Tầng 24', 26, 78)
+  })
+  const southSignMesh = addPlane(root, new THREE.MeshBasicMaterial({ map: southSign.texture, toneMapped: false }), 2.9, 1.85, front - 0.09, 1.15, 0.3)
+  southSignMesh.rotation.y = Math.PI
+  // Baseboard trims along walls
+  addBox(root, surfaces.frame, left + 0.02, 0.06, cz, 0.04, 0.12, depth, 0, false)
+  // Double-height acoustic oak ceiling baffles
+  const baffleInst = new THREE.InstancedMesh(geo.box(4.8, 0.14, 0.06), surfaces.lightWood, 6)
+  for (let i = 0; i < 6; i++) {
+    tmpObj.position.set(3.4, roofY - 0.12, -5.8 + i * 2.9)
+    tmpObj.updateMatrix()
+    baffleInst.setMatrixAt(i, tmpObj.matrix)
+  }
+  root.add(baffleInst)
+  // Block walking directly under stair waist from side
+  blockWalk(-6.45, -4.55, 4.3, 6.4, 0)
+
+  // Instanced Ceiling Linear Lights (Double-height + Mezzanine underside)
+  const ceilingLights = []
+  for (const lz of [-5.0, -0.5, 4.2, 8.2]) {
+    ceilingLights.push([3.5, roofY - 0.04, lz, 7.6])
+    if (lz > 4.5) ceilingLights.push([-6.5, roofY - 0.04, lz, 7.2])
+  }
+  // Under-mezzanine lights
+  for (const lz of [-5.2, -1.6, 2.0]) {
+    ceilingLights.push([-8.4, upperY - 0.2, lz, 7.2])
+  }
+  // Director mezzanine upper lights
+  for (const lz of [-4.8, -0.8]) {
+    ceilingLights.push([-8.2, roofY - 0.04, lz, 6.8])
+  }
+  for (const [lx, ly, lz, len] of ceilingLights) {
+    addBox(root, surfaces.graphite, lx, ly, lz, len + 0.06, 0.08, 0.07, 0.008, false)
+    addBox(root, surfaces.lightStrip, lx, ly - 0.045, lz, len, 0.014, 0.036, 0, false)
+  }
+
+  // ================= 3. CENTRAL LED BOARD (NORTH PROMENADE) =================
+  const ledWall = new THREE.Group()
+  ledWall.position.set(-0.6, 0, back + 0.16)
+  root.add(ledWall)
+  addBox(ledWall, surfaces.walnut, 0, 2.05, 0, 5.4, 3.85, 0.09, 0.01, true)
+
+  // Instanced walnut vertical slats around LED board
+  const slatCount = 44
+  const slatInst = new THREE.InstancedMesh(geo.box(0.068, 3.82, 0.055), surfaces.lightWood, slatCount)
+  for (let i = 0; i < slatCount; i++) {
+    tmpObj.position.set(-2.62 + i * 0.121, 2.05, 0.05)
+    tmpObj.updateMatrix()
+    slatInst.setMatrixAt(i, tmpObj.matrix)
+  }
+  ledWall.add(slatInst)
+
+  const ledBezel = addBox(ledWall, surfaces.graphite, 0, 2.15, 0.13, 4.18, 2.18, 0.13, 0.03, true)
+  const ledCanvas = canvasTexture(896, 464)
+  const ledScreen = addPlane(
+    ledWall,
+    new THREE.MeshBasicMaterial({ map: ledCanvas.texture, toneMapped: false }),
+    0,
+    2.15,
+    0.205,
+    4.02,
+    2.02,
+  )
+  const ledStatusDot = addBox(ledWall, surfaces.lightStrip, 1.88, 1.1, 0.2, 0.08, 0.014, 0.01, 0, false)
+  blockWalk(-3.35, 2.15, back, back + 0.6, 0)
+
+  interactables.push({
+    id: 'led-board',
+    type: 'board',
+    label: 'Xem bảng LED & trình xem diff',
+    pos: vec(-0.6, 0, back + 1.5),
+    floor: 0,
+    radius: 2.6,
+    meshes: [ledBezel, ledScreen, ledStatusDot],
+  })
+
+  // ================= 4. THREE OPEN-PLAN DESK PODS (12 WORKSTATIONS) =================
+  const stations = []
+  function buildStation(x, z, rotY) {
+    const g = new THREE.Group()
+    g.position.set(x, 0, z)
+    g.rotation.y = rotY
+    root.add(g)
+
+    const deskW = 1.72
+    const deskD = 0.78
+    addBox(g, surfaces.lightWood, 0, 0.72, 0, deskW, 0.04, deskD, 0.01, true)
+    addBox(g, surfaces.graphite, 0, 0.65, -0.18, deskW - 0.12, 0.06, 0.04, 0.006, false)
+    for (const side of [-1, 1]) {
+      const lx = (deskW / 2 - 0.1) * side
+      addBox(g, surfaces.frame, lx, 0.69, 0, 0.045, 0.045, deskD - 0.08, 0.004, false)
+      for (const lz of [-0.3, 0.3]) {
+        addBox(g, surfaces.graphite, lx, 0.35, lz, 0.036, 0.7, 0.038, 0.005, true)
+      }
+    }
+
+    cloneModel(assets.work, '003-monitor-24-inch', g, -0.06, 0.74, -0.19, 0, 1, false, false)
+    const screenSurf = canvasTexture(384, 208)
+    addPlane(g, new THREE.MeshBasicMaterial({ map: screenSurf.texture, toneMapped: false }), -0.06, 1.05, -0.155, 0.492, 0.264)
+    cloneModel(assets.work, '006-keyboard-full-size', g, -0.08, 0.74, 0.302, 0, 1, false, false)
+    cloneModel(assets.work, '008-mouse-office', g, 0.27, 0.74, 0.295, 0, 1, false, false)
+    cloneModel(assets.work, '030-mug-and-coaster-set', g, 0.58, 0.74, -0.12, 0, 1, false, false)
+    cloneModel(assets.work, '025-pedestal-3-drawer', g, -0.58, 0.01, 0.02, 0, 0.94, false, false)
+    if (stations.length % 2 === 0) {
+      cloneModel(assets.work, '029-task-light', g, -0.62, 0.74, -0.18, 0.35, 0.95, false, false)
+      cloneModel(assets.work, '031-water-bottle', g, 0.44, 0.74, -0.22, 0, 0.95, false, false)
+    } else {
+      cloneModel(assets.work, '032-desk-name-plate', g, 0.42, 0.74, 0.2, -0.18, 0.95, false, false)
+      cloneModel(assets.work, '045-waste-bin', g, 0.96, 0.01, 0.22, 0, 0.9, false, false)
+    }
+
+    // Status desk lamp puck
+    const lampMat = new THREE.MeshBasicMaterial({ color: 0x8f9893, toneMapped: false })
+    addCyl(g, surfaces.graphite, 0.64, 0.752, 0.2, 0.036, 0.036, 0.025, 16, false)
+    addCyl(g, lampMat, 0.64, 0.768, 0.2, 0.028, 0.028, 0.012, 16, false)
+
+    // Task chair positioned on local +Z side
+    const chairLocal = vec(0.05, 0, 0.77)
+    const chairWorld = chairLocal.clone().applyAxisAngle(vec(0, 1, 0), rotY).add(vec(x, 0, z))
+    const chair = cloneModel(assets.work, '001-task-chair-mesh', root, chairWorld.x, 0.01, chairWorld.z, rotY + Math.PI + 0.15, 1, false, true)
+    chair?.traverse(n => {
+      if (!n.isMesh) return
+      n.material = n.material.clone()
+      n.material.color.multiplyScalar(0.32)
+      n.material.roughness = 0.76
+    })
+    addFootShadow(root, x, z, 2.0, 1.25)
+
+    // World collider around desk (rotated bounding approx)
+    const halfX = Math.abs(Math.cos(rotY)) * (deskW / 2) + Math.abs(Math.sin(rotY)) * (deskD / 2)
+    const halfZ = Math.abs(Math.sin(rotY)) * (deskW / 2) + Math.abs(Math.cos(rotY)) * (deskD / 2)
+    blockWalk(x - halfX - 0.06, x + halfX + 0.06, z - halfZ - 0.06, z + halfZ + 0.06, 0)
+
+    const workApproach = vec(0.55, 0, 1.35).applyAxisAngle(vec(0, 1, 0), rotY).add(vec(x, 0, z))
+    const seatPos = chairWorld.clone()
+
+    let lastDrawKey = ''
+    const idx = stations.length
+    chairSpots.push({
+      id: `desk-chair-${idx}`,
+      label: 'Ngồi thử ghế làm việc',
+      pos: seatPos.clone(),
+      rotY: rotY + Math.PI,
+      floor: 0,
+      radius: 1.35,
+    })
+
+    const stationObj = {
+      index: idx,
+      x,
+      z,
+      rotY,
+      seatPos,
+      seatRotY: rotY + Math.PI,
+      approachPos: workApproach,
+      chair,
+      updateScreen(agent) {
+        const name = agent?.name || 'Bàn sẵn sàng'
+        const status = agent?.status || 'empty'
+        const model = agent?.model || ''
+        const statusText = agent?.statusText || 'Có thể gán agent mới'
+        const repoName = agent?.repoName || ''
+        const key = `${name}|${status}|${model}|${statusText}|${repoName}`
+        if (key === lastDrawKey) return
+        lastDrawKey = key
+
+        const { context: ctx, texture } = screenSurf
+        const { width, height } = ctx.canvas
+        const colorMap = {
+          working: '#5be3bd',
+          idle: '#ebd08b',
+          last_seen: '#b8c9c2',
+          no_signal: '#8f9893',
+          empty: '#737d78',
+        }
+        const accent = colorMap[status] || '#8f9893'
+        ctx.fillStyle = '#141e1b'
+        ctx.fillRect(0, 0, width, height)
+        ctx.fillStyle = '#1c2a25'
+        ctx.fillRect(0, height - 48, width, 48)
+        ctx.textBaseline = 'middle'
+
+        ctx.fillStyle = '#f3efe6'
+        ctx.font = '700 32px Manrope'
+        ctx.fillText(fitText(ctx, name, width - 56, ctx.font), 26, 46)
+
+        if (model) {
+          ctx.fillStyle = '#9fd7c5'
+          ctx.font = '600 18px Manrope'
+          ctx.fillText(fitText(ctx, model, width - 56, ctx.font), 26, 82)
+        }
+
+        ctx.fillStyle = accent
+        ctx.beginPath()
+        ctx.arc(33, model ? 124 : 106, 6, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.font = '500 21px Manrope'
+        ctx.fillText(fitText(ctx, statusText, width - 70, ctx.font), 50, model ? 124 : 106)
+
+        ctx.fillStyle = '#9fb0a7'
+        ctx.font = '500 18px Manrope'
+        ctx.fillText(fitText(ctx, repoName || 'Chưa gắn repo', width - 56, ctx.font), 26, height - 24)
+        texture.needsUpdate = true
+
+        const hexMap = {
+          working: 0x5be3bd,
+          idle: 0xebd08b,
+          last_seen: 0xb8c9c2,
+          no_signal: 0x8f9893,
+          empty: 0x626b66,
+        }
+        lampMat.color.setHex(hexMap[status] ?? 0x8f9893)
+      },
+    }
+    stations.push(stationObj)
+    return stationObj
+  }
+
+  // Pod A: Northeast Riverfront (4 desks facing North/South)
+  buildStation(3.8, -5.0, 0)
+  buildStation(6.2, -5.0, 0)
+  buildStation(3.8, -2.5, Math.PI)
+  buildStation(6.2, -2.5, Math.PI)
+  // Planter divider in Pod A
+  cloneModel(assets.work, '039-planter-divider', root, 5.0, 0, -3.75, 0, 1.05)
+
+  // Pod B: East-Center Collaborative (4 desks facing East/West)
+  buildStation(3.8, 1.2, Math.PI / 2)
+  buildStation(3.8, 3.4, Math.PI / 2)
+  buildStation(6.5, 1.2, -Math.PI / 2)
+  buildStation(6.5, 3.4, -Math.PI / 2)
+  cloneModel(assets.work, '038-acoustic-screen-floor', root, 5.15, 0, 2.3, Math.PI / 2, 1.0)
+
+  // Pod C: Central-West L-Wing (4 desks facing East and North)
+  buildStation(-3.9, -4.0, Math.PI / 2)
+  buildStation(-3.9, -1.6, Math.PI / 2)
+  buildStation(-3.9, 1.2, 0)
+  buildStation(-1.7, 1.2, 0)
+
+  // ================= 5. GLASS MEETING ROOM (NORTHWEST) =================
+  // Walls: x = -6.7 (east glass wall, z: -7.8..-1.6), z = -1.6 (south glass wall with door at x: -8.9..-7.7)
+  addPlane(root, surfaces.partitionGlass, -6.7, 1.68, -4.7, 6.2, 3.36).rotation.y = Math.PI / 2
+  addBox(root, surfaces.frame, -6.7, 3.38, -4.7, 0.08, 0.09, 6.2)
+  addBox(root, surfaces.frame, -6.7, 0.06, -4.7, 0.08, 0.12, 6.2)
+  addBox(root, surfaces.frame, -6.7, 1.7, -7.75, 0.09, 3.4, 0.09)
+  addBox(root, surfaces.frame, -6.7, 1.7, -1.6, 0.09, 3.4, 0.09)
+  blockWalk(-6.82, -6.58, -7.8, -1.6, 0)
+
+  // South wall of Meeting room: x from -13.4 to -9.0 (solid glass), door x: -9.0..-7.7, x: -7.7..-6.7 (glass)
+  addPlane(root, surfaces.partitionGlass, -11.2, 1.68, -1.6, 4.4, 3.36)
+  addBox(root, surfaces.frame, -11.2, 3.38, -1.6, 4.4, 0.09, 0.08)
+  addBox(root, surfaces.frame, -11.2, 0.06, -1.6, 4.4, 0.12, 0.08)
+  blockWalk(-13.4, -9.0, -1.72, -1.48, 0)
+  addPlane(root, surfaces.partitionGlass, -7.2, 1.68, -1.6, 1.0, 3.36)
+  addBox(root, surfaces.frame, -8.35, 3.38, -1.6, 2.3, 0.09, 0.08)
+  addBox(root, surfaces.frame, -9.0, 1.7, -1.6, 0.08, 3.4, 0.08)
+  addBox(root, surfaces.frame, -7.7, 1.7, -1.6, 0.08, 3.4, 0.08)
+  blockWalk(-7.7, -6.7, -1.72, -1.48, 0)
+
+  // Hinged interactive meeting door
+  const meetDoorPivot = new THREE.Group()
+  meetDoorPivot.position.set(-8.96, 0, -1.6)
+  addPlane(meetDoorPivot, surfaces.partitionGlass, 0.62, 1.38, 0, 1.22, 2.7).renderOrder = 2
+  addBox(meetDoorPivot, surfaces.frame, 0.62, 0.04, 0, 1.24, 0.08, 0.05, 0, false)
+  addBox(meetDoorPivot, surfaces.frame, 0.62, 2.72, 0, 1.24, 0.08, 0.05, 0, false)
+  addBox(meetDoorPivot, surfaces.chrome, 1.08, 1.15, 0.05, 0.028, 0.44, 0.04, 0.01, false)
+  root.add(meetDoorPivot)
+
+  const meetDoorEntry = {
+    id: 'meeting-door',
+    pivot: meetDoorPivot,
+    open: false,
+    openAngle: -Math.PI * 0.48,
+    closedAngle: 0,
+    pos: vec(-8.35, 0, -1.6),
+    floor: 0,
+    collider: { minX: -9.0, maxX: -7.7, minZ: -1.72, maxZ: -1.48, floor: 0 },
+  }
+  colliders.push(meetDoorEntry.collider)
+  doors.push(meetDoorEntry)
+  interactables.push({
+    id: 'meeting-door',
+    type: 'door',
+    door: meetDoorEntry,
+    label: 'Mở cửa phòng họp kính',
+    altLabel: 'Đóng cửa phòng họp kính',
+    pos: vec(-8.35, 0, -1.6),
+    floor: 0,
+    radius: 2.0,
+  })
+
+  // Meeting room interior furniture
+  addBox(root, surfaces.walnut, -10.2, 0.74, -4.8, 3.2, 0.06, 1.35, 0.03)
+  addBox(root, surfaces.graphite, -11.1, 0.37, -4.8, 0.55, 0.72, 0.65, 0.02)
+  addBox(root, surfaces.graphite, -9.3, 0.37, -4.8, 0.55, 0.72, 0.65, 0.02)
+  blockWalk(-11.85, -8.55, -5.5, -4.1, 0)
+  for (const cxPos of [-11.1, -10.2, -9.3]) {
+    cloneModel(assets.work, '001-task-chair-mesh', root, cxPos, 0.01, -5.85, 0, 0.96)
+    cloneModel(assets.work, '001-task-chair-mesh', root, cxPos, 0.01, -3.75, Math.PI, 0.96)
+    addBox(root, surfaces.terrazzo, cxPos, 0.785, -5.1, 0.28, 0.02, 0.2, 0.004, false)
+  }
+  // Meeting room glass whiteboard & linear table pendant
+  addBox(root, surfaces.terrazzo, -10.2, 1.78, -7.85, 2.5, 1.2, 0.03, 0.01, false)
+  addBox(root, surfaces.frame, -10.2, 2.9, -4.8, 2.2, 0.05, 0.06, 0.005, false)
+  addBox(root, surfaces.lightStrip, -10.2, 2.86, -4.8, 2.1, 0.012, 0.03, 0, false)
+  // Meeting presentation TV on West wall
+  addBox(root, surfaces.graphite, -13.28, 1.75, -4.8, 0.08, 1.28, 2.25, 0.02)
+  const meetTvSurf = canvasTexture(512, 288, (ctx, w, h) => {
+    ctx.fillStyle = '#141d1a'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#49d6b7'
+    ctx.font = '700 28px Manrope'
+    ctx.fillText('CrewDeck · Phòng họp kiến trúc', 32, 64)
+    ctx.fillStyle = '#a8b8b0'
+    ctx.font = '500 20px Manrope'
+    ctx.fillText('Sẵn sàng kết nối trình chiếu & review sprint', 32, 112)
+    ctx.strokeStyle = '#2d473e'
+    ctx.lineWidth = 2
+    ctx.strokeRect(32, 148, w - 64, 96)
+  })
+  const meetTvPlane = addPlane(root, new THREE.MeshBasicMaterial({ map: meetTvSurf.texture, toneMapped: false }), -13.22, 1.75, -4.8, 2.12, 1.18)
+  meetTvPlane.rotation.y = Math.PI / 2
+
+  // ================= 6. PANTRY & ESPRESSO BAR (SOUTHWEST) =================
+  // Counter along West side: x = -11.9, z: 5.0..9.2
+  addBox(root, surfaces.walnut, -12.3, 0.48, 7.1, 0.95, 0.96, 4.1, 0.02)
+  addBox(root, surfaces.terrazzo, -12.3, 0.99, 7.1, 1.02, 0.06, 4.18, 0.015)
+  blockWalk(-12.9, -11.75, 5.0, 9.2, 0)
+
+  // Mini Fridge
+  addBox(root, surfaces.graphite, -12.4, 0.85, 4.35, 0.78, 1.7, 0.82, 0.025)
+  addBox(root, surfaces.chrome, -12.0, 1.05, 4.6, 0.03, 0.55, 0.03)
+  blockWalk(-12.85, -11.95, 3.9, 4.8, 0)
+
+  // Espresso Coffee Machine on counter (x = -12.15, z = 6.7)
+  const espresso = new THREE.Group()
+  espresso.position.set(-12.15, 1.02, 6.7)
+  root.add(espresso)
+  addBox(espresso, surfaces.chrome, 0, 0.24, 0, 0.44, 0.46, 0.52, 0.025)
+  addBox(espresso, surfaces.graphite, 0.08, 0.2, 0, 0.34, 0.28, 0.44, 0.01)
+  addCyl(espresso, surfaces.brass, 0.24, 0.28, -0.09, 0.028, 0.028, 0.06, 12, false)
+  addCyl(espresso, surfaces.brass, 0.24, 0.28, 0.09, 0.028, 0.028, 0.06, 12, false)
+  const coffeeLed = new THREE.MeshBasicMaterial({ color: 0xffb95e, toneMapped: false })
+  addBox(espresso, coffeeLed, 0.225, 0.41, 0, 0.02, 0.035, 0.14, 0, false)
+  // Animated coffee steam puffs
+  const steamGroup = new THREE.Group()
+  steamGroup.position.set(0.24, 0.35, 0)
+  espresso.add(steamGroup)
+  const steamMat = new THREE.MeshBasicMaterial({ color: 0xf4f1ea, transparent: true, opacity: 0.35, depthWrite: false })
+  const steamPuffs = Array.from({ length: 4 }, (_, i) => {
+    const s = new THREE.Mesh(new THREE.SphereGeometry(0.032 + i * 0.008, 8, 8), steamMat)
+    s.position.set(0, i * 0.07, 0)
+    steamGroup.add(s)
+    return s
+  })
+
+  // Pantry wall floating shelf with cups, coffee jars, & 3-stream recycling station
+  addBox(root, surfaces.walnut, -13.12, 1.72, 7.1, 0.34, 0.04, 2.4, 0.008, false)
+  for (let i = 0; i < 4; i++) {
+    addCyl(root, surfaces.terrazzo, -13.12, 1.81, 6.2 + i * 0.28, 0.04, 0.035, 0.11, 12, false)
+    addCyl(root, surfaces.walnut, -13.12, 1.83, 7.5 + i * 0.22, 0.05, 0.05, 0.16, 12, false)
+  }
+  cloneModel(assets.work, '037-recycling-station-3-stream', root, -12.45, 0.01, 9.75, Math.PI / 2, 0.95)
+  cloneModel(assets.work, '034-phone-booth-acoustic', root, -12.6, 0.01, 2.9, Math.PI / 2, 0.96)
+  blockWalk(-13.3, -11.9, 2.2, 3.6, 0)
+  // Bar stools at counter
+  for (const sz of [6.1, 7.2, 8.3]) {
+    addCyl(root, surfaces.frame, -11.35, 0.34, sz, 0.03, 0.03, 0.68, 12)
+    addCyl(root, surfaces.leatherDark, -11.35, 0.69, sz, 0.19, 0.18, 0.06, 16)
+  }
+
+  // Pantry round cafe table & chairs
+  cloneModel(assets.work, '042-meeting-table-round-4', root, -9.2, 0, 8.2, 0, 0.95)
+  blockWalk(-9.8, -8.6, 7.6, 8.8, 0)
+
+  const coffeeSpot = {
+    id: 'espresso-machine',
+    standPos: vec(-11.05, 0, 6.7),
+    standRotY: -Math.PI / 2,
+    agentWaitPos: vec(-10.7, 0, 6.7),
+    agentWaitRotY: -Math.PI / 2,
+  }
+  interactables.push({
+    id: 'espresso-machine',
+    type: 'coffee',
+    label: 'Pha một ly cà phê espresso',
+    pos: vec(-11.4, 0, 6.7),
+    floor: 0,
+    radius: 2.1,
+  })
+
+  // ================= 7. LOUNGE SOFA, MOVIE TV & GAMING CORNER (SOUTHEAST) =================
+  addBox(root, surfaces.rugLounge, 5.5, 0.009, 8.2, 5.4, 0.018, 3.6, 0.015, false)
+
+  // TV Credenza + 65" Cinema TV at z = 6.2 facing South (+Z) toward Sofa
+  addBox(root, surfaces.walnut, 5.1, 0.28, 6.35, 2.8, 0.52, 0.5, 0.02)
+  blockWalk(3.7, 6.5, 6.1, 6.6, 0)
+  addBox(root, surfaces.graphite, 5.1, 1.32, 6.28, 2.25, 1.24, 0.07, 0.02)
+  const tvCanvas = canvasTexture(480, 270)
+  const tvPlane = addPlane(root, new THREE.MeshBasicMaterial({ map: tvCanvas.texture, toneMapped: false }), 5.1, 1.32, 6.322, 2.14, 1.14)
+
+  // Lounge Sofa facing North (-Z) + decorative cushions & floor lamp
+  addBox(root, surfaces.sofaFabric, 5.1, 0.24, 9.25, 2.85, 0.44, 0.96, 0.06)
+  addBox(root, surfaces.sofaFabric, 5.1, 0.58, 9.63, 2.85, 0.62, 0.24, 0.05)
+  for (const ax of [3.76, 6.44]) addBox(root, surfaces.sofaFabric, ax, 0.44, 9.25, 0.2, 0.44, 0.96, 0.04)
+  for (const [px, tint] of [[4.15, surfaces.fabricWarm], [6.05, surfaces.brass]]) {
+    const pillow = addBox(root, tint, px, 0.56, 9.42, 0.42, 0.36, 0.14, 0.04, false)
+    pillow.rotation.x = -0.22
+  }
+  // Warm floor lamp beside sofa
+  addCyl(root, surfaces.frame, 3.25, 0.02, 9.4, 0.18, 0.18, 0.03, 16, false)
+  addCyl(root, surfaces.frame, 3.25, 0.85, 9.4, 0.02, 0.02, 1.65, 12, false)
+  addCyl(root, surfaces.lightStrip, 3.25, 1.72, 9.4, 0.16, 0.22, 0.28, 18, false)
+  blockWalk(3.65, 6.55, 8.75, 9.8, 0)
+
+  // Warm pendant lamps over Pantry bar
+  for (const pz of [6.2, 7.8]) {
+    addCyl(root, surfaces.frame, -12.1, 2.95, pz, 0.01, 0.01, 1.35, 8, false)
+    addCyl(root, surfaces.brass, -12.1, 2.25, pz, 0.16, 0.22, 0.18, 16, false)
+    addCyl(root, surfaces.lightStrip, -12.1, 2.15, pz, 0.1, 0.1, 0.03, 12, false)
+  }
+
+  // Low coffee table in front of sofa + books & tray + ottoman
+  addBox(root, surfaces.walnut, 5.1, 0.36, 7.9, 1.35, 0.06, 0.72, 0.02)
+  addBox(root, surfaces.frame, 5.1, 0.18, 7.9, 1.1, 0.34, 0.5, 0.01)
+  addBox(root, surfaces.terrazzo, 4.9, 0.41, 7.9, 0.32, 0.03, 0.24, 0.005, false)
+  addBox(root, surfaces.sageWall, 5.3, 0.405, 7.95, 0.24, 0.025, 0.18, 0.004, false)
+  cloneModel(assets.work, '041-ottoman-cube-accent', root, 3.1, 0.01, 8.2, 0.3, 1.0)
+  blockWalk(4.4, 5.8, 7.5, 8.3, 0)
+
+  const movieSeats = [
+    { pos: vec(4.5, 0, 9.14), rotY: Math.PI },
+    { pos: vec(5.7, 0, 9.14), rotY: Math.PI },
+  ]
+  interactables.push({
+    id: 'lounge-sofa',
+    type: 'sit',
+    seatPos: movieSeats[0].pos.clone(),
+    seatRotY: movieSeats[0].rotY,
+    standPos: vec(4.03, 0, 8.4),
+    seatPose: 'sit_movie',
+    label: 'Ngồi sofa xem màn hình giải trí',
+    pos: vec(5.1, 0, 8.9),
+    floor: 0,
+    radius: 2.2,
+  })
+
+  // Gaming Corner at Southeast corner (x: 7.7, z: 8.1, facing East wall/monitor)
+  addBox(root, surfaces.graphite, 8.25, 0.72, 8.2, 0.72, 0.045, 1.45, 0.015)
+  for (const lz of [7.55, 8.85]) addBox(root, surfaces.frame, 8.25, 0.36, lz, 0.64, 0.72, 0.045, 0.005)
+  blockWalk(7.85, 8.65, 7.45, 8.95, 0)
+  addBox(root, surfaces.graphite, 8.35, 1.15, 8.2, 0.06, 0.62, 1.12, 0.02)
+  const gameCanvas = canvasTexture(400, 225)
+  const gamePlane = addPlane(root, new THREE.MeshBasicMaterial({ map: gameCanvas.texture, toneMapped: false }), 8.312, 1.15, 8.2, 1.04, 0.54)
+  gamePlane.rotation.y = -Math.PI / 2
+
+  cloneModel(assets.work, '001-task-chair-mesh', root, 7.45, 0.01, 8.2, Math.PI / 2, 1.02)
+  const gameSeat = { pos: vec(7.45, 0, 8.2), rotY: Math.PI / 2 }
+  chairSpots.push({
+    id: 'game-chair',
+    label: 'Ngồi góc chơi game',
+    pos: gameSeat.pos.clone(),
+    rotY: gameSeat.rotY,
+    floor: 0,
+    radius: 1.5,
+  })
+
+  // Decorative Ficus plants & lockers/printer cleanly along West wall
+  cloneModel(assets.work, '035-locker-bank-12', root, -12.75, 0, 1.2, Math.PI / 2, 1)
+  blockWalk(-13.3, -12.1, -0.1, 2.5, 0)
+  cloneModel(assets.work, '036-printer-multifunction', root, -12.6, 0, -0.5, Math.PI / 2, 1)
+  cloneModel(assets.plant, null, root, 8.2, 0.01, -6.9, 0.3, 0.95, true)
+  cloneModel(assets.plant, null, root, 8.2, 0.01, 5.2, -0.6, 0.9, true)
+  cloneModel(assets.plant, null, root, -3.2, 0.01, 9.6, 0.8, 0.95, true)
+  cloneModel(assets.plant, null, root, -12.6, 0.01, -6.9, 0.4, 0.85, true)
+
+  // ================= 8. DIRECTOR'S MEZZANINE SUITE (UPPER FLOOR y = 3.7) =================
+  const upperGroup = new THREE.Group()
+  upperGroup.position.set(0, upperY, 0)
+  root.add(upperGroup)
+
+  // Glass partition separating Stair Landing (z: 1.5..4.3) and Director's Suite (z: -7.8..1.5)
+  // Door opening at x: -5.4..-4.1, z = 1.5
+  const dirWallL = -5.4 - left
+  addPlane(upperGroup, surfaces.partitionGlass, left + dirWallL / 2, 1.68, 1.5, dirWallL, 3.36)
+  addBox(upperGroup, surfaces.frame, left + dirWallL / 2, 3.38, 1.5, dirWallL, 0.09, 0.08)
+  addBox(upperGroup, surfaces.frame, left + dirWallL / 2, 0.06, 1.5, dirWallL, 0.12, 0.08)
+  blockWalk(left, -5.4, 1.38, 1.62, 1)
+
+  const dirWallR = mezzRight - -4.1
+  addPlane(upperGroup, surfaces.partitionGlass, -4.1 + dirWallR / 2, 1.68, 1.5, dirWallR, 3.36)
+  addBox(upperGroup, surfaces.frame, -4.1 + dirWallR / 2, 3.38, 1.5, dirWallR, 0.09, 0.08)
+  addBox(upperGroup, surfaces.frame, -4.1 + dirWallR / 2, 0.06, 1.5, dirWallR, 0.12, 0.08)
+  blockWalk(-4.1, mezzRight, 1.38, 1.62, 1)
+  addBox(upperGroup, surfaces.frame, -4.75, 3.38, 1.5, 1.3, 0.09, 0.08)
+  addBox(upperGroup, surfaces.frame, -5.4, 1.7, 1.5, 0.08, 3.4, 0.08)
+  addBox(upperGroup, surfaces.frame, -4.1, 1.7, 1.5, 0.08, 3.4, 0.08)
+
+  // Director Interactive Glass Door
+  const dirDoorPivot = new THREE.Group()
+  dirDoorPivot.position.set(-5.36, 0, 1.5)
+  addPlane(dirDoorPivot, surfaces.partitionGlass, 0.62, 1.38, 0, 1.22, 2.7).renderOrder = 2
+  addBox(dirDoorPivot, surfaces.frame, 0.62, 0.04, 0, 1.24, 0.08, 0.05, 0, false)
+  addBox(dirDoorPivot, surfaces.frame, 0.62, 2.72, 0, 1.24, 0.08, 0.05, 0, false)
+  addBox(dirDoorPivot, surfaces.chrome, 1.08, 1.15, 0.05, 0.028, 0.44, 0.04, 0.01, false)
+  upperGroup.add(dirDoorPivot)
+
+  const dirDoorEntry = {
+    id: 'director-door',
+    pivot: dirDoorPivot,
+    open: true,
+    openAngle: -Math.PI * 0.48,
+    closedAngle: 0,
+    pos: vec(-4.75, upperY, 1.5),
+    floor: 1,
+    collider: { minX: -5.4, maxX: -4.1, minZ: 1.38, maxZ: 1.62, floor: 1 },
+  }
+  dirDoorPivot.rotation.y = dirDoorEntry.openAngle
+  doors.push(dirDoorEntry)
+  interactables.push({
+    id: 'director-door',
+    type: 'door',
+    door: dirDoorEntry,
+    label: 'Đóng cửa phòng giám đốc',
+    altLabel: 'Mở cửa phòng giám đốc',
+    pos: vec(-4.75, upperY, 1.5),
+    floor: 1,
+    radius: 2.0,
+  })
+
+  // Dynamic Room Nameplate ("Phòng <DirectorName>") mounted next to Director door!
+  addBox(upperGroup, surfaces.walnut, -6.35, 1.65, 1.56, 1.42, 0.44, 0.045, 0.01)
+  const nameplateSurf = canvasTexture(512, 160)
+  addPlane(upperGroup, new THREE.MeshBasicMaterial({ map: nameplateSurf.texture, toneMapped: false }), -6.35, 1.65, 1.588, 1.34, 0.38)
+
+  // Executive Desk facing South (+Z) toward Guest Lounge & overlooking East glass — with task lamp & notebook!
+  cloneModel(assets.executive, 'Desk', upperGroup, -8.3, 0.006, -4.1, Math.PI, 1.9, true)
+  cloneModel(assets.work, '003-monitor-24-inch', upperGroup, -8.25, 0.74, -3.95, Math.PI, 1.05)
+  cloneModel(assets.work, '029-task-light', upperGroup, -7.55, 0.74, -4.15, -2.4, 0.95, false, false)
+  cloneModel(assets.work, '030-mug-and-coaster-set', upperGroup, -8.95, 0.74, -3.85, 0, 1, false, false)
+  addFootShadow(upperGroup, -8.3, -4.1, 2.2, 2.2)
+  blockWalk(-9.35, -7.25, -4.95, -3.15, 1)
+  chairSpots.push({
+    id: 'director-desk-chair',
+    label: 'Ngồi vào bàn làm việc giám đốc',
+    pos: vec(-8.3, upperY, -5.05),
+    rotY: 0,
+    floor: 1,
+    radius: 1.8,
+  })
+
+  // Credenza & Warm Slatted Oak Feature Wall behind Executive Desk (West wall) with LED cove strip
+  addBox(upperGroup, surfaces.walnut, -12.85, 0.44, -3.6, 0.62, 0.88, 3.8, 0.015)
+  addBox(upperGroup, surfaces.lightWood, -12.85, 0.9, -3.6, 0.66, 0.04, 3.86, 0.01)
+  for (let i = 0; i < 6; i++) {
+    addBox(upperGroup, [surfaces.terrazzo, surfaces.sageWall, surfaces.graphite][i % 3], -12.85, 1.03, -4.7 + i * 0.06, 0.16, 0.24, 0.045, 0.003, false)
+  }
+  blockWalk(-13.35, -12.45, -5.6, -1.6, 1)
+  addBox(upperGroup, surfaces.walnut, -13.3, 2.05, -3.6, 0.06, 1.6, 3.4, 0.01)
+  const dirSlatInst = new THREE.InstancedMesh(geo.box(0.04, 1.56, 0.055), surfaces.lightWood, 28)
+  for (let i = 0; i < 28; i++) {
+    tmpObj.position.set(-13.25, 2.05, -5.22 + i * 0.12)
+    tmpObj.updateMatrix()
+    dirSlatInst.setMatrixAt(i, tmpObj.matrix)
+  }
+  upperGroup.add(dirSlatInst)
+  addBox(upperGroup, surfaces.lightStrip, -13.22, 1.24, -3.6, 0.02, 0.02, 3.4, 0, false)
+
+  // Framed architectural artwork on North wall of Director Suite (eliminates bare green wall)
+  addBox(upperGroup, surfaces.frame, -8.3, 2.05, -7.86, 2.6, 1.28, 0.05, 0.01, false)
+  const artSurf = canvasTexture(512, 256, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, w, h)
+    g.addColorStop(0, '#1a2621')
+    g.addColorStop(1, '#2a3d34')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, w, h)
+    ctx.strokeStyle = '#c9a96e'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.arc(w * 0.34, h * 0.52, 68, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.fillStyle = '#49d6b7'
+    ctx.fillRect(w * 0.56, h * 0.28, 120, 4)
+    ctx.fillStyle = '#e6c380'
+    ctx.font = '600 22px Manrope'
+    ctx.fillText('SAIGON MARINA IFC', w * 0.56, h * 0.48)
+    ctx.fillStyle = '#aeb7b1'
+    ctx.font = '500 16px Manrope'
+    ctx.fillText('Tầm nhìn sông Sài Gòn · CrewDeck', w * 0.56, h * 0.64)
+  })
+  addPlane(upperGroup, new THREE.MeshBasicMaterial({ map: artSurf.texture, toneMapped: false }), -8.3, 2.05, -7.83, 2.46, 1.16)
+
+  // Guest Reception Lounge inside Director's Office (x: -10.5..-6.2, z: -1.4..0.8)
+  addBox(upperGroup, surfaces.rugExec, -8.2, 0.009, -0.3, 4.2, 0.018, 2.8, 0.015, false)
+  cloneModel(assets.executive, 'Sofa', upperGroup, -10.4, 0.015, -0.3, Math.PI / 2, 1.65, true)
+  blockWalk(-11.1, -9.7, -1.5, 0.9, 1)
+  cloneModel(assets.executive, 'GuestA', upperGroup, -7.2, 0.015, -0.95, -Math.PI * 0.65, 1.65, true)
+  cloneModel(assets.executive, 'GuestB', upperGroup, -7.2, 0.015, 0.35, -Math.PI * 0.35, 1.65, true)
+  // Round walnut guest table
+  addCyl(upperGroup, surfaces.graphite, -8.7, 0.04, -0.3, 0.32, 0.32, 0.03, 20, false)
+  addCyl(upperGroup, surfaces.frame, -8.7, 0.22, -0.3, 0.08, 0.08, 0.36, 16, false)
+  addCyl(upperGroup, surfaces.walnut, -8.7, 0.42, -0.3, 0.54, 0.54, 0.05, 24, true)
+  blockWalk(-9.28, -8.12, -0.88, 0.28, 1)
+  chairSpots.push({
+    id: 'director-guest-sofa',
+    label: 'Ngồi ghế tiếp khách phòng giám đốc',
+    pos: vec(-10.1, upperY, -0.3),
+    rotY: Math.PI / 2,
+    standPos: vec(-9.34, upperY, 0.7),
+    seatPose: 'sit_movie',
+    floor: 1,
+    radius: 1.8,
+  })
+
+  // Plants in Director's Office
+  cloneModel(assets.plant, null, upperGroup, -4.1, 0.01, -6.9, 0.4, 0.85, true)
+  cloneModel(assets.executive, 'Plant', upperGroup, -12.4, 0.006, -6.8, -0.4, 1.55, true)
+
+  // Register chair interactables
+  for (const cs of chairSpots) {
+    interactables.push({
+      id: cs.id,
+      type: 'sit',
+      seatPos: cs.pos,
+      seatRotY: cs.rotY,
+      standPos: cs.standPos,
+      seatPose: cs.seatPose,
+      label: cs.label,
+      pos: cs.pos,
+      floor: cs.floor,
+      radius: cs.radius,
+    })
+  }
+
+  // ================= 9. LIGHTING =================
+  const hemi = new THREE.HemisphereLight(0xf2f7ff, 0xd8cec0, 1.15)
+  root.add(hemi)
+
+  const sun = new THREE.DirectionalLight(0xffe7c3, 2.45)
+  sun.position.set(16, 11, -3.5)
+  sun.target.position.set(-2.5, 0, 0)
+  sun.castShadow = true
+  sun.shadow.mapSize.set(1536, 1536)
+  Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 14, bottom: -14, near: 1, far: 42 })
+  sun.shadow.bias = -0.00018
+  sun.shadow.normalBias = 0.024
+  sun.shadow.radius = 2
+  root.add(sun, sun.target)
+
+  const fillLight = new THREE.DirectionalLight(0xfff1dc, 0.45)
+  fillLight.position.set(-10, 5.2, 8.0)
+  root.add(fillLight)
+
+  const bounceLight = new THREE.DirectionalLight(0xf0e9e0, 0.35)
+  bounceLight.position.set(-2, -4, 2)
+  root.add(bounceLight)
+
+  // Soft architectural RectAreaLights (window daylight + warm Director suite lighting)
+  const windowArea = new THREE.RectAreaLight(0xdff0ff, 2.4, 16.0, 5.2)
+  windowArea.position.set(8.6, 3.6, 1.2)
+  windowArea.lookAt(0, 1.2, 1.2)
+  root.add(windowArea)
+
+  const directorArea = new THREE.RectAreaLight(0xffe7c6, 2.2, 5.6, 4.4)
+  directorArea.position.set(-8.3, upperY + 3.1, -2.4)
+  directorArea.lookAt(-8.3, upperY, -2.4)
+  root.add(directorArea)
+
+  const pantryArea = new THREE.RectAreaLight(0xffdfb2, 1.5, 3.8, 2.8)
+  pantryArea.position.set(-10.5, 3.2, 7.0)
+  pantryArea.lookAt(-10.5, 0.5, 7.0)
+  root.add(pantryArea)
+
+  // ================= 10. DYNAMIC TEXTURES & ANIMATED SCREENS =================
+  let lastBoardKey = ''
+  function updateBoard(boardData) {
+    const key = JSON.stringify(boardData)
+    if (key === lastBoardKey) return
+    lastBoardKey = key
+    const { context: ctx, texture } = ledCanvas
+    const { width, height } = ctx.canvas
+    ctx.fillStyle = '#0f1815'
+    ctx.fillRect(0, 0, width, height)
+    ctx.fillStyle = '#182822'
+    ctx.fillRect(0, 0, width, 86)
+    ctx.fillStyle = '#1e312a'
+    ctx.fillRect(0, height - 66, width, 66)
+
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#f3efe6'
+    ctx.font = '700 36px Manrope'
+    ctx.fillText(fitText(ctx, `CrewDeck · ${boardData.scopeTitle || 'Tổng quan'}`, width - 270, ctx.font), 34, 44)
+
+    ctx.textAlign = 'right'
+    ctx.fillStyle = '#5be3bd'
+    ctx.font = '600 21px Manrope'
+    const boardTitle = boardData.connectionLabel || 'BẢNG LED ĐIỀU HÀNH'
+    if (boardData.connectionLabel) ctx.fillStyle = '#ebd08b'
+    ctx.fillText(boardTitle, width - 34, 44)
+    ctx.textAlign = 'left'
+
+    const rows = [
+      ['NHÁNH ĐANG THEO DÕI', 124, boardData.branch || 'Chưa có repo', '#f2efe7'],
+      ['THAY ĐỔI GẦN NHẤT', 238, boardData.fileText || 'Chưa có thay đổi', '#f2efe7'],
+      ['COMMIT MỚI NHẤT', 352, boardData.commitText || 'Chưa có commit', '#dbe3de'],
+    ]
+    for (const [label, yAt, val, valColor] of rows) {
+      ctx.fillStyle = '#92bfa9'
+      ctx.font = '600 19px Manrope'
+      ctx.fillText(label, 34, yAt)
+      ctx.fillStyle = valColor
+      ctx.font = '500 28px Manrope'
+      ctx.fillText(fitText(ctx, val, width - 68, ctx.font), 34, yAt + 42)
+      ctx.strokeStyle = '#2d473c'
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(34, yAt + 74)
+      ctx.lineTo(width - 34, yAt + 74)
+      ctx.stroke()
+    }
+
+    ctx.fillStyle = '#ebd08b'
+    ctx.font = '500 20px Manrope'
+    ctx.fillText(fitText(ctx, boardData.fileSource || boardData.countText || '', width - 360, ctx.font), 34, height - 32)
+    ctx.textAlign = 'right'
+    ctx.fillStyle = '#b9dec3'
+    ctx.fillText('Bấm hoặc nhấn E để mở diff', width - 34, height - 32)
+    ctx.textAlign = 'left'
+    texture.needsUpdate = true
+  }
+
+  let lastDirectorTitle = ''
+  function updateDirectorName(name) {
+    const label = name ? `Phòng ${name}` : 'Phòng Giám đốc'
+    if (label === lastDirectorTitle) return
+    lastDirectorTitle = label
+    const { context: ctx, texture } = nameplateSurf
+    const { width, height } = ctx.canvas
+    ctx.fillStyle = '#1b221e'
+    ctx.fillRect(0, 0, width, height)
+    ctx.strokeStyle = '#c9a96e'
+    ctx.lineWidth = 4
+    ctx.strokeRect(8, 8, width - 16, height - 16)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#e6c380'
+    ctx.font = '600 20px Manrope'
+    ctx.fillText('SAIGON MARINA IFC · TẦNG TRÊN', width / 2, 46)
+    ctx.fillStyle = '#f4f1ea'
+    ctx.font = '700 42px Manrope'
+    ctx.fillText(fitText(ctx, label, width - 54, ctx.font), width / 2, 104)
+    texture.needsUpdate = true
+  }
+
+  let lastTvTick = -1
+  function updateAmbientScreens(seconds, movieActive, gameActive, coffeeActive) {
+    // Steam animation at coffee machine
+    for (let i = 0; i < steamPuffs.length; i++) {
+      const p = steamPuffs[i]
+      const phase = ((seconds * (coffeeActive ? 1.4 : 0.5) + i * 0.25) % 1)
+      p.position.y = phase * 0.34
+      p.position.x = Math.sin(seconds * 2 + i) * 0.02
+      p.scale.setScalar(0.6 + phase * 1.1)
+    }
+    steamMat.opacity = coffeeActive ? 0.55 : 0.16
+    coffeeLed.color.setHex(coffeeActive ? 0x5be3bd : 0xffb95e)
+
+    const tick = Math.floor(seconds * 4)
+    if (tick === lastTvTick) return
+    lastTvTick = tick
+
+    // Lounge Movie TV canvas
+    {
+      const { context: ctx, texture } = tvCanvas
+      const { width, height } = ctx.canvas
+      ctx.fillStyle = movieActive ? '#121824' : '#131a17'
+      ctx.fillRect(0, 0, width, height)
+      if (movieActive) {
+        const xOff = (seconds * 45) % width
+        const grad = ctx.createLinearGradient(0, 0, width, height)
+        grad.addColorStop(0, '#1e3c54')
+        grad.addColorStop(0.5, '#355f6b')
+        grad.addColorStop(1, '#1d243b')
+        ctx.fillStyle = grad
+        ctx.fillRect(16, 16, width - 32, height - 32)
+        ctx.fillStyle = '#f2c16b'
+        ctx.beginPath()
+        ctx.arc(width * 0.3 + Math.sin(seconds) * 50, height * 0.45, 28, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.fillStyle = 'rgba(255,255,255,0.14)'
+        ctx.fillRect(xOff, 24, 90, 8)
+        ctx.fillStyle = '#eef4f0'
+        ctx.font = '600 20px Manrope'
+        ctx.fillText('Đang phát phim · Khu thư giãn', 28, height - 34)
+      } else {
+        ctx.fillStyle = '#24302b'
+        ctx.fillRect(22, 22, width - 44, height - 44)
+        ctx.fillStyle = '#9fb6aa'
+        ctx.font = '600 24px Manrope'
+        ctx.fillText('Khu Sofa & Giải trí', 42, height / 2 - 8)
+        ctx.font = '500 17px Manrope'
+        ctx.fillStyle = '#73897d'
+        ctx.fillText('Agent có thể qua xem phim khi rảnh', 42, height / 2 + 24)
+      }
+      texture.needsUpdate = true
+    }
+
+    // Gaming Corner Screen
+    {
+      const { context: ctx, texture } = gameCanvas
+      const { width, height } = ctx.canvas
+      ctx.fillStyle = '#11161d'
+      ctx.fillRect(0, 0, width, height)
+      if (gameActive) {
+        ctx.strokeStyle = '#49d6b7'
+        ctx.lineWidth = 2
+        ctx.strokeRect(14, 14, width - 28, height - 28)
+        const bx = width / 2 + Math.sin(seconds * 3.1) * 120
+        const by = height / 2 + Math.cos(seconds * 4.3) * 55
+        ctx.fillStyle = '#eb8b7d'
+        ctx.beginPath()
+        ctx.arc(bx, by, 10, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.fillStyle = '#e6c380'
+        ctx.fillRect(34, height / 2 + Math.sin(seconds * 2.7) * 45 - 24, 10, 48)
+        ctx.fillStyle = '#49d6b7'
+        ctx.fillRect(width - 44, height / 2 + Math.cos(seconds * 2.5) * 45 - 24, 10, 48)
+        ctx.fillStyle = '#dce7e1'
+        ctx.font = '600 16px Manrope'
+        ctx.fillText('ARCADE · ĐANG CHƠI GAME', 24, 34)
+      } else {
+        ctx.fillStyle = '#7c8d84'
+        ctx.font = '600 18px Manrope'
+        ctx.fillText('Góc Gaming · Chờ người chơi', 32, height / 2)
+      }
+      texture.needsUpdate = true
+    }
+  }
+
+  function toggleDoor(doorEntry) {
+    doorEntry.open = !doorEntry.open
+    if (doorEntry.collider) {
+      if (doorEntry.open) {
+        doorEntry.collider.disabled = true
+      } else {
+        doorEntry.collider.disabled = false
+      }
+    }
+    return doorEntry.open
+  }
+
+  function updateDoors(dt) {
+    for (const d of doors) {
+      const target = d.open ? d.openAngle : d.closedAngle
+      d.pivot.rotation.y = THREE.MathUtils.lerp(d.pivot.rotation.y, target, Math.min(1, dt * 8))
+    }
+  }
+
+  function setNight(night) {
+    surfaces.ceiling.emissiveIntensity = night ? 0.14 : 0.22
+    hemi.intensity = night ? 0.68 : 1.15
+    hemi.color.setHex(night ? 0xd2dcf8 : 0xf2f7ff)
+    sun.intensity = night ? 0.16 : 2.45
+    fillLight.intensity = night ? 1.32 : 0.45
+    fillLight.color.setHex(night ? 0xffdfb4 : 0xfff1dc)
+    bounceLight.intensity = night ? 0.32 : 0.35
+    windowArea.color.setHex(night ? 0x6c8cc2 : 0xdff0ff)
+    windowArea.intensity = night ? 0.85 : 2.4
+    directorArea.intensity = night ? 4.2 : 2.2
+    pantryArea.intensity = night ? 2.6 : 1.5
+  }
+
+  const waypoints = {
+    entrance: vec(0.0, 0, 8.8),
+    aisleSouth: vec(0.0, 0, 6.0),
+    aisleMid: vec(0.0, 0, 1.5),
+    aisleNorth: vec(0.0, 0, -4.2),
+    podAWest: vec(1.8, 0, -3.7),
+    podBWest: vec(1.8, 0, 2.3),
+    podCEast: vec(-1.2, 0, -1.2),
+    pantryApproach: vec(-8.2, 0, 6.2),
+    coffeeSpot: coffeeSpot.agentWaitPos.clone(),
+    loungeApproach: vec(2.4, 0, 7.6),
+    movieSeat0: movieSeats[0].pos.clone(),
+    movieSeat1: movieSeats[1].pos.clone(),
+    gameApproach: vec(6.6, 0, 8.2),
+    gameSeat: gameSeat.pos.clone(),
+  }
+
+  const edges = [
+    ['entrance', 'aisleSouth'],
+    ['aisleSouth', 'aisleMid'],
+    ['aisleMid', 'aisleNorth'],
+    ['aisleNorth', 'podAWest'],
+    ['aisleMid', 'podBWest'],
+    ['aisleMid', 'podCEast'],
+    ['aisleNorth', 'podCEast'],
+    ['aisleSouth', 'pantryApproach'],
+    ['pantryApproach', 'coffeeSpot'],
+    ['aisleSouth', 'loungeApproach'],
+    ['loungeApproach', 'movieSeat0'],
+    ['loungeApproach', 'movieSeat1'],
+    ['loungeApproach', 'gameApproach'],
+    ['gameApproach', 'gameSeat'],
+  ]
+
+  updateDirectorName('')
+  updateAmbientScreens(0, false, false, false)
+
+  return {
+    root,
+    stations,
+    colliders,
+    interactables,
+    doors,
+    walkSurfaces,
+    waypoints,
+    edges,
+    coffeeSpot,
+    movieSeats,
+    gameSeat,
+    ledBoardTarget: ledBezel,
+    ledScreenMesh: ledScreen,
+    updateBoard,
+    updateDirectorName,
+    updateAmbientScreens,
+    toggleDoor,
+    updateDoors,
+    setNight,
+  }
+}
