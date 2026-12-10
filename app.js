@@ -660,16 +660,49 @@ function updateChatSetup() {
   else chatStatus('Chọn nguồn và repo để bắt đầu trò chuyện.')
 }
 
-async function openAgentChat(targetId = null, device = 'panel') {
+function syncChatDeviceChrome(device = $('agent-chat').dataset.device || 'panel') {
   const dialog = $('agent-chat')
-  if (document.querySelector('dialog[open]')) return
-  const generation = ++chatGeneration
   dialog.dataset.device = device
   $('agent-chat-title').textContent = device === 'phone' ? 'Điện thoại · Trò chuyện' : device === 'computer' ? 'Máy tính giám đốc · Trò chuyện' : 'Trò chuyện với agent'
+  const clock = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false })
+  $('phone-clock').textContent = clock
+  $('computer-clock').textContent = clock
+  const canSwitch = !$('office-computer').hidden && (device === 'phone' || device === 'computer')
+  const switchBtn = $('chat-switch-device')
+  switchBtn.hidden = !canSwitch
+  if (canSwitch) {
+    const next = device === 'phone' ? 'computer' : 'phone'
+    switchBtn.dataset.target = next
+    switchBtn.textContent = next === 'computer' ? 'Máy tính (M)' : 'Điện thoại (P)'
+    switchBtn.title = next === 'computer' ? 'Chuyển sang máy tính giám đốc (M)' : 'Chuyển sang điện thoại (P)'
+  }
+}
+
+async function openAgentChat(targetId = null, device = 'panel') {
+  const dialog = $('agent-chat')
+  const openDialog = document.querySelector('dialog[open]')
+  const switchingDevice = openDialog === dialog && device !== 'panel' && dialog.dataset.device !== device
+  if (openDialog && !switchingDevice) return
+  const generation = ++chatGeneration
+  syncChatDeviceChrome(device)
   office?.stopWalking()
+  if (switchingDevice) {
+    if (chatSession) {
+      if (!$('chat-input').disabled) $('chat-input').focus()
+      if (!chatPending) {
+        apiJson(`/api/chat/${chatSession.id}`).then(latest => {
+          if (generation === chatGeneration && chatSession?.id === latest.session.id) renderChat(latest.session)
+        }).catch(() => {})
+      }
+    }
+    return
+  }
   if (device !== 'panel' && chatSession) {
     const session = chatSession
     chatPending = true
+    $('chat-setup').hidden = true
+    $('chat-messages').hidden = false
+    $('chat-compose').hidden = false
     dialog.showModal()
     renderChat(session)
     try {
@@ -706,7 +739,9 @@ async function openAgentChat(targetId = null, device = 'panel') {
     if (generation !== chatGeneration) return
     chatProviders = info.providers
     $('chat-provider').replaceChildren(...chatProviders.map(provider => new Option(provider.label, provider.id)))
+    const fallbackProvider = chatProviders.find(provider => provider.available)?.id || chatProviders[0]?.id
     if (chatTarget) $('chat-provider').value = chatTarget.provider
+    else if (fallbackProvider) $('chat-provider').value = fallbackProvider
     $('chat-provider').disabled = Boolean(chatTarget)
     const scope = chatTarget?.resolvedBoundRepoId
     const repos = (state?.targets || []).filter(target => target.kind === 'repo' && !target.paused && (!chatTarget || target.id === scope))
@@ -761,6 +796,10 @@ function renderChat(session) {
 $('chat-open').addEventListener('click', () => openAgentChat())
 $('office-phone').addEventListener('click', () => openAgentChat(null, 'phone'))
 $('office-computer').addEventListener('click', () => openAgentChat(null, 'computer'))
+$('chat-switch-device').addEventListener('click', () => {
+  const next = $('chat-switch-device').dataset.target
+  if (next) openAgentChat(null, next)
+})
 $('chat-close').addEventListener('click', () => $('agent-chat').close())
 $('agent-chat').addEventListener('close', () => { chatGeneration++ })
 for (const id of ['chat-provider', 'chat-repo', 'chat-mode']) $(id).addEventListener('change', updateChatSetup)
@@ -1247,15 +1286,19 @@ document.addEventListener('keydown', e => {
     if (state) renderSettingsModal(state)
     return
   }
-  if (!e.ctrlKey && !e.altKey && !e.metaKey && !e.target.closest?.('input,textarea,select') && !document.querySelector('dialog[open]')) {
-    if (office && !e.repeat && (e.code === 'KeyP' || (e.code === 'KeyM' && !$('office-computer').hidden))) {
+  const openDialog = document.querySelector('dialog[open]')
+  if (!e.ctrlKey && !e.altKey && !e.metaKey && !e.target.closest?.('input,textarea,select')) {
+    if (office && !e.repeat && (!openDialog || openDialog === $('agent-chat'))
+      && (e.code === 'KeyP' || (e.code === 'KeyM' && !$('office-computer').hidden))) {
       e.preventDefault()
       $(e.code === 'KeyP' ? 'office-phone' : 'office-computer').click()
       return
     }
-    const viewKeys = { '1': 'entrance', '2': 'agents', '3': 'director', '4': 'board', '5': 'river' }
-    if (viewKeys[e.key]) {
-      document.querySelector(`[data-view="${viewKeys[e.key]}"]`)?.click()
+    if (!openDialog) {
+      const viewKeys = { '1': 'entrance', '2': 'agents', '3': 'director', '4': 'board', '5': 'river' }
+      if (viewKeys[e.key]) {
+        document.querySelector(`[data-view="${viewKeys[e.key]}"]`)?.click()
+      }
     }
   }
 })
@@ -1455,7 +1498,10 @@ async function loadOffice() {
         $('interact-label').textContent = prompt.label
         $('interact-prompt').hidden = false
       },
-      onDeskReach: reachable => { $('office-computer').hidden = !reachable },
+      onDeskReach: reachable => {
+        $('office-computer').hidden = !reachable
+        if ($('agent-chat').open) syncChatDeviceChrome()
+      },
       onNotice: msg => {
         $('floor-label').textContent = msg
       },

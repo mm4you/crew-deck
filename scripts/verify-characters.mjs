@@ -621,8 +621,52 @@ try {
     await key('keyUp', 'p', 'KeyP')
     await waitFor(`document.querySelector('#agent-chat[open][data-device="phone"]') && !document.querySelector('#chat-connect').disabled`, 'phone through keyboard')
     await evaluate(`document.querySelector('#chat-connect').click()`)
+    const measureDevice = () => evaluate(`(() => {
+      const r = sel => {
+        const el = document.querySelector(sel);
+        if (!el) return null;
+        const b = el.getBoundingClientRect();
+        return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height };
+      };
+      return {
+        device: document.querySelector('#agent-chat')?.dataset.device,
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        chassis: r('.device-chassis'),
+        screen: r('.device-screen'),
+        phoneStatus: r('.phone-status'),
+        phoneHome: r('.phone-home-bar'),
+        monitorChin: r('.monitor-chin'),
+        monitorNeck: r('.monitor-neck'),
+        monitorBase: r('.monitor-base'),
+        monitorStand: r('.monitor-stand'),
+        messages: r('#chat-messages'),
+        compose: r('#chat-compose'),
+        switchHidden: document.querySelector('#chat-switch-device')?.hidden,
+        sessionMeta: document.querySelector('#chat-session-meta')?.textContent,
+      };
+    })()`)
+    const inside = (inner, outer, label) => {
+      if (!inner || !outer) throw new Error(`Missing box for ${label}`)
+      if (inner.left < outer.left - 1 || inner.top < outer.top - 1 || inner.right > outer.right + 1 || inner.bottom > outer.bottom + 1) {
+        throw new Error(`${label} overflows container: inner=${JSON.stringify(inner)} outer=${JSON.stringify(outer)}`)
+      }
+    }
+    const insetFrom = (screen, chassis, label) => {
+      inside(screen, chassis, label)
+      if (screen.left - chassis.left < 4 || chassis.right - screen.right < 4 || screen.top - chassis.top < 4 || chassis.bottom - screen.bottom < 4) {
+        throw new Error(`${label} lacks visible bezel around screen`)
+      }
+    }
+
     await waitFor(`!document.querySelector('#chat-compose').hidden`, 'phone opens chat')
     const session = await evaluate(`document.querySelector('#chat-session-meta').textContent`)
+    const phoneBox = await measureDevice()
+    if (!(phoneBox.chassis.height > phoneBox.chassis.width * 1.4)) throw new Error(`Phone chassis is not portrait: ${JSON.stringify(phoneBox.chassis)}`)
+    if (!(phoneBox.phoneStatus.height > 0 && phoneBox.phoneHome.height > 0)) throw new Error('Phone status or home bar missing')
+    if (phoneBox.monitorStand.height !== 0) throw new Error('Monitor stand visible in phone mode')
+    insetFrom(phoneBox.screen, phoneBox.chassis, 'phone screen')
+    inside(phoneBox.messages, phoneBox.screen, 'phone messages')
+    inside(phoneBox.compose, phoneBox.screen, 'phone compose')
     await capture('final-chat-phone')
     await evaluate(`document.querySelector('#chat-close').click(); document.querySelector('[data-view="director"]').click()`)
     await key('keyDown', 'a', 'KeyA')
@@ -638,8 +682,25 @@ try {
     await key('keyDown', 'm', 'KeyM')
     await key('keyUp', 'm', 'KeyM')
     await waitFor(`document.querySelector('#agent-chat[open][data-device="computer"]') && !document.querySelector('#chat-send').disabled`, 'computer resumes chat')
-    if (await evaluate(`document.querySelector('#chat-session-meta').textContent`) !== session) throw new Error('Devices did not keep the same chat')
+    const computerBox = await measureDevice()
+    if (computerBox.sessionMeta !== session) throw new Error('Devices did not keep the same chat')
+    if (!(computerBox.chassis.width > computerBox.chassis.height * 1.3)) throw new Error(`Monitor chassis is not landscape: ${JSON.stringify(computerBox.chassis)}`)
+    if (!(computerBox.monitorChin.height > 0 && computerBox.monitorNeck.height > 0 && computerBox.monitorBase.height > 0)) throw new Error('Monitor chin or stand missing')
+    if (computerBox.monitorBase.bottom > computerBox.viewport.height + 1) throw new Error(`Monitor stand clips viewport: ${JSON.stringify(computerBox.monitorBase)}`)
+    insetFrom(computerBox.screen, computerBox.chassis, 'computer screen')
+    inside(computerBox.messages, computerBox.screen, 'computer messages')
+    inside(computerBox.compose, computerBox.screen, 'computer compose')
+    if (computerBox.switchHidden) throw new Error('Device switch button hidden while near desk computer')
     await capture('final-chat-computer')
+
+    await evaluate(`document.querySelector('#chat-switch-device').click()`)
+    await waitFor(`document.querySelector('#agent-chat[open][data-device="phone"]')`, 'in-place switch back to phone')
+    if (await evaluate(`document.querySelector('#chat-session-meta').textContent`) !== session) throw new Error('Switch to phone lost chat session')
+    await evaluate(`document.activeElement?.blur?.()`)
+    await key('keyDown', 'm', 'KeyM')
+    await key('keyUp', 'm', 'KeyM')
+    await waitFor(`document.querySelector('#agent-chat[open][data-device="computer"]')`, 'M key switches back to computer')
+    if (await evaluate(`document.querySelector('#chat-session-meta').textContent`) !== session) throw new Error('Switch to computer via M lost chat session')
     return
   }
   const showAssets = prefix === 'source'

@@ -503,10 +503,138 @@ dialog h3 { font-size: 14px; margin: 0 0 6px; }
 #diff-output .hunk { color: #9fc5ec; }
 
 #agent-chat { width: min(820px, calc(100% - 28px)); padding: 0; border-radius: 7px; }
-#agent-chat[data-device="phone"] { width: min(410px, calc(100% - 28px)); margin-right: 14px; }
-#agent-chat[data-device="phone"] .chat-setup { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-#agent-chat[data-device="computer"] { width: min(1000px, calc(100% - 28px)); }
 #agent-chat .diff-head h2 { font-family: inherit; }
+.chat-head-actions { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.device-stage, .device-chassis, .device-screen { min-width: 0; }
+.phone-btn, .phone-status, .phone-home-bar, .monitor-camera, .monitor-chin, .monitor-stand, .computer-taskbar { display: none; }
+
+/* VERTICAL PHONE HARDWARE CHASSIS */
+#agent-chat[data-device="phone"] {
+  width: min(378px, calc(100vw - 36px)); max-width: none; max-height: none;
+  margin: auto 28px auto auto; padding: 0; border: 0; background: transparent; box-shadow: none; overflow: visible;
+}
+#agent-chat[data-device="phone"] .device-stage { display: flex; flex-direction: column; align-items: center; width: 100%; }
+#agent-chat[data-device="phone"] .device-chassis {
+  position: relative; width: 100%; height: min(716px, calc(100dvh - 48px)); padding: 12px; border-radius: 44px;
+  background: linear-gradient(155deg, #2d3235 0%, #16191b 42%, #202427 100%);
+  border: 2px solid #4d5458;
+  box-shadow: 0 28px 60px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 0 0 2px #0b0d0e;
+}
+#agent-chat[data-device="phone"] .phone-btn {
+  display: block; position: absolute; width: 3px; border-radius: 2px;
+  background: #484f53; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+#agent-chat[data-device="phone"] .phone-btn-vol-up { left: -5px; top: 118px; height: 42px; }
+#agent-chat[data-device="phone"] .phone-btn-vol-down { left: -5px; top: 170px; height: 42px; }
+#agent-chat[data-device="phone"] .phone-btn-power { right: -5px; top: 144px; height: 64px; }
+#agent-chat[data-device="phone"] .device-screen {
+  display: flex; flex-direction: column; width: 100%; height: 100%; border-radius: 32px; overflow: hidden;
+  background: var(--surface); border: 1px solid rgba(255, 255, 255, 0.08);
+}
+#agent-chat[data-device="phone"] .phone-status {
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; flex: none;
+  padding: 9px 20px 6px; background: var(--bg);
+  font-size: 11.5px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums;
+}
+#agent-chat[data-device="phone"] .phone-island {
+  width: 92px; height: 22px; border-radius: 999px; background: #070809;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  display: flex; align-items: center; justify-content: flex-end; padding-right: 7px;
+}
+#agent-chat[data-device="phone"] .phone-lens {
+  width: 9px; height: 9px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #37576e 0%, #101920 55%, #050709 100%);
+  border: 1px solid #1e282e;
+}
+#agent-chat[data-device="phone"] .phone-indicators { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
+#agent-chat[data-device="phone"] .phone-signal { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 10px; }
+#agent-chat[data-device="phone"] .phone-signal i { width: 2.5px; border-radius: 1px; background: var(--ink); }
+#agent-chat[data-device="phone"] .phone-signal i:nth-child(1) { height: 4px; }
+#agent-chat[data-device="phone"] .phone-signal i:nth-child(2) { height: 6px; }
+#agent-chat[data-device="phone"] .phone-signal i:nth-child(3) { height: 8px; }
+#agent-chat[data-device="phone"] .phone-signal i:nth-child(4) { height: 10px; }
+#agent-chat[data-device="phone"] .phone-battery {
+  position: relative; width: 20px; height: 10px; border: 1.3px solid rgba(243, 240, 232, 0.8);
+  border-radius: 2.5px; padding: 1.5px; display: inline-flex; align-items: center;
+}
+#agent-chat[data-device="phone"] .phone-battery::after {
+  content: ""; position: absolute; right: -3.5px; width: 2px; height: 4px;
+  border-radius: 0 1px 1px 0; background: rgba(243, 240, 232, 0.65);
+}
+#agent-chat[data-device="phone"] .phone-battery i { width: 82%; height: 100%; border-radius: 1px; background: var(--accent); }
+#agent-chat[data-device="phone"] .diff-head { padding: 6px 10px 6px 14px; flex: none; }
+#agent-chat[data-device="phone"] .chat-setup { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 14px; flex: none; }
+#agent-chat[data-device="phone"] #chat-connect { width: 100%; }
+#agent-chat[data-device="phone"] .chat-messages { flex: 1; min-height: 0; max-height: none; }
+#agent-chat[data-device="phone"] .chat-compose { padding: 8px 12px 6px; flex: none; }
+#agent-chat[data-device="phone"] .chat-compose textarea { min-height: 54px; max-height: 110px; }
+#agent-chat[data-device="phone"] .phone-home-bar {
+  display: flex; justify-content: center; align-items: center; padding: 7px 0 9px; background: var(--surface); flex: none;
+}
+#agent-chat[data-device="phone"] .phone-home-bar span {
+  width: 116px; height: 4px; border-radius: 999px; background: rgba(243, 240, 232, 0.34);
+}
+
+/* HORIZONTAL DIRECTOR DESK MONITOR FRAME */
+#agent-chat[data-device="computer"] {
+  width: min(1020px, calc(100vw - 48px)); max-width: none; max-height: none;
+  margin: auto; padding: 0; border: 0; background: transparent; box-shadow: none; overflow: visible;
+}
+#agent-chat[data-device="computer"] .device-stage { display: flex; flex-direction: column; align-items: center; width: 100%; }
+#agent-chat[data-device="computer"] .device-chassis {
+  position: relative; width: 100%; padding: 15px 15px 0; border-radius: 14px;
+  background: linear-gradient(180deg, #272b2e 0%, #15181a 100%);
+  border: 1.5px solid #495055;
+  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px #0c0e0f;
+}
+#agent-chat[data-device="computer"] .monitor-camera {
+  display: block; position: absolute; top: 4px; left: 50%; transform: translateX(-50%);
+  width: 7px; height: 7px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #3d6078 0%, #121b22 60%, #07090b 100%);
+  border: 1px solid #353b3f;
+}
+#agent-chat[data-device="computer"] .device-screen {
+  display: flex; flex-direction: column; width: 100%; height: min(530px, calc(100dvh - 196px));
+  border-radius: 4px; overflow: hidden; background: var(--surface);
+  border: 1px solid #090b0c; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+#agent-chat[data-device="computer"] .diff-head,
+#agent-chat[data-device="computer"] .chat-setup,
+#agent-chat[data-device="computer"] .chat-meta { flex: none; }
+#agent-chat[data-device="computer"] .chat-messages { flex: 1; min-height: 0; max-height: none; }
+#agent-chat[data-device="computer"] .chat-compose { flex: none; }
+#agent-chat[data-device="computer"] .computer-taskbar {
+  display: flex; align-items: center; justify-content: space-between; height: 24px; padding: 0 12px;
+  background: #101213; border-top: 1px solid var(--line);
+  font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; flex: none;
+}
+#agent-chat[data-device="computer"] .monitor-chin {
+  display: flex; align-items: center; justify-content: center; position: relative; height: 30px; padding: 0 16px;
+}
+#agent-chat[data-device="computer"] .monitor-brand {
+  font-size: 9.5px; font-weight: 700; letter-spacing: 0.22em; color: rgba(243, 240, 232, 0.36); user-select: none;
+}
+#agent-chat[data-device="computer"] .monitor-led {
+  position: absolute; right: 16px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent);
+}
+#agent-chat[data-device="computer"] .monitor-stand {
+  display: flex; flex-direction: column; align-items: center; width: 100%; pointer-events: none;
+}
+#agent-chat[data-device="computer"] .monitor-neck {
+  width: 114px; height: 58px; margin-top: -1px;
+  background: linear-gradient(90deg, #1a1e20 0%, #373d41 28%, #474f54 50%, #2f3539 74%, #181b1d 100%);
+  clip-path: polygon(10% 0, 90% 0, 100% 100%, 0 100%);
+  box-shadow: inset 0 10px 14px rgba(0, 0, 0, 0.55);
+  border-left: 1px solid rgba(255, 255, 255, 0.06);
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+}
+#agent-chat[data-device="computer"] .monitor-base {
+  width: min(300px, 42%); height: 16px; border-radius: 6px 6px 8px 8px;
+  background: linear-gradient(180deg, #3c4347 0%, #24292c 52%, #15181a 100%);
+  border: 1px solid #4c5459; border-bottom-color: #101314;
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
 .chat-setup { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(120px, 1fr) minmax(145px, 1.1fr) auto; gap: 9px; align-items: end; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .chat-setup label { display: grid; gap: 4px; color: var(--muted); font-size: 12px; min-width: 0; }
 .chat-setup select { color: var(--ink); min-width: 0; }
@@ -523,6 +651,7 @@ dialog h3 { font-size: 14px; margin: 0 0 6px; }
 .chat-compose .dialog-actions { margin-top: 7px; }
 @media (max-width: 650px) {
   .chat-setup { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #agent-chat[data-device="phone"] { margin: auto; }
 }
 
 .table-wrap { width: 100%; max-width: 100%; overflow-x: auto; margin-top: 8px; }

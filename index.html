@@ -389,29 +389,63 @@
     </div>
   </dialog>
   <dialog id="agent-chat" aria-labelledby="agent-chat-title">
-    <div class="diff-head">
-      <h2 id="agent-chat-title">Trò chuyện với agent</h2>
-      <button type="button" class="secondary icon-button" id="chat-close" aria-label="Đóng trò chuyện">
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-      </button>
-    </div>
-    <div id="chat-setup" class="chat-setup">
-      <label>Nguồn agent<select id="chat-provider"></select></label>
-      <label>Repo<select id="chat-repo"></select></label>
-      <label>Phiên<select id="chat-mode"><option value="managed">Phiên trong CrewDeck</option></select></label>
-      <button type="button" class="secondary" id="chat-connect">Mở trò chuyện</button>
-    </div>
-    <p id="chat-session-meta" class="muted-meta chat-meta" hidden></p>
-    <p id="chat-status" class="muted-meta chat-meta" role="status"></p>
-    <ol id="chat-messages" class="chat-messages" aria-label="Tin nhắn" hidden></ol>
-    <form id="chat-compose" class="chat-compose" hidden>
-      <label class="sr-only" for="chat-input">Tin nhắn của bạn</label>
-      <textarea id="chat-input" maxlength="8000" rows="3" placeholder="Nhập chỉ dẫn cho agent…"></textarea>
-      <div class="dialog-actions">
-        <button type="button" class="secondary" id="chat-stop" hidden>Dừng lượt</button>
-        <button type="submit" class="primary" id="chat-send">Gửi tin nhắn</button>
+    <div class="device-stage">
+      <div class="device-chassis">
+        <span class="phone-btn phone-btn-vol-up" aria-hidden="true"></span>
+        <span class="phone-btn phone-btn-vol-down" aria-hidden="true"></span>
+        <span class="phone-btn phone-btn-power" aria-hidden="true"></span>
+        <span class="monitor-camera" aria-hidden="true"></span>
+        <div class="device-screen">
+          <div class="phone-status" aria-hidden="true">
+            <span class="phone-clock" id="phone-clock">09:41</span>
+            <span class="phone-island"><i class="phone-lens"></i></span>
+            <span class="phone-indicators">
+              <span class="phone-signal"><i></i><i></i><i></i><i></i></span>
+              <span class="phone-battery"><i></i></span>
+            </span>
+          </div>
+          <div class="diff-head">
+            <h2 id="agent-chat-title">Trò chuyện với agent</h2>
+            <div class="chat-head-actions">
+              <button type="button" class="secondary small-btn" id="chat-switch-device" hidden>Máy tính</button>
+              <button type="button" class="secondary icon-button" id="chat-close" aria-label="Đóng trò chuyện">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+          </div>
+          <div id="chat-setup" class="chat-setup">
+            <label>Nguồn agent<select id="chat-provider"></select></label>
+            <label>Repo<select id="chat-repo"></select></label>
+            <label>Phiên<select id="chat-mode"><option value="managed">Phiên trong CrewDeck</option></select></label>
+            <button type="button" class="secondary" id="chat-connect">Mở trò chuyện</button>
+          </div>
+          <p id="chat-session-meta" class="muted-meta chat-meta" hidden></p>
+          <p id="chat-status" class="muted-meta chat-meta" role="status"></p>
+          <ol id="chat-messages" class="chat-messages" aria-label="Tin nhắn" hidden></ol>
+          <form id="chat-compose" class="chat-compose" hidden>
+            <label class="sr-only" for="chat-input">Tin nhắn của bạn</label>
+            <textarea id="chat-input" maxlength="8000" rows="3" placeholder="Nhập chỉ dẫn cho agent…"></textarea>
+            <div class="dialog-actions">
+              <button type="button" class="secondary" id="chat-stop" hidden>Dừng lượt</button>
+              <button type="submit" class="primary" id="chat-send">Gửi tin nhắn</button>
+            </div>
+          </form>
+          <div class="computer-taskbar" aria-hidden="true">
+            <span class="computer-taskbar-app">CrewDeck · Bàn giám đốc</span>
+            <span class="computer-clock" id="computer-clock">09:41</span>
+          </div>
+          <div class="phone-home-bar" aria-hidden="true"><span></span></div>
+        </div>
+        <div class="monitor-chin" aria-hidden="true">
+          <span class="monitor-brand">CREWDECK</span>
+          <span class="monitor-led"></span>
+        </div>
       </div>
-    </form>
+      <div class="monitor-stand" aria-hidden="true">
+        <div class="monitor-neck"></div>
+        <div class="monitor-base"></div>
+      </div>
+    </div>
   </dialog>
   <template id="agent-card-template">
     <article class="agent-card">
