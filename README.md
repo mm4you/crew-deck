@@ -2,6 +2,16 @@
 
 CrewDeck là ứng dụng desktop Windows dùng **Tauri v2 + Rust** và cảnh văn phòng 3D **Three.js** (bối cảnh Saigon Marina IFC) trong WebView2 để theo dõi các AI agent và repo Git trên máy. Bạn có thể xem agent nào vừa hoạt động, model và phiên nào đang chạy, tệp nào được đọc/sửa, phần code thay đổi và nguồn phát hiện thay đổi đó. Khi kênh trò chuyện đã kết nối, bạn có thể gửi chỉ dẫn thật cho agent ngay từ CrewDeck.
 
+## Tải nhanh bản chạy sẵn (GitHub Releases)
+
+Nếu bạn chỉ muốn tải về cài và dùng thử trên Windows 10/11 (không cần tự cài Node.js hay Rust):
+
+1. Mở mục [**Releases trên GitHub**](https://github.com/mm4you/crew-deck/releases).
+2. Tải **bộ cài Windows** (`CrewDeck-*-win-x64-setup.exe`) hoặc **bản portable** (`CrewDeck-*-win-x64-portable.zip`, giải nén rồi chạy `CrewDeck.exe`).
+3. Bộ cài / gói portable đã đóng gói kèm sẵn runtime **Node.js** chạy ẩn và **Microsoft Edge WebView2** (có sẵn trên Windows 11).
+
+> Lưu ý: Đây là bản **preview** đang được hoàn thiện tuần tự theo [`CHECKLIST.md`](CHECKLIST.md). Bản phân phối chuẩn sẽ chuyển backend hẳn sang Rust và tối ưu RAM (< 1.000 MB) ở các mục `G`–`H`.
+
 ## Trạng thái dự án hiện tại
 
 Bản hiện có gồm cửa sổ desktop Tauri (`crewdeck.exe`) tải giao diện Three.js trong WebView2 từ backend Node.js cục bộ (`node monitor.mjs` ở cổng `5186`). Toàn bộ lộ trình hoàn thiện và nghiệm thu được theo dõi trong [`CHECKLIST.md`](CHECKLIST.md).

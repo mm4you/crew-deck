@@ -1,0 +1,91 @@
+name: Release Windows Preview
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0-preview)'
+        required: false
+        default: 'v0.1.0-preview'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22.14.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+          cache: 'npm'
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Ensure NSIS (makensis) is installed
+        shell: powershell
+        run: |
+          if (-not (Get-Command makensis.exe -ErrorAction SilentlyContinue) -and -not (Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe')) {
+            choco install nsis -y
+          }
+
+      - name: Build CrewDeck Tauri binary
+        run: cargo build --release --locked --manifest-path src-tauri/Cargo.toml
+
+      - name: Package Windows setup and portable ZIP
+        shell: powershell
+        run: |
+          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } elseif ("${{ inputs.tag }}") { "${{ inputs.tag }}" } else { "v0.1.0-preview" }
+          $safeTag = $tag -replace '[^a-zA-Z0-9._-]', '-'
+          "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "SAFE_TAG=$safeTag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          node scripts/build-release.mjs $tag
+
+      - name: Publish GitHub Release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:RELEASE_TAG
+          $safeTag = $env:SAFE_TAG
+          $notes = @(
+            "## CrewDeck Windows Preview ($tag)",
+            "",
+            "Bản dùng thử desktop Windows (cửa sổ **Tauri v2 + Rust** kèm sẵn runtime **Node.js 22.14.0** và cảnh văn phòng 3D **Three.js** — không cần tự cài Node hay Rust).",
+            "",
+            "### Cách chạy nhanh",
+            "- **Bản cài đặt (khuyên dùng):** Tải \`CrewDeck-$safeTag-win-x64-setup.exe\`, bấm Next để cài và mở từ Desktop / Start Menu.",
+            "- **Bản portable (không cần cài):** Tải \`CrewDeck-$safeTag-win-x64-portable.zip\`, giải nén và chạy \`CrewDeck.exe\`.",
+            "",
+            "> Lưu ý: Đây là bản preview đang hoàn thiện tuần tự theo \`CHECKLIST.md\`. Backend hiện dùng runtime Node.js đóng gói ẩn kèm theo app và sẽ chuyển hẳn sang Rust + tối ưu RAM (< 1.000 MB) ở các mục tiếp theo."
+          ) -join "`n"
+
+          $notesFile = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          Set-Content -Path $notesFile -Value $notes -Encoding UTF8
+
+          $files = @(
+            "release/CrewDeck-$safeTag-win-x64-setup.exe",
+            "release/CrewDeck-$safeTag-win-x64-portable.zip",
+            "release/SHA256SUMS.txt"
+          )
+
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @files --clobber
+            gh release edit $tag --title "CrewDeck $tag" --notes-file $notesFile
+          } else {
+            $args = @("release", "create", $tag) + $files + @("--title", "CrewDeck $tag", "--notes-file", $notesFile)
+            if ($tag -match '-') { $args += "--prerelease" }
+            & gh @args
+          }
