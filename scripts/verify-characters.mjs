@@ -576,12 +576,65 @@ try {
     await writeFile(new URL('verify-agent-panel.json', output), JSON.stringify({ pinnedSession: true, missingPinnedSessionRejected: true, exactModelAndSource: true, automaticUpdate: true, detailsAndFocusPreserved: true, resultPreserved: true, offline: true, recovered: true }, null, 2) + '\n')
     return
   }
+  let tauriDocHook = null
+  if (prefix === 'titlebar') {
+    await send('Page.enable')
+    const hook = await send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        const state = { maximized: false, min: 0, max: 0, close: 0 };
+        window.__tauriMockState = state;
+        window.__TAURI__ = {
+          window: {
+            getCurrentWindow: () => ({
+              isMaximized: async () => state.maximized,
+              minimize: async () => { state.min++ },
+              toggleMaximize: async () => { state.max++; state.maximized = !state.maximized },
+              close: async () => { state.close++ },
+            }),
+          },
+        };
+      })()`,
+    })
+    tauriDocHook = hook.identifier
+  }
   await send('Page.navigate', { url: devUrl })
+  if (tauriDocHook) await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: tauriDocHook })
   for (let i = 0; i < 100; i++) {
     const ready = await evaluate(`location.href === ${JSON.stringify(devUrl)} && document.readyState === 'complete'`)
     if (ready) break
     if (i === 99) throw new Error(`Page did not load: ${devUrl}`)
     await new Promise(resolve => setTimeout(resolve, 100))
+  }
+  if (prefix === 'titlebar') {
+    await waitFor(`document.querySelector('#views')?.hidden === false && document.querySelector('#win-controls')?.hidden === false`, 'titlebar with Tauri window controls ready')
+    const metrics = await evaluate(`(() => {
+      const tb = document.querySelector('.titlebar').getBoundingClientRect();
+      const drag = document.querySelector('.titlebar-drag').getBoundingClientRect();
+      const btns = ['#win-min', '#win-max', '#win-close'].map(s => {
+        const r = document.querySelector(s).getBoundingClientRect();
+        return { id: s, width: r.width, height: r.height };
+      });
+      return {
+        height: tb.height,
+        pillsInTitlebar: document.querySelectorAll('.titlebar .pill').length,
+        dragRegions: document.querySelectorAll('.titlebar [data-tauri-drag-region]').length,
+        dragWidth: drag.width,
+        btns,
+      };
+    })()`)
+    if (Math.abs(metrics.height - 36) > 1) throw new Error(`Titlebar height unexpected: ${metrics.height}`)
+    if (metrics.pillsInTitlebar !== 0) throw new Error(`Web pills found in titlebar: ${metrics.pillsInTitlebar}`)
+    if (metrics.dragRegions < 2 || metrics.dragWidth < 200) throw new Error(`Titlebar drag region too small: ${JSON.stringify(metrics)}`)
+    if (metrics.btns.some(b => Math.abs(b.width - 46) > 1 || b.height < 34)) throw new Error(`Caption button size unexpected: ${JSON.stringify(metrics.btns)}`)
+    await capture('final-titlebar-desktop')
+    await evaluate(`document.querySelector('#win-max').click()`)
+    await waitFor(`document.querySelector('#win-max').getAttribute('aria-label') === 'Khôi phục' && document.querySelector('#win-max .icon-max').hidden === true && document.querySelector('#win-max .icon-restore').hidden === false`, 'titlebar switched to restore icon')
+    await capture('final-titlebar-maximized')
+    await evaluate(`document.querySelector('#win-min').click(); document.querySelector('#win-close').click()`)
+    const calls = await evaluate(`window.__tauriMockState`)
+    if (calls.min !== 1 || calls.max !== 1 || calls.close !== 1) throw new Error(`Caption handlers did not fire as expected: ${JSON.stringify(calls)}`)
+    await writeFile(new URL('verify-titlebar.json', output), JSON.stringify({ ...metrics, calls, restoreIconVerified: true }, null, 2) + '\n')
+    return
   }
   if (prefix === 'workstations-before' || prefix === 'workstations-after') {
     const preview = await evaluate(`(${preparePreview})(false, false, [], true)`)

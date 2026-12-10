@@ -34,9 +34,12 @@
 
       <div class="tb-right">
         <div class="win-controls" id="win-controls" hidden>
-          <button type="button" class="win-btn" id="win-min" aria-label="Thu nhỏ"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10"/></svg></button>
-          <button type="button" class="win-btn" id="win-max" aria-label="Phóng to hoặc khôi phục"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="3" y="3" width="10" height="10"/></svg></button>
-          <button type="button" class="win-btn win-close" id="win-close" aria-label="Đóng ứng dụng"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3 3 10 10M3 13 13 3"/></svg></button>
+          <button type="button" class="win-btn" id="win-min" aria-label="Thu nhỏ" title="Thu nhỏ"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10"/></svg></button>
+          <button type="button" class="win-btn" id="win-max" aria-label="Phóng to" title="Phóng to">
+            <svg class="icon-max" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="3" y="3" width="10" height="10"/></svg>
+            <svg class="icon-restore" viewBox="0 0 16 16" fill="none" aria-hidden="true" hidden><rect x="3" y="5" width="8" height="8"/><path d="M5 5V3h8v8h-2"/></svg>
+          </button>
+          <button type="button" class="win-btn win-close" id="win-close" aria-label="Đóng ứng dụng" title="Đóng ứng dụng"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3 3 10 10M3 13 13 3"/></svg></button>
         </div>
       </div>
     </header>

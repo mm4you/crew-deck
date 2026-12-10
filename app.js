@@ -1217,11 +1217,27 @@ $('settings-add-target').addEventListener('click', () => {
 })
 $('close-add-target').addEventListener('click', () => $('add-target-dialog').close())
 
-const desktopWindow = window.__TAURI__?.window?.getCurrentWindow()
+const desktopWindow = window.__TAURI__?.window?.getCurrentWindow?.()
 if (desktopWindow) {
   $('win-controls').hidden = false
+  const maxBtn = $('win-max')
+  const iconMax = maxBtn.querySelector('.icon-max')
+  const iconRestore = maxBtn.querySelector('.icon-restore')
+  const syncWindowState = async () => {
+    const maximized = await desktopWindow.isMaximized?.().catch(() => false)
+    if (iconMax) iconMax.hidden = Boolean(maximized)
+    if (iconRestore) iconRestore.hidden = !maximized
+    const label = maximized ? 'Khôi phục' : 'Phóng to'
+    maxBtn.setAttribute('aria-label', label)
+    maxBtn.title = label
+  }
+  syncWindowState()
+  window.addEventListener('resize', () => { void syncWindowState() })
   $('win-min').addEventListener('click', () => desktopWindow.minimize().catch(console.error))
-  $('win-max').addEventListener('click', () => desktopWindow.toggleMaximize().catch(console.error))
+  maxBtn.addEventListener('click', async () => {
+    await desktopWindow.toggleMaximize().catch(console.error)
+    await syncWindowState()
+  })
   $('win-close').addEventListener('click', () => desktopWindow.close().catch(console.error))
 }
 

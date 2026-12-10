@@ -68,6 +68,7 @@ svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.75; strok
   border-bottom: 1px solid var(--line);
   user-select: none;
 }
+.titlebar :focus-visible { outline-offset: -2px; }
 .tb-left, .tb-right, .win-controls {
   display: flex; align-items: center; gap: 4px;
 }
@@ -111,10 +112,10 @@ svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.75; strok
 
 .win-controls { gap: 0; height: 100%; }
 .win-btn {
-  width: 44px; height: 100%; border: 0; border-radius: 0;
+  width: 46px; height: 100%; border: 0; border-radius: 0;
   background: transparent; color: var(--ink); display: grid; place-items: center;
 }
-.win-btn svg { width: 13px; height: 13px; stroke-width: 1.1; }
+.win-btn svg { width: 12px; height: 12px; stroke-width: 1.2; }
 .win-btn:hover { background: var(--surface-3); }
 .win-btn.win-close:hover { background: #ba332b; color: #fff; }
 
