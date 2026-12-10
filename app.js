@@ -644,20 +644,42 @@ function chatStatus(message, error = false) {
   field.dataset.error = String(error)
 }
 
+function observedTargetFor(providerId, repoId = '') {
+  if (chatTarget && chatTarget.provider === providerId && chatTarget.live?.sessionId) return chatTarget
+  const candidates = (state?.targets || []).filter(target => (target.kind === 'agent' || target.kind === 'session')
+    && !target.paused && target.provider === providerId && target.live?.sessionId)
+  return candidates.find(target => !repoId || target.resolvedBoundRepoId === repoId) || candidates[0] || null
+}
+
 function updateChatSetup() {
   const provider = chatProviders.find(item => item.id === $('chat-provider').value)
-  const observed = chatTarget?.provider === 'codex' && Boolean(chatTarget.live?.sessionId)
+  const transportSelect = $('chat-transport')
+  const transports = provider?.transports || []
+  const prevTransport = transportSelect.value
+  transportSelect.replaceChildren(...transports.map(item => {
+    const suffix = item.supported === false ? ' (chưa hỗ trợ)' : !item.available ? ' (chưa sẵn sàng)' : ''
+    return new Option(item.label + suffix, item.id)
+  }))
+  if (transports.some(item => item.id === prevTransport)) transportSelect.value = prevTransport
+  else {
+    const preferred = transports.find(item => item.available) || transports.find(item => item.supported !== false) || transports[0]
+    if (preferred) transportSelect.value = preferred.id
+  }
+  const selectedTransport = transports.find(item => item.id === transportSelect.value) || transports[0]
+  const repoId = $('chat-repo').value
+  const observedMatch = provider ? observedTargetFor(provider.id, repoId) : null
+  const observed = Boolean(selectedTransport?.supportsObserved && observedMatch?.live?.sessionId)
   const select = $('chat-mode')
   const mode = select.value || 'managed'
-  select.replaceChildren(new Option('Phiên trong CrewDeck', 'managed'))
-  if (observed) select.add(new Option('Phiên Codex đang theo dõi', 'observed'))
-  select.value = observed ? mode : 'managed'
-  $('chat-connect').disabled = chatPending || !provider?.available || !$('chat-repo').value
-  if (!$('chat-repo').value) chatStatus('Thêm và gắn repo cho agent để xác định thư mục trò chuyện.')
-  else if (provider && !provider.available) chatStatus(provider.requirement)
-  else if (select.value === 'observed') chatStatus('Gửi vào đúng phiên Codex đang theo dõi nếu phiên có kênh điều khiển.')
-  else if (chatTarget?.live?.sessionId) chatStatus('CrewDeck dùng phiên riêng. Phiên bạn đang theo dõi vẫn hiện trong Nhật ký.')
-  else chatStatus('Chọn nguồn và repo để bắt đầu trò chuyện.')
+  select.replaceChildren(new Option('Phiên mới trong CrewDeck', 'managed'))
+  if (observed) select.add(new Option(`Tiếp tục phiên đang theo dõi (${observedMatch.name || provider.label})`, 'observed'))
+  select.value = observed && mode === 'observed' ? 'observed' : 'managed'
+  $('chat-connect').disabled = chatPending || !selectedTransport?.available || !repoId
+  if (!repoId) chatStatus('Thêm và gắn repo cho agent để xác định thư mục trò chuyện.')
+  else if (selectedTransport && !selectedTransport.available) chatStatus(selectedTransport.requirement, true)
+  else if (select.value === 'observed') chatStatus(`Nối trực tiếp phiên đang theo dõi qua ${selectedTransport.label} (${observedMatch.live.sessionId}).`)
+  else if (observedMatch?.live?.sessionId) chatStatus(`Tạo phiên riêng qua ${selectedTransport.label}. Phiên đang theo dõi vẫn giữ nguyên trong Nhật ký.`)
+  else chatStatus(`Chọn kênh (${selectedTransport?.label || 'CLI'}) và repo để bắt đầu trò chuyện.`)
 }
 
 function syncChatDeviceChrome(device = $('agent-chat').dataset.device || 'panel') {
@@ -780,9 +802,9 @@ function renderChat(session) {
   for (const row of rows.values()) row.remove()
   if (stickToBottom) list.scrollTop = list.scrollHeight
 
-  const sessionLabel = session.mode === 'observed' ? 'Phiên đang theo dõi' : 'Phiên trong CrewDeck'
+  const sessionLabel = session.mode === 'observed' ? 'Tiếp tục phiên theo dõi' : 'Phiên mới trong CrewDeck'
   $('chat-session-meta').hidden = false
-  $('chat-session-meta').textContent = [label, repo, sessionLabel, session.sessionId || session.observedThreadId].filter(Boolean).join(' · ')
+  $('chat-session-meta').textContent = [label, session.transportLabel, repo, sessionLabel, session.sessionId || session.observedThreadId].filter(Boolean).join(' · ')
   const running = session.status === 'running'
   const steer = running && session.canSteer
   $('chat-send').disabled = chatPending || (running && !steer)
@@ -802,14 +824,26 @@ $('chat-switch-device').addEventListener('click', () => {
 })
 $('chat-close').addEventListener('click', () => $('agent-chat').close())
 $('agent-chat').addEventListener('close', () => { chatGeneration++ })
-for (const id of ['chat-provider', 'chat-repo', 'chat-mode']) $(id).addEventListener('change', updateChatSetup)
+for (const id of ['chat-provider', 'chat-transport', 'chat-repo', 'chat-mode']) $(id).addEventListener('change', updateChatSetup)
 $('chat-connect').addEventListener('click', async () => {
   const generation = chatGeneration
   chatPending = true
   $('chat-connect').disabled = true
   try {
+    const providerId = $('chat-provider').value
+    const repoId = $('chat-repo').value
+    const mode = $('chat-mode').value
+    const matchedObserved = mode === 'observed' ? observedTargetFor(providerId, repoId) : null
     const { session } = await apiJson('/api/chat/open', {
-      method: 'POST', body: JSON.stringify({ provider: $('chat-provider').value, repoId: $('chat-repo').value, agentId: chatTarget?.id, mode: $('chat-mode').value }),
+      method: 'POST',
+      body: JSON.stringify({
+        provider: providerId,
+        transport: $('chat-transport').value,
+        repoId,
+        agentId: matchedObserved?.id || chatTarget?.id,
+        observedSessionId: matchedObserved?.live?.sessionId,
+        mode,
+      }),
     })
     if (generation !== chatGeneration) return
     chatPending = false
@@ -882,7 +916,7 @@ function mountTargetWizard(container, { onAdded } = {}) {
 
   const tabDefs = [
     ['repo', 'Repo trên máy', 'Chọn thư mục Git bất kỳ'],
-    ['agent', 'Agent', 'Codex, Antigravity, Claude Code'],
+    ['agent', 'Agent', 'Codex, Antigravity, Claude Code, OpenCode'],
     ['session', 'Phiên làm việc', 'Chọn phiên cụ thể từ nguồn'],
   ]
 
@@ -1008,6 +1042,7 @@ function mountTargetWizard(container, { onAdded } = {}) {
       { provider: 'codex', label: 'Codex' },
       { provider: 'antigravity', label: 'Antigravity' },
       { provider: 'claude-code', label: 'Claude Code' },
+      { provider: 'opencode', label: 'OpenCode' },
     ]
     const pPills = el('div', '', 'provider-pills')
     const pInfoBox = el('div', '', 'agent-card')

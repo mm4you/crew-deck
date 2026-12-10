@@ -1,6 +1,7 @@
 import { CODEX_DEFAULT_ROOT, describeCodex, listCodexSessions, readCodexState, testCodexConnection } from './codex.mjs'
 import { ANTIGRAVITY_DEFAULT_ROOTS, describeAntigravity, listAntigravitySessions, readAntigravityState, testAntigravityConnection } from './antigravity.mjs'
 import { CLAUDE_DEFAULT_ROOT, describeClaudeCode, listClaudeSessions, readClaudeState, testClaudeConnection } from './claude-code.mjs'
+import { OPENCODE_DEFAULT_ROOT, describeOpenCode, listOpenCodeSessions, readOpenCodeState, testOpenCodeConnection } from './opencode.mjs'
 import { join } from 'node:path'
 
 export const PROVIDERS = {
@@ -34,6 +35,15 @@ export const PROVIDERS = {
       { path: join(root || CLAUDE_DEFAULT_ROOT, 'sessions'), match: /\.json$/ },
       { path: join(root || CLAUDE_DEFAULT_ROOT, 'projects'), match: /\.jsonl$/ },
     ],
+  },
+  opencode: {
+    id: 'opencode',
+    defaultRoot: OPENCODE_DEFAULT_ROOT,
+    describe: describeOpenCode,
+    listSessions: listOpenCodeSessions,
+    testConnection: testOpenCodeConnection,
+    readState: readOpenCodeState,
+    watchSources: root => [{ path: root || OPENCODE_DEFAULT_ROOT, match: /opencode\.db(?:-wal)?$/ }],
   },
 }
 

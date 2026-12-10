@@ -556,11 +556,26 @@ export async function createCrewDeckServer({
       const agent = body.agentId ? targets.find(target => target.id === body.agentId && (target.kind === 'agent' || target.kind === 'session')
         && target.provider === body.provider && target.resolvedBoundRepoId === body.repoId && !target.paused) : null
       const mode = body.mode === 'observed' ? 'observed' : 'managed'
+      const matchingLiveAgent = mode === 'observed' && !agent
+        ? targets.find(target => (target.kind === 'agent' || target.kind === 'session') && !target.paused
+          && target.provider === body.provider && target.live?.sessionId
+          && (!body.observedSessionId || target.live.sessionId === body.observedSessionId))
+        : null
+      const observedThreadId = agent?.live?.sessionId
+        || matchingLiveAgent?.live?.sessionId
+        || (body.provider === 'hermes' && typeof body.observedSessionId === 'string' ? body.observedSessionId.trim() : undefined)
       if (!repo?.config?.repoPath || (body.agentId && !agent)) {
         return send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ error: 'Chọn repo đã kết nối với agent này.' }))
       }
-      const session = await chat.open({ provider: body.provider, repoId: repo.id, agentId: agent?.id,
-        cwd: repo.config.repoPath, observedThreadId: agent?.live?.sessionId, mode })
+      const session = await chat.open({
+        provider: body.provider,
+        transport: body.transport || null,
+        repoId: repo.id,
+        agentId: agent?.id || matchingLiveAgent?.id,
+        cwd: repo.config.repoPath,
+        observedThreadId,
+        mode,
+      })
       return send(response, 200, 'application/json; charset=utf-8', JSON.stringify({ session }))
     }
     const chatAction = pathname.match(/^\/api\/chat\/([a-f0-9-]{36})(?:\/(send|stop))?$/)
