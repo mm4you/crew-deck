@@ -30,6 +30,11 @@ jobs:
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
       - name: Install dependencies
         run: npm ci
 
@@ -53,39 +58,39 @@ jobs:
           node scripts/build-release.mjs $tag
 
       - name: Publish GitHub Release
-        shell: powershell
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = $env:RELEASE_TAG
-          $safeTag = $env:SAFE_TAG
-          $notes = @(
-            "## CrewDeck Windows Preview ($tag)",
-            "",
-            "Bản dùng thử desktop Windows (cửa sổ **Tauri v2 + Rust** kèm sẵn runtime **Node.js 22.14.0** và cảnh văn phòng 3D **Three.js** — không cần tự cài Node hay Rust).",
-            "",
-            "### Cách chạy nhanh",
-            "- **Bản cài đặt (khuyên dùng):** Tải \`CrewDeck-$safeTag-win-x64-setup.exe\`, bấm Next để cài và mở từ Desktop / Start Menu.",
-            "- **Bản portable (không cần cài):** Tải \`CrewDeck-$safeTag-win-x64-portable.zip\`, giải nén và chạy \`CrewDeck.exe\`.",
-            "",
-            "> Lưu ý: Đây là bản preview đang hoàn thiện tuần tự theo \`CHECKLIST.md\`. Backend hiện dùng runtime Node.js đóng gói ẩn kèm theo app và sẽ chuyển hẳn sang Rust + tối ưu RAM (< 1.000 MB) ở các mục tiếp theo."
-          ) -join "`n"
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          safe_tag="$SAFE_TAG"
+          notes_file="${RUNNER_TEMP}/release-notes.md"
+          cat > "$notes_file" <<EOF
+          ## CrewDeck Windows Preview ($tag)
 
-          $notesFile = Join-Path $env:RUNNER_TEMP "release-notes.md"
-          Set-Content -Path $notesFile -Value $notes -Encoding UTF8
+          Bản dùng thử desktop Windows (cửa sổ **Tauri v2 + Rust** kèm sẵn runtime **Node.js 22.14.0** và cảnh văn phòng 3D **Three.js** — không cần tự cài Node hay Rust).
 
-          $files = @(
-            "release/CrewDeck-$safeTag-win-x64-setup.exe",
-            "release/CrewDeck-$safeTag-win-x64-portable.zip",
+          ### Cách chạy nhanh
+          - **Bản cài đặt (khuyên dùng):** Tải \`CrewDeck-${safe_tag}-win-x64-setup.exe\`, bấm Next để cài và mở từ Desktop / Start Menu.
+          - **Bản portable (không cần cài):** Tải \`CrewDeck-${safe_tag}-win-x64-portable.zip\`, giải nén và chạy \`CrewDeck.exe\`.
+
+          > Lưu ý: Đây là bản preview đang hoàn thiện tuần tự theo \`CHECKLIST.md\`. Backend hiện dùng runtime Node.js đóng gói ẩn kèm theo app và sẽ chuyển hẳn sang Rust + tối ưu RAM (< 1.000 MB) ở các mục tiếp theo.
+          EOF
+
+          files=(
+            "release/CrewDeck-${safe_tag}-win-x64-setup.exe"
+            "release/CrewDeck-${safe_tag}-win-x64-portable.zip"
             "release/SHA256SUMS.txt"
           )
 
-          gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag @files --clobber
-            gh release edit $tag --title "CrewDeck $tag" --notes-file $notesFile
-          } else {
-            $args = @("release", "create", $tag) + $files + @("--title", "CrewDeck $tag", "--notes-file", $notesFile)
-            if ($tag -match '-') { $args += "--prerelease" }
-            & gh @args
-          }
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber
+            gh release edit "$tag" --title "CrewDeck $tag" --notes-file "$notes_file"
+          else
+            flags=(--title "CrewDeck $tag" --notes-file "$notes_file")
+            if [[ "$tag" == *-* ]]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$tag" "${files[@]}" "${flags[@]}"
+          fi
