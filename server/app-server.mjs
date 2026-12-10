@@ -121,7 +121,7 @@ function send(response, status, mime, body) {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'Content-Security-Policy':
-      `default-src 'none'; script-src 'self' 'sha256-${IMPORT_MAP_HASH}'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
+      `default-src 'none'; script-src 'self' 'sha256-${IMPORT_MAP_HASH}'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self' blob: ipc: http://ipc.localhost; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
   })
   response.end(body)
 }
