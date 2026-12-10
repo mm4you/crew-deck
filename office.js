@@ -66,6 +66,7 @@ export async function mountOffice(container, callbacks) {
     onBoardClick,
     onAgentClick,
     onPromptChange,
+    onDeskReach,
     onNotice,
     onLoadStage,
     directorTag,
@@ -110,6 +111,7 @@ export async function mountOffice(container, callbacks) {
   const saigon = buildSaigon(scene)
   const surfaces = createSurfaces(assets)
   const layout = buildOfficeLayout(scene, assets, surfaces)
+  const directorDesk = layout.interactables.find(item => item.id === 'director-desk-chair')
   const director = createDirectorController(scene, layout, assets.getAvatar)
   const agentManager = createAgentManager(scene, layout, assets.getAvatar)
   onLoadStage?.('Đang chuẩn bị nhân vật và camera…', 90)
@@ -144,6 +146,7 @@ export async function mountOffice(container, callbacks) {
   let idleThrottled = false
   let drag = null
   let lastPromptKey = ''
+  let deskReachable = false
   let currentNearest = null
   let frameCounter = 0
   let measuredFps = 60
@@ -406,6 +409,12 @@ export async function mountOffice(container, callbacks) {
     if (promptKey !== lastPromptKey) {
       lastPromptKey = promptKey
       onPromptChange?.(nearest ? { kind: nearest.kind, label: nearest.label } : null)
+    }
+    const atDesk = Boolean(directorDesk && director.state.floor === directorDesk.floor
+      && director.state.pos.distanceToSquared(directorDesk.pos) <= directorDesk.radius ** 2)
+    if (atDesk !== deskReachable) {
+      deskReachable = atDesk
+      onDeskReach?.(atDesk)
     }
   }
 

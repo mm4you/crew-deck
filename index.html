@@ -121,10 +121,20 @@
             <button type="button" data-view="board" aria-pressed="false">Bảng LED</button>
             <button type="button" data-view="river" aria-pressed="false">Cầu Ba Son</button>
           </nav>
-          <button class="tb-btn" id="daylight-toggle" type="button" aria-label="Chế độ ban đêm" aria-pressed="false" disabled>
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path id="daylight-icon" d="M20 15.2A8.5 8.5 0 0 1 8.8 4 8.5 8.5 0 1 0 20 15.2Z"/></svg>
-            <span id="daylight-label">Ban đêm</span>
-          </button>
+          <div class="viewport-actions">
+            <button class="tb-btn" id="office-phone" type="button" aria-label="Mở điện thoại" title="Điện thoại (P)">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg>
+              <span>Điện thoại</span>
+            </button>
+            <button class="tb-btn" id="office-computer" type="button" aria-label="Mở máy tính trên bàn giám đốc" title="Máy tính giám đốc (M)" hidden>
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/></svg>
+              <span>Máy tính</span>
+            </button>
+            <button class="tb-btn" id="daylight-toggle" type="button" aria-label="Chế độ ban đêm" aria-pressed="false" disabled>
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path id="daylight-icon" d="M20 15.2A8.5 8.5 0 0 1 8.8 4 8.5 8.5 0 1 0 20 15.2Z"/></svg>
+              <span id="daylight-label">Ban đêm</span>
+            </button>
+          </div>
         </div>
       </main>
 
@@ -315,6 +325,8 @@
           <dt>Xoay và thu phóng camera</dt><dd>Kéo chuột để xoay, cuộn để thu phóng</dd>
           <dt>Tương tác với người hoặc đồ vật</dt><dd><kbd>E</kbd> hoặc bấm gợi ý trong cảnh</dd>
           <dt>Đổi góc nhìn</dt><dd>Các phím <kbd>1</kbd> đến <kbd>5</kbd></dd>
+          <dt>Mở điện thoại</dt><dd><kbd>P</kbd></dd>
+          <dt>Mở máy tính</dt><dd><kbd>M</kbd> khi đến cạnh bàn giám đốc</dd>
           <dt>Mở Cài đặt</dt><dd><kbd>Ctrl</kbd> + <kbd>,</kbd></dd>
           <dt>Đóng bảng theo dõi hoặc hộp thoại</dt><dd><kbd>Esc</kbd></dd>
         </dl>

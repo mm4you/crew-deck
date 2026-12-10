@@ -97,6 +97,7 @@ svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.75; strok
   padding: 0 6px; background: var(--bg); border-top: 1px solid var(--line);
 }
 .viewport-tools:has(#views[hidden]) { display: none; }
+.viewport-actions { display: flex; align-items: center; gap: 3px; flex: none; }
 .views { display: flex; flex-wrap: wrap; min-width: 0; gap: 1px; }
 #daylight-toggle { flex: none; color: var(--muted); }
 .views button {
@@ -502,6 +503,9 @@ dialog h3 { font-size: 14px; margin: 0 0 6px; }
 #diff-output .hunk { color: #9fc5ec; }
 
 #agent-chat { width: min(820px, calc(100% - 28px)); padding: 0; border-radius: 7px; }
+#agent-chat[data-device="phone"] { width: min(410px, calc(100% - 28px)); margin-right: 14px; }
+#agent-chat[data-device="phone"] .chat-setup { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#agent-chat[data-device="computer"] { width: min(1000px, calc(100% - 28px)); }
 #agent-chat .diff-head h2 { font-family: inherit; }
 .chat-setup { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(120px, 1fr) minmax(145px, 1.1fr) auto; gap: 9px; align-items: end; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .chat-setup label { display: grid; gap: 4px; color: var(--muted); font-size: 12px; min-width: 0; }
@@ -531,6 +535,7 @@ dialog h3 { font-size: 14px; margin: 0 0 6px; }
 }
 @media (max-width: 640px) {
   #quick-add-btn span, #daylight-label { display: none; }
+  .viewport-actions button span { display: none; }
   .choice-tabs { grid-template-columns: 1fr; }
   .shortcuts { grid-template-columns: minmax(0, 1fr); gap: 3px; }
   .shortcuts dd:not(:last-child) { margin-bottom: 6px; }

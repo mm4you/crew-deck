@@ -660,8 +660,32 @@ function updateChatSetup() {
   else chatStatus('Chọn nguồn và repo để bắt đầu trò chuyện.')
 }
 
-async function openAgentChat(targetId = null) {
+async function openAgentChat(targetId = null, device = 'panel') {
+  const dialog = $('agent-chat')
+  if (document.querySelector('dialog[open]')) return
   const generation = ++chatGeneration
+  dialog.dataset.device = device
+  $('agent-chat-title').textContent = device === 'phone' ? 'Điện thoại · Trò chuyện' : device === 'computer' ? 'Máy tính giám đốc · Trò chuyện' : 'Trò chuyện với agent'
+  office?.stopWalking()
+  if (device !== 'panel' && chatSession) {
+    const session = chatSession
+    chatPending = true
+    dialog.showModal()
+    renderChat(session)
+    try {
+      const latest = await apiJson(`/api/chat/${session.id}`)
+      if (generation !== chatGeneration) return
+      chatPending = false
+      renderChat(latest.session)
+      $('chat-input').focus()
+    } catch (err) {
+      if (generation !== chatGeneration) return
+      chatPending = false
+      chatStatus(err.status === 404 ? 'Phiên cũ đã đóng. Mở phiên mới từ bảng Agent.' : 'Mất kết nối khi đọc cuộc trò chuyện.', true)
+      if (err.status === 404) chatSession = null
+    }
+    return
+  }
   chatTarget = state?.targets.find(target => target.id === targetId) || null
   chatSession = null
   chatPending = true
@@ -676,7 +700,7 @@ async function openAgentChat(targetId = null) {
   $('chat-connect').disabled = true
   $('chat-input').value = ''
   chatStatus('Đang kiểm tra kết nối trò chuyện…')
-  $('agent-chat').showModal()
+  dialog.showModal()
   try {
     const info = await apiJson('/api/chat/providers')
     if (generation !== chatGeneration) return
@@ -735,6 +759,8 @@ function renderChat(session) {
 }
 
 $('chat-open').addEventListener('click', () => openAgentChat())
+$('office-phone').addEventListener('click', () => openAgentChat(null, 'phone'))
+$('office-computer').addEventListener('click', () => openAgentChat(null, 'computer'))
 $('chat-close').addEventListener('click', () => $('agent-chat').close())
 $('agent-chat').addEventListener('close', () => { chatGeneration++ })
 for (const id of ['chat-provider', 'chat-repo', 'chat-mode']) $(id).addEventListener('change', updateChatSetup)
@@ -1222,6 +1248,11 @@ document.addEventListener('keydown', e => {
     return
   }
   if (!e.ctrlKey && !e.altKey && !e.metaKey && !e.target.closest?.('input,textarea,select') && !document.querySelector('dialog[open]')) {
+    if (office && !e.repeat && (e.code === 'KeyP' || (e.code === 'KeyM' && !$('office-computer').hidden))) {
+      e.preventDefault()
+      $(e.code === 'KeyP' ? 'office-phone' : 'office-computer').click()
+      return
+    }
     const viewKeys = { '1': 'entrance', '2': 'agents', '3': 'director', '4': 'board', '5': 'river' }
     if (viewKeys[e.key]) {
       document.querySelector(`[data-view="${viewKeys[e.key]}"]`)?.click()
@@ -1424,6 +1455,7 @@ async function loadOffice() {
         $('interact-label').textContent = prompt.label
         $('interact-prompt').hidden = false
       },
+      onDeskReach: reachable => { $('office-computer').hidden = !reachable },
       onNotice: msg => {
         $('floor-label').textContent = msg
       },

@@ -613,6 +613,35 @@ try {
     await capture('final-agent-chat-compose')
     return
   }
+  if (prefix === 'chat-devices') {
+    await waitFor(`document.querySelector('#updated')?.textContent.startsWith('Cập nhật') && document.querySelector('#views')?.hidden === false`, 'office controls ready')
+    const key = (type, key, code) => send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) })
+    if (!await evaluate(`document.querySelector('#office-computer').hidden`)) throw new Error('Desk computer is accessible from the ground floor')
+    await key('keyDown', 'p', 'KeyP')
+    await key('keyUp', 'p', 'KeyP')
+    await waitFor(`document.querySelector('#agent-chat[open][data-device="phone"]') && !document.querySelector('#chat-connect').disabled`, 'phone through keyboard')
+    await evaluate(`document.querySelector('#chat-connect').click()`)
+    await waitFor(`!document.querySelector('#chat-compose').hidden`, 'phone opens chat')
+    const session = await evaluate(`document.querySelector('#chat-session-meta').textContent`)
+    await capture('final-chat-phone')
+    await evaluate(`document.querySelector('#chat-close').click(); document.querySelector('[data-view="director"]').click()`)
+    await key('keyDown', 'a', 'KeyA')
+    await new Promise(resolve => setTimeout(resolve, 1950))
+    await key('keyUp', 'a', 'KeyA')
+    await key('keyDown', 's', 'KeyS')
+    try {
+      await waitFor(`document.querySelector('#office-computer').hidden === false`, 'director reaches computer')
+    } finally {
+      await key('keyUp', 's', 'KeyS')
+    }
+    await capture('final-chat-desk-entry')
+    await key('keyDown', 'm', 'KeyM')
+    await key('keyUp', 'm', 'KeyM')
+    await waitFor(`document.querySelector('#agent-chat[open][data-device="computer"]') && !document.querySelector('#chat-send').disabled`, 'computer resumes chat')
+    if (await evaluate(`document.querySelector('#chat-session-meta').textContent`) !== session) throw new Error('Devices did not keep the same chat')
+    await capture('final-chat-computer')
+    return
+  }
   const showAssets = prefix === 'source'
   const verifySeatExit = prefix === 'seat-exit'
   const officeViews = prefix === 'office'

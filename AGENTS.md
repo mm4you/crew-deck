@@ -93,3 +93,8 @@ Sau khi chụp ảnh, mở từng ảnh trong `renders/` bằng `read_file` đ�
 3. Nội thất & phòng giám đốc (C).
 4. Ngoại cảnh (D), đối chiếu tài liệu tham khảo người dùng đưa (ankapong 3D map, Sketchfab saigon3dcity). Kiểm tra giấy phép trước khi dùng asset ngoài.
 5. Đo hiệu năng sau (G), Tauri + Rust + bộ cài + Store + macOS (H), nghiệm thu (F), rồi tick checklist.
+
+## 10. Bàn giao cho Antigravity
+- Tiếp tục từ A16 trong `CHECKLIST.md`. Luồng mở điện thoại (`P`) và máy tính cạnh bàn giám đốc (`M`) đã dùng chung phiên chat. Xem `app.js`, `office.js`, `index.html` và `style.css` để dựng khung điện thoại và màn hình máy tính quanh nội dung chat. Chạy `node scripts/verify-characters.mjs chat-devices` trên bản dev và xem ảnh cả hai thiết bị.
+- Bản dev hiện phục vụ tại `http://localhost:5187` qua `monitor.mjs`. Phần kết nối chat nằm trong `server/agent-chat.mjs` và `server/app-server.mjs`. Codex đã có phản hồi thật trong phiên CrewDeck. Kết quả từng kênh và những phần cần xác minh ở A15. Kiểm thử hợp đồng bằng `node scripts/verify-agent-chat.mjs`.
+- Khi quay lại nội thất, tiếp tục C14 với hai màn hình mỗi bàn. Tauri, backend Rust và mục tiêu RAM dưới 1 GB vẫn cần nghiệm thu.
