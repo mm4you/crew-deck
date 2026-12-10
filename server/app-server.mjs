@@ -8,6 +8,7 @@ import { matchPathToRepos } from './connectors/common.mjs'
 import { isPrivatePath, normalizeRepoPath, readRepoDiff, readRepoState, validateGitRepo } from './git-service.mjs'
 import { createStore, resolveDataDir } from './store.mjs'
 import { createLiveWatch } from './live-watch.mjs'
+import { createAgentChat } from './agent-chat.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const rootDir = resolve(here, '..')
@@ -150,9 +151,11 @@ export async function createCrewDeckServer({
   port = Number(process.env.ANTI_MONITOR_PORT ?? 5186),
   dataDir = resolveDataDir(),
   pickFolderHandler = null,
+  chatService = createAgentChat(),
 } = {}) {
   await mkdir(dataDir, { recursive: true })
   const store = createStore(dataDir)
+  const chat = chatService
   const providersCatalog = getProviderCatalog()
 
   let liveCache = null
@@ -531,14 +534,50 @@ export async function createCrewDeckServer({
     if (!/^(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(hostHeader)) {
       return send(response, 403, 'application/json; charset=utf-8', '{}')
     }
+    const origin = request.headers.origin
     if (['POST', 'PATCH', 'DELETE'].includes(request.method || '')) {
-      const origin = request.headers.origin
       if (origin && origin !== `http://${hostHeader}`) {
         return send(response, 403, 'application/json; charset=utf-8', '{}')
       }
     }
     const url = new URL(request.url, `http://${hostHeader}`)
     const pathname = url.pathname
+
+    if (pathname.startsWith('/api/chat/') && request.method === 'POST' && !origin) {
+      return send(response, 403, 'application/json; charset=utf-8', JSON.stringify({ error: 'Mở bảng Trò chuyện trong CrewDeck để gửi yêu cầu.' }))
+    }
+    if (pathname === '/api/chat/providers' && request.method === 'GET') {
+      return send(response, 200, 'application/json; charset=utf-8', JSON.stringify({ providers: await chat.capabilities() }))
+    }
+    if (pathname === '/api/chat/open' && request.method === 'POST') {
+      const body = await readJsonBody(request)
+      const { targets } = await computeLiveTargets()
+      const repo = targets.find(target => target.id === body.repoId && target.kind === 'repo' && !target.paused)
+      const agent = body.agentId ? targets.find(target => target.id === body.agentId && (target.kind === 'agent' || target.kind === 'session')
+        && target.provider === body.provider && target.resolvedBoundRepoId === body.repoId && !target.paused) : null
+      const mode = body.mode === 'observed' ? 'observed' : 'managed'
+      if (!repo?.config?.repoPath || (body.agentId && !agent)) {
+        return send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ error: 'Chọn repo đã kết nối với agent này.' }))
+      }
+      const session = await chat.open({ provider: body.provider, repoId: repo.id, agentId: agent?.id,
+        cwd: repo.config.repoPath, observedThreadId: agent?.live?.sessionId, mode })
+      return send(response, 200, 'application/json; charset=utf-8', JSON.stringify({ session }))
+    }
+    const chatAction = pathname.match(/^\/api\/chat\/([a-f0-9-]{36})(?:\/(send|stop))?$/)
+    if (chatAction) {
+      const [, id, action] = chatAction
+      if (!action && request.method === 'GET') return send(response, 200, 'application/json; charset=utf-8', JSON.stringify({ session: chat.read(id) }))
+      if (action && request.method === 'POST') {
+        const tracked = chat.read(id)
+        const repo = store.getTarget(tracked.repoId)
+        const agent = tracked.agentId && store.getTarget(tracked.agentId)
+        if (action === 'send' && (!repo || repo.paused || (tracked.agentId && (!agent || agent.paused)))) {
+          return send(response, 409, 'application/json; charset=utf-8', JSON.stringify({ error: 'Mục tiêu trò chuyện đã tạm dừng hoặc bị bỏ theo dõi.' }))
+        }
+        const session = action === 'send' ? await chat.send(id, (await readJsonBody(request)).text) : await chat.stop(id)
+        return send(response, 200, 'application/json; charset=utf-8', JSON.stringify({ session }))
+      }
+    }
 
     if (request.method === 'GET' && pathname === '/api/live') {
       response.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
@@ -770,6 +809,7 @@ export async function createCrewDeckServer({
     port: actualPort,
     url: `http://127.0.0.1:${actualPort}`,
     close: async () => {
+      chat.close()
       liveWatch.close()
       clearInterval(heartbeat)
       for (const client of liveClients) client.end()

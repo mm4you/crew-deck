@@ -67,6 +67,9 @@ Giám đốc là robot đen-vàng bóng · agent là người xanh ngọc trơn 
 - [ ] **A12. Nhãn nổi 3D không chồng nhau.** Thuật toán giãn/ẩn bớt theo khoảng cách + va chạm màn hình; chỉ nhãn gần/được chọn hiện đủ; tên model đầy đủ khi rê/chọn (tooltip), rút gọn có chủ ý khi chật. Ở view phòng giám đốc không còn nhãn tầng dưới đè lên nhân vật.
 - [ ] **A13. Nhất quán thị giác.** Một bảng token (màu, bán kính, bóng, cỡ chữ, khoảng cách) dùng ở onboarding, dock, dialog, nhãn 3D. Font Manrope hiển thị đúng tiếng Việt có dấu.
 - [ ] **A14. Tiếng Việt.** Mọi chuỗi UI đúng chính tả, không lẫn tiếng Anh thừa, không bị cắt dấu.
+- [ ] **A15. Trò chuyện và điều phối.** Từ CrewDeck chọn đúng agent, repo và phiên để gửi prompt và đọc phản hồi. Theo dõi log vẫn dùng được với phiên chỉ đọc. Hiện khả năng gửi, chen chỉ dẫn và dừng theo kênh của mỗi nền tảng. Không chuyển sang phiên khác nếu kết nối phiên đang theo dõi thất bại.
+  - Kết quả bản dev: bảng Agent có nút Trò chuyện và bốn kênh. Codex dùng App Server, Claude Code và Antigravity dùng CLI, Hermes dùng Gateway HTTP local. Người dùng đã gửi `hello` và nhận phản hồi Codex trong CrewDeck tại `http://localhost:5187`. Máy hiện nhận diện CLI Codex và Claude Code. Đã kiểm hợp đồng các kênh bằng fixture, còn chạy thử với Claude Code, Antigravity và Hermes thật. Socket điều khiển phiên Codex ngoài CrewDeck hiện chưa kết nối được trên máy này.
+  - Bằng chứng: `renders/final-agent-chat-providers.png`, `renders/final-agent-chat-compose.png`, `renders/verify-agent-chat.json`.
 
 ## B. Nhân vật
 - [x] **B1. Giám đốc trông như người** (da, tóc, sơ mi/vest, quần, giày), không còn vỏ robot đen-vàng bóng của `Xbot`. Ảnh `final-walk.png`.

@@ -149,6 +149,7 @@ function createAgentCard(targetId) {
   const testOutput = root.querySelector('.agent-test-output')
   const bindingError = root.querySelector('.agent-binding-error')
   const card = { root, fields, repoSelect, testOutput, bindingPending: false }
+  root.querySelector('.agent-chat-open').addEventListener('click', () => openAgentChat(targetId))
 
   repoSelect.addEventListener('change', async () => {
     card.bindingPending = true
@@ -629,6 +630,178 @@ $('diff').addEventListener('close', () => {
   const focus = origin?.node?.isConnected ? origin.node : newRow?.querySelector('button') || fileButton || $('inspect-close')
   focus?.focus({ preventScroll: true })
 })
+
+let chatTarget = null
+let chatProviders = []
+let chatSession = null
+let chatGeneration = 0
+let chatPending = false
+let chatPolling = false
+
+function chatStatus(message, error = false) {
+  const field = $('chat-status')
+  if (field.textContent !== message) field.textContent = message
+  field.dataset.error = String(error)
+}
+
+function updateChatSetup() {
+  const provider = chatProviders.find(item => item.id === $('chat-provider').value)
+  const observed = chatTarget?.provider === 'codex' && Boolean(chatTarget.live?.sessionId)
+  const select = $('chat-mode')
+  const mode = select.value || 'managed'
+  select.replaceChildren(new Option('Phiên trong CrewDeck', 'managed'))
+  if (observed) select.add(new Option('Phiên Codex đang theo dõi', 'observed'))
+  select.value = observed ? mode : 'managed'
+  $('chat-connect').disabled = chatPending || !provider?.available || !$('chat-repo').value
+  if (!$('chat-repo').value) chatStatus('Thêm và gắn repo cho agent để xác định thư mục trò chuyện.')
+  else if (provider && !provider.available) chatStatus(provider.requirement)
+  else if (select.value === 'observed') chatStatus('Gửi vào đúng phiên Codex đang theo dõi nếu phiên có kênh điều khiển.')
+  else if (chatTarget?.live?.sessionId) chatStatus('CrewDeck dùng phiên riêng. Phiên bạn đang theo dõi vẫn hiện trong Nhật ký.')
+  else chatStatus('Chọn nguồn và repo để bắt đầu trò chuyện.')
+}
+
+async function openAgentChat(targetId = null) {
+  const generation = ++chatGeneration
+  chatTarget = state?.targets.find(target => target.id === targetId) || null
+  chatSession = null
+  chatPending = true
+  chatProviders = []
+  $('chat-setup').hidden = false
+  $('chat-compose').hidden = true
+  $('chat-session-meta').hidden = true
+  $('chat-messages').hidden = true
+  $('chat-messages').replaceChildren()
+  $('chat-provider').replaceChildren()
+  $('chat-repo').replaceChildren()
+  $('chat-connect').disabled = true
+  $('chat-input').value = ''
+  chatStatus('Đang kiểm tra kết nối trò chuyện…')
+  $('agent-chat').showModal()
+  try {
+    const info = await apiJson('/api/chat/providers')
+    if (generation !== chatGeneration) return
+    chatProviders = info.providers
+    $('chat-provider').replaceChildren(...chatProviders.map(provider => new Option(provider.label, provider.id)))
+    if (chatTarget) $('chat-provider').value = chatTarget.provider
+    $('chat-provider').disabled = Boolean(chatTarget)
+    const scope = chatTarget?.resolvedBoundRepoId
+    const repos = (state?.targets || []).filter(target => target.kind === 'repo' && !target.paused && (!chatTarget || target.id === scope))
+    $('chat-repo').replaceChildren(...repos.map(repo => new Option(repo.name, repo.id)))
+    if (repos.some(repo => repo.id === state?.activeTargetId)) $('chat-repo').value = state.activeTargetId
+    $('chat-mode').value = 'managed'
+    chatPending = false
+    updateChatSetup()
+  } catch (err) {
+    if (generation === chatGeneration) {
+      chatPending = false
+      chatStatus(err.status === 404 ? 'Tiến trình CrewDeck này cần nạp bản server có Trò chuyện.' : 'Chưa mở được kênh trò chuyện. ' + err.message, true)
+    }
+  }
+}
+
+function renderChat(session) {
+  chatSession = session
+  const label = chatProviders.find(item => item.id === session.provider)?.label || session.provider
+  const repo = state?.targets.find(target => target.id === session.repoId)?.name || 'Repo đã chọn'
+  const list = $('chat-messages')
+  const stickToBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 36
+  const rows = new Map([...list.children].map(row => [row.dataset.messageId, row]))
+  for (const message of session.messages) {
+    let row = rows.get(message.id)
+    if (!row) {
+      row = el('li')
+      row.dataset.messageId = message.id
+      row.dataset.role = message.role
+      row.append(el('strong', message.role === 'user' ? 'Bạn' : label), el('p'))
+      list.append(row)
+    }
+    rows.delete(message.id)
+    if (row.lastChild.textContent !== message.text) row.lastChild.textContent = message.text
+  }
+  for (const row of rows.values()) row.remove()
+  if (stickToBottom) list.scrollTop = list.scrollHeight
+
+  const sessionLabel = session.mode === 'observed' ? 'Phiên đang theo dõi' : 'Phiên trong CrewDeck'
+  $('chat-session-meta').hidden = false
+  $('chat-session-meta').textContent = [label, repo, sessionLabel, session.sessionId || session.observedThreadId].filter(Boolean).join(' · ')
+  const running = session.status === 'running'
+  const steer = running && session.canSteer
+  $('chat-send').disabled = chatPending || (running && !steer)
+  $('chat-send').textContent = steer ? 'Gửi chỉ dẫn' : 'Gửi tin nhắn'
+  $('chat-stop').hidden = !session.canStop
+  $('chat-stop').disabled = chatPending
+  const statusText = session.error || session.notice || (running ? 'Agent đang xử lý…' : session.status === 'interrupted' ? 'Đã dừng lượt.' : session.status === 'idle' ? 'Bạn có thể gửi tin nhắn đầu tiên.' : '')
+  chatStatus(statusText, Boolean(session.error))
+}
+
+$('chat-open').addEventListener('click', () => openAgentChat())
+$('chat-close').addEventListener('click', () => $('agent-chat').close())
+$('agent-chat').addEventListener('close', () => { chatGeneration++ })
+for (const id of ['chat-provider', 'chat-repo', 'chat-mode']) $(id).addEventListener('change', updateChatSetup)
+$('chat-connect').addEventListener('click', async () => {
+  const generation = chatGeneration
+  chatPending = true
+  $('chat-connect').disabled = true
+  try {
+    const { session } = await apiJson('/api/chat/open', {
+      method: 'POST', body: JSON.stringify({ provider: $('chat-provider').value, repoId: $('chat-repo').value, agentId: chatTarget?.id, mode: $('chat-mode').value }),
+    })
+    if (generation !== chatGeneration) return
+    chatPending = false
+    $('chat-setup').hidden = true
+    $('chat-messages').hidden = false
+    $('chat-compose').hidden = false
+    renderChat(session)
+    $('chat-input').focus()
+  } catch (err) {
+    if (generation !== chatGeneration) return
+    chatPending = false
+    $('chat-connect').disabled = false
+    chatStatus(err.message, true)
+  }
+})
+
+async function actOnChat(action) {
+  if (!chatSession || chatPending) return
+  const text = $('chat-input').value.trim()
+  if (action === 'send' && !text) return
+  const generation = chatGeneration
+  chatPending = true
+  $('chat-send').disabled = true
+  $('chat-stop').disabled = true
+  try {
+    const { session } = await apiJson(`/api/chat/${chatSession.id}/${action}`, { method: 'POST', body: JSON.stringify({ text }) })
+    if (generation !== chatGeneration) return
+    if (action === 'send' && $('chat-input').value.trim() === text) $('chat-input').value = ''
+    chatPending = false
+    renderChat(session)
+  } catch (err) {
+    if (generation !== chatGeneration) return
+    chatPending = false
+    renderChat(chatSession)
+    chatStatus(err.message, true)
+  }
+}
+
+$('chat-compose').addEventListener('submit', event => {
+  event.preventDefault()
+  actOnChat('send')
+})
+$('chat-stop').addEventListener('click', () => actOnChat('stop'))
+setInterval(async () => {
+  if (!$('agent-chat').open || chatSession?.status !== 'running' || chatPending || chatPolling) return
+  const generation = chatGeneration
+  const before = chatSession
+  chatPolling = true
+  try {
+    const { session } = await apiJson(`/api/chat/${before.id}`)
+    if (generation === chatGeneration && chatSession === before && !chatPending) renderChat(session)
+  } catch (err) {
+    if (generation === chatGeneration) chatStatus(err.status === 404 ? 'Phiên trò chuyện đã đóng.' : 'Mất kết nối khi đọc phản hồi.', true)
+  } finally {
+    chatPolling = false
+  }
+}, 450)
 
 // Reusable 3-choice Target Wizard (Repo / Agent / Session)
 function mountTargetWizard(container, { onAdded } = {}) {

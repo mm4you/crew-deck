@@ -167,7 +167,10 @@
 
         <!-- TAB 2: AGENT -->
         <section class="inspector-section" id="panel-agents" aria-label="Chi tiết nguồn agent" hidden>
-          <p id="agent-summary-count" class="muted-meta agent-count">Đang đọc các nguồn agent…</p>
+          <div class="section-head">
+            <p id="agent-summary-count" class="muted-meta agent-count">Đang đọc các nguồn agent…</p>
+            <button type="button" class="secondary small-btn" id="chat-open">Trò chuyện</button>
+          </div>
           <p id="agent-empty" class="empty" hidden>Chọn Thêm mục tiêu trên thanh tiêu đề để kết nối một agent.</p>
           <div id="agent-cards" class="agent-cards"></div>
         </section>
@@ -373,6 +376,31 @@
       </div>
     </div>
   </dialog>
+  <dialog id="agent-chat" aria-labelledby="agent-chat-title">
+    <div class="diff-head">
+      <h2 id="agent-chat-title">Trò chuyện với agent</h2>
+      <button type="button" class="secondary icon-button" id="chat-close" aria-label="Đóng trò chuyện">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div id="chat-setup" class="chat-setup">
+      <label>Nguồn agent<select id="chat-provider"></select></label>
+      <label>Repo<select id="chat-repo"></select></label>
+      <label>Phiên<select id="chat-mode"><option value="managed">Phiên trong CrewDeck</option></select></label>
+      <button type="button" class="secondary" id="chat-connect">Mở trò chuyện</button>
+    </div>
+    <p id="chat-session-meta" class="muted-meta chat-meta" hidden></p>
+    <p id="chat-status" class="muted-meta chat-meta" role="status"></p>
+    <ol id="chat-messages" class="chat-messages" aria-label="Tin nhắn" hidden></ol>
+    <form id="chat-compose" class="chat-compose" hidden>
+      <label class="sr-only" for="chat-input">Tin nhắn của bạn</label>
+      <textarea id="chat-input" maxlength="8000" rows="3" placeholder="Nhập chỉ dẫn cho agent…"></textarea>
+      <div class="dialog-actions">
+        <button type="button" class="secondary" id="chat-stop" hidden>Dừng lượt</button>
+        <button type="submit" class="primary" id="chat-send">Gửi tin nhắn</button>
+      </div>
+    </form>
+  </dialog>
   <template id="agent-card-template">
     <article class="agent-card">
       <div class="card-top"><h3 data-field="name"></h3><span data-field="status" class="pill"></span></div>
@@ -387,6 +415,7 @@
       <div class="card-actions">
         <select class="agent-repo-select"></select>
         <button type="button" class="secondary small-btn agent-test">Kiểm tra kết nối</button>
+        <button type="button" class="secondary small-btn agent-chat-open">Trò chuyện</button>
       </div>
       <p class="test-result agent-test-output" role="status" hidden></p>
       <p class="test-result fail agent-binding-error" role="status" hidden></p>

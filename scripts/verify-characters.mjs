@@ -603,6 +603,16 @@ try {
     await capture('sample-office-diff')
     return
   }
+  if (prefix === 'chat-ui') {
+    await waitFor(`document.querySelector('#updated')?.textContent.startsWith('Cập nhật') && document.querySelector('#views')?.hidden === false`, 'chat workspace ready')
+    await evaluate(`document.querySelector('[data-rail="agents"]').click(); document.querySelector('#chat-open').click()`)
+    await waitFor(`document.querySelector('#agent-chat').open && document.querySelector('#chat-provider').options.length === 4 && !document.querySelector('#chat-connect').disabled`, 'chat provider selection ready')
+    await capture('final-agent-chat-providers')
+    await evaluate(`document.querySelector('#chat-connect').click()`)
+    await waitFor(`!document.querySelector('#chat-compose').hidden && document.querySelector('#chat-session-meta').textContent.includes('Phiên trong CrewDeck')`, 'chat bound to workspace')
+    await capture('final-agent-chat-compose')
+    return
+  }
   const showAssets = prefix === 'source'
   const verifySeatExit = prefix === 'seat-exit'
   const officeViews = prefix === 'office'
