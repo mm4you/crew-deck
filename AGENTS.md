@@ -95,6 +95,9 @@ Sau khi chụp ảnh, mở từng ảnh trong `renders/` bằng `read_file` đ�
 5. Đo hiệu năng sau (G), Tauri + Rust + bộ cài + Store + macOS (H), nghiệm thu (F), rồi tick checklist.
 
 ## 10. Bàn giao cho Antigravity
-- Tiếp tục từ A16 trong `CHECKLIST.md`. Luồng mở điện thoại (`P`) và máy tính cạnh bàn giám đốc (`M`) đã dùng chung phiên chat. Xem `app.js`, `office.js`, `index.html` và `style.css` để dựng khung điện thoại và màn hình máy tính quanh nội dung chat. Chạy `node scripts/verify-characters.mjs chat-devices` trên bản dev và xem ảnh cả hai thiết bị.
-- Bản dev hiện phục vụ tại `http://localhost:5187` qua `monitor.mjs`. Phần kết nối chat nằm trong `server/agent-chat.mjs` và `server/app-server.mjs`. Codex đã có phản hồi thật trong phiên CrewDeck. Kết quả từng kênh và những phần cần xác minh ở A15. Kiểm thử hợp đồng bằng `node scripts/verify-agent-chat.mjs`.
-- Khi quay lại nội thất, tiếp tục C14 với hai màn hình mỗi bàn. Tauri, backend Rust và mục tiêu RAM dưới 1 GB vẫn cần nghiệm thu.
+- Đã hoàn tất và tick `[x]` trong `CHECKLIST.md`: **A1, A2, A3, A4, A5, A7, A8, A16, B1**.
+- Môi trường desktop Windows đã cài sẵn trên ổ `E:`: **Rust `1.100.1`** (`E:\rust`) + **Visual Studio Build Tools 2022** (`E:\vs-buildtools`, `E:\Windows Kits\10`); `src-tauri/target/debug/crewdeck.exe` biên dịch và chạy thật qua thanh tiêu đề 36 px (`A2`).
+- Nhắc người dùng đồng ý hoãn tối ưu RAM WebView2 (`< 1.000 MB`, hiện ~1.5 GB trước tối ưu) xuống mục **G** để làm tuần tự từ trên xuống.
+- Phần **A15** đã tích hợp đủ 5 nguồn (**Codex**, **Claude Code**, **Antigravity**, **OpenCode**, **Hermes Agent**) × 2 kênh (`App Server / Gateway HTTP` và `CLI`) × 2 chế độ phiên (`Phiên mới` và `Tiếp tục phiên đang theo dõi`) kèm connector SQLite chỉ đọc cho OpenCode (`server/connectors/opencode.mjs`). Codex đã có phản hồi thật; 4 kênh còn lại đã kiểm hợp đồng bằng fixture (`node scripts/verify-agent-chat.mjs`) và còn chờ test lượt chat thật end-to-end.
+- Bước kế tiếp theo đúng thứ tự trên xuống dưới trong `CHECKLIST.md`: **A6 (Cài đặt)**, sau đó **A9 → A15**, **B2+**, **C** (nhớ C14 hai màn hình mỗi bàn và C18 TV phát video tắt tiếng / dán link YouTube), **D**, **G**, **H**, **F**.
+- Sau mỗi phần kiểm xong: chụp ảnh, mở xem bằng `read_file`, tick `CHECKLIST.md` và commit Git local. Không `git push` khi chưa hỏi xác nhận của người dùng.
