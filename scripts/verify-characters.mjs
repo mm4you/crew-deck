@@ -579,6 +579,138 @@ try {
     }, null, 2) + '\n')
     return
   }
+  if (prefix === 'b3-walk') {
+    const { createCrewDeckServer } = await import('../server/app-server.mjs')
+    const dataDir = await mkdtemp(fileURLToPath(new URL('../test-install/b3-walk-', import.meta.url)))
+    const now = new Date().toISOString()
+    const idleDirs = []
+    for (let i = 1; i <= 3; i++) {
+      const d = join(dataDir, `codex-idle-${i}`)
+      await mkdir(d, { recursive: true })
+      await writeFile(
+        join(d, `rollout-idle-${i}.jsonl`),
+        [
+          { type: 'session_meta', timestamp: now, payload: { id: `walk-idle-${i}`, cwd: d } },
+          { type: 'turn_context', timestamp: now, payload: { model: 'gpt-6.2-sol' } },
+          { type: 'event_msg', timestamp: now, payload: { type: 'task_complete' } },
+        ].map(r => JSON.stringify(r)).join('\n') + '\n',
+      )
+      idleDirs.push(d)
+    }
+
+    isolatedServer = await createCrewDeckServer({ port: 0, dataDir })
+    isolatedServer.store.updateSettings({ directorName: 'Minh', onboardingCompleted: true })
+    for (let i = 0; i < idleDirs.length; i++) {
+      isolatedServer.store.createTarget({
+        kind: 'agent',
+        name: `Codex Idle ${i + 1}`,
+        provider: 'codex',
+        config: { rootPath: idleDirs[i] },
+      })
+    }
+
+    const url = isolatedServer.url + '/'
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+    await send('Page.navigate', { url })
+    await waitFor(`(window.__crewdeckPerf?.()?.agents?.length || 0) === 3 && Boolean(document.querySelector('#office canvas'))`, 'scene ready for b3-walk')
+    await evaluate(`document.querySelector('[data-view="entrance"]').click()`)
+    await evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))`)
+    await new Promise(r => setTimeout(r, 900))
+    await evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`)
+
+    const key = (type, k, code) => send('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: k.toUpperCase().charCodeAt(0) })
+    const nextFrameSample = () => evaluate(`new Promise(resolve => {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const p = window.__crewdeckPerf();
+        resolve({
+          t: performance.now(),
+          speed: p.directorSpeed,
+          moving: p.directorMoving,
+          yaw: p.directorYaw,
+          walkScale: p.directorWalkScale,
+          walkRefSpeed: p.directorWalkRefSpeed,
+          pos: p.directorPosition,
+        });
+      }));
+    })`)
+
+    const accelSamples = []
+    await key('keyDown', 'w', 'KeyW')
+    for (let i = 0; i < 14; i++) accelSamples.push(await nextFrameSample())
+    await capture('final-b3-walk-midstride')
+
+    const turnSamples = []
+    await key('keyUp', 'w', 'KeyW')
+    await key('keyDown', 'd', 'KeyD')
+    for (let i = 0; i < 12; i++) turnSamples.push(await nextFrameSample())
+    await capture('final-b3-walk-turn')
+
+    const stopSamples = []
+    await key('keyUp', 'd', 'KeyD')
+    for (let i = 0; i < 10; i++) stopSamples.push(await nextFrameSample())
+    await capture('final-b3-walk-stop')
+
+    const hasAccelCurve = accelSamples.some(s => s.speed > 0.15 && s.speed < 1.55) && Math.max(...accelSamples.map(s => s.speed)) >= 1.55
+    const cruiseSamples = accelSamples.filter(s => s.speed >= 1.78)
+    const maxCruiseStrideErr = cruiseSamples.length
+      ? Math.max(...cruiseSamples.map(s => Math.abs(s.walkScale - s.speed / s.walkRefSpeed)))
+      : Infinity
+    const yawDiff = (a, b) => {
+      let d = a - b
+      while (d > Math.PI) d -= Math.PI * 2
+      while (d < -Math.PI) d += Math.PI * 2
+      return Math.abs(d)
+    }
+    let maxYawJump = 0
+    for (let i = 1; i < turnSamples.length; i++) {
+      maxYawJump = Math.max(maxYawJump, yawDiff(turnSamples[i].yaw, turnSamples[i - 1].yaw))
+    }
+    const turnTotalDelta = yawDiff(turnSamples[turnSamples.length - 1].yaw, accelSamples[accelSamples.length - 1].yaw)
+    const finalStop = stopSamples[stopSamples.length - 1]
+    const hasDecelCurve = stopSamples.some(s => s.speed > 0.10 && s.speed < 1.45)
+
+    if (!hasAccelCurve) throw new Error(`Missing smooth acceleration curve: ${JSON.stringify(accelSamples.map(s => +s.speed.toFixed(2)))}`)
+    if (!(maxCruiseStrideErr < 0.12)) throw new Error(`Director stride mismatch err=${maxCruiseStrideErr}: ${JSON.stringify(cruiseSamples)}`)
+    if (!(turnTotalDelta > 0.7 && maxYawJump < 1.1)) throw new Error(`Turn failed smoothness check delta=${turnTotalDelta} maxJump=${maxYawJump}`)
+    if (!hasDecelCurve || finalStop.speed > 0.05 || finalStop.moving) {
+      throw new Error(`Stop failed smoothness check final=${JSON.stringify(finalStop)} speeds=${JSON.stringify(stopSamples.map(s => +s.speed.toFixed(2)))}`)
+    }
+
+    // Wait for an idle agent to walk naturally across the office floor
+    let agentSample = null
+    for (let i = 0; i < 65; i++) {
+      await new Promise(r => setTimeout(r, 200))
+      const found = await evaluate(`(() => {
+        const a = window.__crewdeckPerf().agents.find(x => x.walking && x.speed > 0.65);
+        return a ? { name: a.name, speed: a.speed, walkScale: a.walkScale, walkRefSpeed: a.walkRefSpeed, pos: a.pos, rotY: a.rotY } : null;
+      })()`)
+      if (found && Math.abs(found.walkScale - found.speed / found.walkRefSpeed) < 0.15) {
+        agentSample = found
+        break
+      }
+    }
+    if (!agentSample) throw new Error('Timed out waiting for idle agent natural walk sample')
+    const angle = (agentSample.rotY ?? 0) + 1.15
+    await evaluate(`window.__crewdeckFocusPose(${JSON.stringify({
+      pos: [agentSample.pos[0] + Math.sin(angle) * 2.45, 1.18, agentSample.pos[2] + Math.cos(angle) * 2.45],
+      target: [agentSample.pos[0], 0.85, agentSample.pos[2]],
+      fov: 44,
+    })})`)
+    await new Promise(r => setTimeout(r, 120))
+    await capture('final-b3-agent-walk')
+
+    await writeFile(new URL('verify-b3-walk.json', output), JSON.stringify({
+      director: {
+        accelSpeeds: accelSamples.map(s => +s.speed.toFixed(2)),
+        maxCruiseStrideErr: +maxCruiseStrideErr.toFixed(3),
+        turnTotalDeltaRad: +turnTotalDelta.toFixed(3),
+        maxYawJumpRad: +maxYawJump.toFixed(3),
+        decelSpeeds: stopSamples.map(s => +s.speed.toFixed(2)),
+      },
+      agentWalk: agentSample,
+    }, null, 2) + '\n')
+    return
+  }
   if (prefix === 'realtime') {
     await verifyRealtime()
     return

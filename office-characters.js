@@ -338,23 +338,37 @@ function createSkinnedAvatar(root, { asset, profile }, appearance = null) {
     return makeLimbSolver(root, thigh, knee, ankle)
   })
   const thighOffset = bones.LeftUpLeg?.position.y ?? -0.16
+  const legLen = ((bones.LeftLeg?.position.length() || 0.34) + (bones.LeftFoot?.position.length() || 0.31)) * body.scale.y
+  const walkAction = actions.get(profile.clips?.walk ?? poseClips.walk)
+  const walkDuration = walkAction?.getClip()?.duration || 1
+  const walkRefSpeed = Math.max(0.6, (4 * legLen * Math.sin(0.435)) / walkDuration)
+  let currentWalkScale = 1
   let active = idle.play()
   let poseWeight = 0
   let elapsedInPose = 0
   let priorMode = null
   let wasStatic = false
-  function update(mode, elapsed, dt, still) {
+  function update(mode, elapsed, dt, still, moveSpeed = null) {
     if (still && wasStatic && priorMode === mode) return
     const clipName = profile.clips?.[mode] ?? poseClips[mode]
     const next = actions.get(clipName) ?? idle
     if (still) {
       mixer.stopAllAction()
-      next.reset().setEffectiveWeight(1).play()
+      next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play()
       active = next
+      currentWalkScale = 1
       elapsed = dt = 0
     } else if (next !== active) {
-      next.reset().setEffectiveWeight(1).play().crossFadeFrom(active, 0.22, false)
+      next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play().crossFadeFrom(active, 0.20, false)
       active = next
+    }
+    if (!still && mode === 'walk') {
+      const targetScale = moveSpeed != null ? THREE.MathUtils.clamp(moveSpeed / walkRefSpeed, 0.35, 1.85) : 1
+      currentWalkScale = THREE.MathUtils.lerp(currentWalkScale, targetScale, 1 - Math.exp(-dt * 14))
+      next.setEffectiveTimeScale(currentWalkScale)
+    } else {
+      currentWalkScale = 1
+      if (!still) next.setEffectiveTimeScale(1)
     }
     wasStatic = Boolean(still)
     if (priorMode !== mode) {
@@ -400,6 +414,7 @@ function createSkinnedAvatar(root, { asset, profile }, appearance = null) {
     id: profile.id,
     appearanceKey: appearance?.key || '',
     update,
+    getWalkTelemetry: () => ({ walkScale: currentWalkScale, walkRefSpeed }),
     dispose() {
       mixer.stopAllAction()
       mixer.uncacheRoot(body)
@@ -448,7 +463,8 @@ export function createCharacterRig(role, getAvatar, initialModel, initialAppeara
   return {
     root,
     setModel,
-    applyPose: (mode, t, dt, still) => body?.update(mode, t, dt, still),
+    applyPose: (mode, t, dt, still, moveSpeed = null) => body?.update(mode, t, dt, still, moveSpeed),
+    getWalkTelemetry: () => body?.getWalkTelemetry?.() ?? { walkScale: 1, walkRefSpeed: 1 },
     dispose() {
       requestVersion++
       body?.dispose()
@@ -518,12 +534,22 @@ function shortestPath(waypoints, edges, startPos, goalPos) {
   return chain
 }
 
+function dampAngle(current, target, rate, dt) {
+  let diff = target - current
+  while (diff > Math.PI) diff -= Math.PI * 2
+  while (diff < -Math.PI) diff += Math.PI * 2
+  return current + diff * (1 - Math.exp(-Math.max(0, dt) * rate))
+}
+
 export function createDirectorController(scene, layout, getAvatar) {
   const rig = createCharacterRig('director', getAvatar)
   scene.add(rig.root)
 
   const state = {
     pos: new THREE.Vector3(-1.15, 0, 7.2),
+    vel: new THREE.Vector3(),
+    speed: 0,
+    maxSpeed: 1.85,
     yaw: 0,
     floor: 0,
     sitSpot: null,
@@ -569,6 +595,8 @@ export function createDirectorController(scene, layout, getAvatar) {
     }
     if (state.coffeeTimer > 0) {
       state.coffeeTimer = Math.max(0, state.coffeeTimer - dt)
+      state.vel.set(0, 0, 0)
+      state.speed = 0
       rig.applyPose('coffee', elapsed, dt, reduceMotion)
       if (forward === 0 && strafe === 0 && !state.walkQueue.length) return
       state.coffeeTimer = 0
@@ -577,6 +605,8 @@ export function createDirectorController(scene, layout, getAvatar) {
     if (state.sitSpot) {
       const wantsToStand = forward !== 0 || strafe !== 0 || state.walkQueue.length > 0
       if (!wantsToStand || !standUp()) {
+        state.vel.set(0, 0, 0)
+        state.speed = 0
         rig.root.position.copy(state.sitSpot.pos)
         rig.root.rotation.y = state.sitSpot.rotY
         rig.applyPose(state.sitSpot.pose || 'sit_idle', elapsed, dt, reduceMotion)
@@ -584,63 +614,85 @@ export function createDirectorController(scene, layout, getAvatar) {
       }
     }
 
-    let dx = 0
-    let dz = 0
+    let desiredVx = 0
+    let desiredVz = 0
     if (forward !== 0 || strafe !== 0) {
-      state.moving = true
       const len = Math.hypot(forward, strafe)
-      const speed = 1.85 * dt / len
-      dx = (Math.sin(cameraYaw) * forward + Math.cos(cameraYaw) * strafe) * speed
-      dz = (-Math.cos(cameraYaw) * forward + Math.sin(cameraYaw) * strafe) * speed
+      const factor = state.maxSpeed / len
+      desiredVx = (Math.sin(cameraYaw) * forward + Math.cos(cameraYaw) * strafe) * factor
+      desiredVz = (-Math.cos(cameraYaw) * forward + Math.sin(cameraYaw) * strafe) * factor
     } else if (state.walkQueue.length) {
+      while (state.walkQueue.length > 1 && Math.hypot(state.walkQueue[0].x - state.pos.x, state.walkQueue[0].z - state.pos.z) <= 0.28) {
+        state.walkQueue.shift()
+      }
       const target = state.walkQueue[0]
       const tx = target.x - state.pos.x
       const tz = target.z - state.pos.z
       const dist = Math.hypot(tx, tz)
-      const speed = 1.85 * dt
-      if (dist <= 0.16) {
+      if (state.walkQueue.length === 1 && dist <= 0.10) {
         state.walkQueue.shift()
-      } else {
-        state.moving = true
-        const stepLen = Math.min(dist, speed)
-        dx = (tx / dist) * stepLen
-        dz = (tz / dist) * stepLen
+      } else if (dist > 0.001) {
+        const targetSpeed = state.walkQueue.length === 1
+          ? state.maxSpeed * THREE.MathUtils.clamp(dist / 0.65, 0.22, 1)
+          : state.maxSpeed
+        desiredVx = (tx / dist) * targetSpeed
+        desiredVz = (tz / dist) * targetSpeed
       }
     }
 
-    if (state.moving) {
-      const prevX = state.pos.x
-      const prevZ = state.pos.z
-      const nx = state.pos.x + dx
-      const nz = state.pos.z + dz
+    const hasDesired = Math.hypot(desiredVx, desiredVz) > 0.01
+    const accelRate = hasDesired ? 11.5 : 13.5
+    const velBlend = reduceMotion ? 1 : 1 - Math.exp(-dt * accelRate)
+    state.vel.x = THREE.MathUtils.lerp(state.vel.x, desiredVx, velBlend)
+    state.vel.z = THREE.MathUtils.lerp(state.vel.z, desiredVz, velBlend)
+    if (!hasDesired && Math.hypot(state.vel.x, state.vel.z) < 0.04) {
+      state.vel.set(0, 0, 0)
+    }
+
+    const reqDx = state.vel.x * dt
+    const reqDz = state.vel.z * dt
+    const prevX = state.pos.x
+    const prevZ = state.pos.z
+    if (Math.abs(reqDx) > 1e-6 || Math.abs(reqDz) > 1e-6) {
+      const nx = state.pos.x + reqDx
+      const nz = state.pos.z + reqDz
       const nyFromX = updateStairElevation(nx, state.pos.z, state.pos.y)
       if (canStand(nx, nyFromX, state.pos.z)) {
         state.pos.x = nx
         state.pos.y = nyFromX
+      } else if (Math.abs(reqDx) > 0.002) {
+        state.vel.x = 0
       }
       const nyFromZ = updateStairElevation(state.pos.x, nz, state.pos.y)
       if (canStand(state.pos.x, nyFromZ, nz)) {
         state.pos.z = nz
         state.pos.y = nyFromZ
+      } else if (Math.abs(reqDz) > 0.002) {
+        state.vel.z = 0
       }
       state.floor = state.pos.y > 1.85 ? 1 : 0
+    }
 
-      if (state.walkQueue.length && Math.hypot(state.pos.x - prevX, state.pos.z - prevZ) < 0.001) {
-        state.walkQueue.length = 0
-        state.moving = false
-      }
+    const actualDx = state.pos.x - prevX
+    const actualDz = state.pos.z - prevZ
+    const actualDist = Math.hypot(actualDx, actualDz)
+    const actualSpeed = dt > 0.0001 ? actualDist / dt : 0
+    if (state.walkQueue.length && actualDist < 0.0008 && hasDesired) {
+      state.walkQueue.length = 0
+      state.vel.set(0, 0, 0)
+      state.speed = 0
+      state.moving = false
+    } else {
+      state.speed = actualSpeed
+      state.moving = actualSpeed > 0.08
+    }
 
-      if (Math.hypot(dx, dz) > 0.0001) {
-        const targetAngle = Math.atan2(dx, dz)
-        let diff = targetAngle - rig.root.rotation.y
-        while (diff > Math.PI) diff -= Math.PI * 2
-        while (diff < -Math.PI) diff += Math.PI * 2
-        rig.root.rotation.y += diff * Math.min(1, dt * 12)
-      }
+    if (state.moving) {
+      rig.root.rotation.y = dampAngle(rig.root.rotation.y, Math.atan2(actualDx, actualDz), 11, dt)
     }
 
     rig.root.position.copy(state.pos)
-    rig.applyPose(state.moving ? 'walk' : 'stand', elapsed, dt, reduceMotion && !state.moving)
+    rig.applyPose(state.moving ? 'walk' : 'stand', elapsed, dt, reduceMotion && !state.moving, state.speed)
   }
 
   function walkTo(point) {
@@ -662,6 +714,9 @@ export function createDirectorController(scene, layout, getAvatar) {
     state.sitSpot = null
     state.coffeeTimer = 0
     state.walkQueue.length = 0
+    state.vel.set(0, 0, 0)
+    state.speed = 0
+    state.moving = false
     state.pos.copy(pos)
     state.floor = pos.y > 1.85 ? 1 : 0
     rig.root.position.copy(pos)
@@ -690,6 +745,8 @@ export function createDirectorController(scene, layout, getAvatar) {
     const exit = getSeatExit(state.sitSpot)
     if (!exit) return false
     state.sitSpot = null
+    state.vel.set(0, 0, 0)
+    state.speed = 0
     state.pos.copy(exit)
     rig.root.position.copy(exit)
     return true
@@ -700,6 +757,8 @@ export function createDirectorController(scene, layout, getAvatar) {
     if (!getSeatExit(seat)) return false
     state.sitSpot = seat
     state.walkQueue.length = 0
+    state.vel.set(0, 0, 0)
+    state.speed = 0
     state.coffeeTimer = 0
     state.pos.copy(spot.pos)
     state.floor = spot.pos.y > 1.85 ? 1 : 0
@@ -709,6 +768,8 @@ export function createDirectorController(scene, layout, getAvatar) {
   function brewCoffee() {
     state.sitSpot = null
     state.walkQueue.length = 0
+    state.vel.set(0, 0, 0)
+    state.speed = 0
     state.pos.copy(layout.coffeeSpot.standPos)
     rig.root.position.copy(state.pos)
     rig.root.rotation.y = layout.coffeeSpot.standRotY
@@ -812,6 +873,9 @@ export function createAgentManager(scene, layout, getAvatar) {
           station,
           rig,
           pos: station.seatPos.clone(),
+          velX: 0,
+          velZ: 0,
+          speed: 0,
           path: [],
           activity: 'work',
           leisureTimer: 3 + (orderIdx % 4) * 2.2,
@@ -899,59 +963,88 @@ export function createAgentManager(scene, layout, getAvatar) {
       }
 
       if (entry.path.length) {
+        while (entry.path.length > 1 && Math.hypot(entry.path[0].x - entry.pos.x, entry.path[0].z - entry.pos.z) <= 0.24) {
+          entry.path.shift()
+        }
         const nextPt = entry.path[0]
         const dx = nextPt.x - entry.pos.x
         const dz = nextPt.z - entry.pos.z
         const dist = Math.hypot(dx, dz)
-        const moveStep = 1.65 * dt
-        if (dist <= moveStep) {
+        if (entry.path.length === 1 && dist <= 0.08) {
           entry.pos.copy(nextPt)
           entry.path.shift()
+          entry.velX = 0
+          entry.velZ = 0
+          entry.speed = 0
         } else {
-          entry.pos.x += (dx / dist) * moveStep
-          entry.pos.z += (dz / dist) * moveStep
-          const targetYaw = Math.atan2(dx, dz)
-          let diff = targetYaw - rig.root.rotation.y
-          while (diff > Math.PI) diff -= Math.PI * 2
-          while (diff < -Math.PI) diff += Math.PI * 2
-          rig.root.rotation.y += diff * Math.min(1, dt * 10)
+          const maxCruise = 1.45
+          const targetSpeed = entry.path.length === 1
+            ? maxCruise * THREE.MathUtils.clamp(dist / 0.60, 0.25, 1)
+            : maxCruise
+          const desVx = dist > 0.001 ? (dx / dist) * targetSpeed : 0
+          const desVz = dist > 0.001 ? (dz / dist) * targetSpeed : 0
+          const blend = 1 - Math.exp(-dt * 9.5)
+          entry.velX = THREE.MathUtils.lerp(entry.velX, desVx, blend)
+          entry.velZ = THREE.MathUtils.lerp(entry.velZ, desVz, blend)
+          const stepX = entry.velX * dt
+          const stepZ = entry.velZ * dt
+          if (Math.hypot(stepX, stepZ) >= dist) {
+            entry.pos.copy(nextPt)
+            if (entry.path.length > 1) {
+              entry.path.shift()
+            } else {
+              entry.path.shift()
+              entry.velX = 0
+              entry.velZ = 0
+            }
+          } else {
+            entry.pos.x += stepX
+            entry.pos.z += stepZ
+          }
+          entry.speed = Math.hypot(entry.velX, entry.velZ)
+          if (entry.speed > 0.05) {
+            rig.root.rotation.y = dampAngle(rig.root.rotation.y, Math.atan2(entry.velX, entry.velZ), 9, dt)
+          }
+          rig.root.position.copy(entry.pos)
+          rig.applyPose('walk', elapsed + entry.seed, dt, false, entry.speed)
+          entry.sceneActivityLabel = 'Đang di chuyển trong văn phòng'
+          continue
         }
-        rig.root.position.copy(entry.pos)
-        rig.applyPose('walk', elapsed + entry.seed, dt)
-        entry.sceneActivityLabel = 'Đang di chuyển trong văn phòng'
-        continue
       }
 
+      entry.velX = 0
+      entry.velZ = 0
+      entry.speed = 0
       if (status === 'working') {
         rig.root.position.copy(station.seatPos)
-        rig.root.rotation.y = station.seatRotY
+        rig.root.rotation.y = dampAngle(rig.root.rotation.y, station.seatRotY, 10, dt)
         rig.applyPose('sit_work', elapsed + entry.seed, dt)
         entry.sceneActivityLabel = 'Đang làm việc tại bàn'
       } else if (status === 'idle') {
         if (entry.activity === 'coffee') {
           coffeeActive = true
-          rig.root.rotation.y = entry.destRotY ?? rig.root.rotation.y
+          if (entry.destRotY != null) rig.root.rotation.y = dampAngle(rig.root.rotation.y, entry.destRotY, 10, dt)
           rig.applyPose('coffee', elapsed + entry.seed, dt)
           entry.sceneActivityLabel = 'Đang pha cà phê tại quầy'
         } else if (entry.activity === 'movie') {
           movieActive = true
-          rig.root.rotation.y = entry.destRotY ?? 0
+          rig.root.rotation.y = dampAngle(rig.root.rotation.y, entry.destRotY ?? 0, 10, dt)
           rig.applyPose('sit_movie', elapsed + entry.seed, dt)
           entry.sceneActivityLabel = 'Đang xem phim ở khu thư giãn'
         } else if (entry.activity === 'game') {
           gameActive = true
-          rig.root.rotation.y = entry.destRotY ?? Math.PI / 2
+          rig.root.rotation.y = dampAngle(rig.root.rotation.y, entry.destRotY ?? Math.PI / 2, 10, dt)
           rig.applyPose('sit_game', elapsed + entry.seed, dt)
           entry.sceneActivityLabel = 'Đang chơi ở góc trò chơi'
         } else {
           rig.root.position.copy(station.seatPos)
-          rig.root.rotation.y = station.seatRotY
+          rig.root.rotation.y = dampAngle(rig.root.rotation.y, station.seatRotY, 10, dt)
           rig.applyPose('sit_nap', elapsed + entry.seed, dt)
           entry.sceneActivityLabel = 'Đang ngủ gục trên ghế'
         }
       } else {
         rig.root.position.copy(station.seatPos)
-        rig.root.rotation.y = station.seatRotY
+        rig.root.rotation.y = dampAngle(rig.root.rotation.y, station.seatRotY, 10, dt)
         rig.applyPose('sit_idle', elapsed + entry.seed, dt)
         entry.sceneActivityLabel = info.status === 'last_seen' ? 'Hoạt động gần nhất' : 'Chưa có tín hiệu'
       }
@@ -983,6 +1076,9 @@ export function createAgentManager(scene, layout, getAvatar) {
       sceneActivityLabel: a.sceneActivityLabel,
       pos: a.pos.clone(),
       rotY: a.rig.root.rotation.y,
+      speed: a.speed,
+      walkScale: a.rig.getWalkTelemetry().walkScale,
+      walkRefSpeed: a.rig.getWalkTelemetry().walkRefSpeed,
       walking: a.path.length > 0,
       labelPos: new THREE.Vector3(a.pos.x, 2.04, a.pos.z),
     }))
