@@ -91,7 +91,6 @@ for (const [file, mime] of [
   ['avatars.json', 'application/json; charset=utf-8'],
   ['Xbot.glb', 'model/gltf-binary'],
   ['manrope.woff2', 'font/woff2'],
-  ['manrope-vi.woff2', 'font/woff2'],
 ]) {
   STATIC_ASSETS.set(`/assets/${file}`, [`assets/${file}`, mime])
 }
