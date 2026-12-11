@@ -157,7 +157,10 @@
             <span id="updated">Đang khởi động…</span>
           </span>
         </div>
-        <div class="notice" id="notice" role="status">Đang tải dữ liệu theo dõi…</div>
+        <div class="notice" id="notice" role="status" data-state="loading">
+          <strong id="notice-title">Đang tải tổng quan theo dõi…</strong>
+          <p id="notice-detail" hidden></p>
+        </div>
 
         <div class="inspector-body" id="inspector-body">
         <!-- TAB 1: TỔNG QUAN -->
@@ -181,7 +184,7 @@
         <!-- TAB 2: AGENT -->
         <section class="inspector-section" id="panel-agents" aria-label="Chi tiết nguồn agent" hidden>
           <div class="section-head">
-            <p id="agent-summary-count" class="muted-meta agent-count">Đang đọc các nguồn agent…</p>
+            <p id="agent-summary-count" class="muted-meta agent-count"></p>
             <button type="button" class="secondary small-btn" id="chat-open">Trò chuyện</button>
           </div>
           <p id="agent-empty" class="empty" hidden>Chọn Thêm mục tiêu trên thanh tiêu đề để kết nối một agent.</p>
@@ -190,17 +193,32 @@
 
         <!-- TAB 3: BẢNG LED & DIFF -->
         <section class="inspector-section" id="panel-git" aria-label="Bảng LED và Git diff" hidden>
-          <div class="led-summary-card" id="led-summary-card"></div>
+          <div class="led-summary-card" id="led-summary-card" hidden>
+            <div class="led-summary-head">
+              <h3>Thay đổi gần nhất</h3>
+              <button type="button" class="secondary small-btn" id="led-open-diff" hidden>Xem diff</button>
+            </div>
+            <p id="led-latest" class="led-latest"></p>
+            <span id="led-source" class="attr-badge" hidden></span>
+            <dl class="led-facts">
+              <div><dt>Nhánh</dt><dd id="led-branch"></dd></div>
+              <div><dt>Commit mới nhất</dt><dd id="led-commit"></dd></div>
+            </dl>
+          </div>
           <div class="section-head mt-md">
             <h3>Thay đổi trên máy</h3>
             <span id="file-count" class="muted-meta"></span>
           </div>
-          <p id="workspace" class="workspace"></p>
-          <p id="file-watch-status" class="muted-meta" hidden></p>
-          <p id="head-commit" class="workspace"></p>
-          <ul class="file-list" id="files"><li class="empty">Đang đọc Git…</li></ul>
-          <h3 class="commits-heading">Commit mới nhất</h3>
-          <ul class="commit-list" id="commits"><li class="empty">Đang đọc Git…</li></ul>
+          <ul class="file-list" id="files"></ul>
+          <details class="led-workspace" id="led-workspace" hidden>
+            <summary>Thư mục đang theo dõi</summary>
+            <p id="workspace" class="workspace"></p>
+            <p id="file-watch-status" class="muted-meta" hidden></p>
+          </details>
+          <section id="led-commits" aria-labelledby="led-commits-title" hidden>
+            <h3 class="commits-heading" id="led-commits-title">Lịch sử commit</h3>
+            <ul class="commit-list" id="commits"></ul>
+          </section>
         </section>
 
         <!-- TAB 4: NHẬT KÝ -->
@@ -225,7 +243,7 @@
             </div>
           </div>
           <p class="empty" id="log-status" role="status" hidden></p>
-          <ol id="events" class="events"><li class="empty">Đang đọc nhật ký…</li></ol>
+          <ol id="events" class="events"></ol>
         </section>
 
         <!-- TAB 5: CHECKLIST -->

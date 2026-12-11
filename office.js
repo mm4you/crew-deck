@@ -31,7 +31,7 @@ const VIEWPOINTS = {
     pos: new THREE.Vector3(-0.6, 2.0, -2.5),
     target: new THREE.Vector3(-0.6, 2.1, OFFICE_BOUNDS.back + 0.25),
     fov: 40,
-    directorPos: new THREE.Vector3(-0.6, 0, -4.4),
+    directorPos: new THREE.Vector3(-2.2, 0, -5.6),
   },
   river: {
     pos: new THREE.Vector3(-3.6, OFFICE_BOUNDS.upperY + 1.8, -1.5),

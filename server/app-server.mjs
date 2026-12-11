@@ -494,6 +494,7 @@ export async function createCrewDeckServer({
     const board = {
       scopeTitle: selectedTarget ? selectedTarget.name : 'Tổng quan mục tiêu',
       scopeKind: selectedTarget ? selectedTarget.kind : 'overview',
+      gitReadState: failedRepoCount ? 'error' : activeRepos.length ? 'ready' : pausedRepoCount ? 'paused' : 'empty',
       branch: primaryRepo?.live?.branch || (scopedRepos.length ? '—' : 'Chưa gắn repo'),
       fileText: latestFile?.path || (failedRepoCount ? gitStatus : activeRepos.length ? 'Không có thay đổi' : gitStatus),
       fileSource: latestFile

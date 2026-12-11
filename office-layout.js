@@ -547,30 +547,33 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   const ledWall = new THREE.Group()
   ledWall.position.set(-0.6, 0, back + 0.16)
   root.add(ledWall)
-  addBox(ledWall, surfaces.walnut, 0, 2.05, 0, 5.4, 3.85, 0.09, 0.01, true)
+  addBox(ledWall, surfaces.graphite, 0, 2.05, 0, 5.4, 3.85, 0.09, 0.015, true)
 
-  // Instanced walnut vertical slats around LED board
-  const slatCount = 44
-  const slatInst = new THREE.InstancedMesh(geo.box(0.068, 3.82, 0.055), surfaces.lightWood, slatCount)
+  // Walnut trim flanks the display's graphite mounting panel.
+  const slatCount = 10
+  const slatInst = new THREE.InstancedMesh(geo.box(0.06, 3.77, 0.055), surfaces.walnut, slatCount)
   for (let i = 0; i < slatCount; i++) {
-    tmpObj.position.set(-2.62 + i * 0.121, 2.05, 0.05)
+    const side = i < 5 ? -1 : 1
+    tmpObj.position.set(side * (2.2 + (i % 5) * 0.105), 2.05, 0.05)
     tmpObj.updateMatrix()
     slatInst.setMatrixAt(i, tmpObj.matrix)
   }
   ledWall.add(slatInst)
 
-  const ledBezel = addBox(ledWall, surfaces.graphite, 0, 2.15, 0.13, 4.18, 2.18, 0.13, 0.03, true)
-  const ledCanvas = canvasTexture(896, 464)
+  const ledBezel = addBox(ledWall, surfaces.frame, 0, 2.15, 0.125, 4.26, 2.23, 0.15, 0.035, true)
+  addBox(ledWall, surfaces.graphite, 0, 2.15, 0.20, 4.15, 2.13, 0.052, 0.02, false)
+  const ledCanvas = canvasTexture(896, 448)
   const ledScreen = addPlane(
     ledWall,
     new THREE.MeshBasicMaterial({ map: ledCanvas.texture, toneMapped: false }),
     0,
     2.15,
-    0.205,
+    0.228,
     4.02,
-    2.02,
+    2.01,
   )
-  const ledStatusDot = addBox(ledWall, surfaces.lightStrip, 1.88, 1.1, 0.2, 0.08, 0.014, 0.01, 0, false)
+  const ledIndicator = new THREE.MeshBasicMaterial({ color: 0x798b88, toneMapped: false })
+  const ledStatusDot = addBox(ledWall, ledIndicator, 1.92, 1.10, 0.229, 0.050, 0.010, 0.009, 0.004, false)
   blockWalk(-3.35, 2.15, back, back + 0.6, 0)
 
   interactables.push({
@@ -1188,53 +1191,79 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     lastBoardKey = key
     const { context: ctx, texture } = ledCanvas
     const { width, height } = ctx.canvas
-    ctx.fillStyle = '#0f1815'
+    const signal = boardData.connectionLabel || {
+      ready: 'Git đã cập nhật',
+      error: 'Có repo chưa đọc được',
+      paused: 'Theo dõi đã tạm dừng',
+      empty: 'Chưa có dữ liệu Git',
+    }[boardData.gitReadState] || 'Đang tải dữ liệu'
+    const signalColor = boardData.connectionLabel || boardData.gitReadState === 'error' ? '#edcb8b'
+      : boardData.gitReadState === 'ready' ? '#7ee0c2' : '#b4c5c1'
+    ledIndicator.color.set(signalColor)
+
+    ctx.fillStyle = '#101618'
     ctx.fillRect(0, 0, width, height)
-    ctx.fillStyle = '#182822'
-    ctx.fillRect(0, 0, width, 86)
-    ctx.fillStyle = '#1e312a'
-    ctx.fillRect(0, height - 66, width, 66)
+    ctx.fillStyle = '#182123'
+    ctx.fillRect(0, height - 74, width, 74)
+    ctx.fillStyle = '#343f41'
+    ctx.fillRect(34, 79, width - 68, 1)
+    ctx.fillRect(553, 112, 1, 226)
 
     ctx.textBaseline = 'middle'
-    ctx.fillStyle = '#f3efe6'
-    ctx.font = '700 36px Manrope'
-    ctx.fillText(fitText(ctx, `CrewDeck · ${boardData.scopeTitle || 'Tổng quan'}`, width - 270, ctx.font), 34, 44)
+    ctx.fillStyle = '#eeeae3'
+    ctx.font = '700 30px Manrope'
+    ctx.fillText(fitText(ctx, boardData.scopeTitle || 'Tổng quan mục tiêu', 490, ctx.font), 34, 41)
 
+    ctx.fillStyle = signalColor
+    ctx.font = '650 22px Manrope'
+    const signalText = fitText(ctx, signal, 300, ctx.font)
+    const signalX = width - 34
     ctx.textAlign = 'right'
-    ctx.fillStyle = '#5be3bd'
-    ctx.font = '600 21px Manrope'
-    const boardTitle = boardData.connectionLabel || 'BẢNG LED ĐIỀU HÀNH'
-    if (boardData.connectionLabel) ctx.fillStyle = '#ebd08b'
-    ctx.fillText(boardTitle, width - 34, 44)
+    ctx.fillText(signalText, signalX, 41)
+    ctx.beginPath()
+    ctx.arc(signalX - ctx.measureText(signalText).width - 14, 41, 4, 0, Math.PI * 2)
+    ctx.fill()
     ctx.textAlign = 'left'
 
-    const rows = [
-      ['NHÁNH ĐANG THEO DÕI', 124, boardData.branch || 'Chưa có repo', '#f2efe7'],
-      ['THAY ĐỔI GẦN NHẤT', 238, boardData.fileText || 'Chưa có thay đổi', '#f2efe7'],
-      ['COMMIT MỚI NHẤT', 352, boardData.commitText || 'Chưa có commit', '#dbe3de'],
-    ]
-    for (const [label, yAt, val, valColor] of rows) {
-      ctx.fillStyle = '#92bfa9'
-      ctx.font = '600 19px Manrope'
-      ctx.fillText(label, 34, yAt)
-      ctx.fillStyle = valColor
-      ctx.font = '500 28px Manrope'
-      ctx.fillText(fitText(ctx, val, width - 68, ctx.font), 34, yAt + 42)
-      ctx.strokeStyle = '#2d473c'
-      ctx.lineWidth = 1
-      ctx.beginPath()
-      ctx.moveTo(34, yAt + 74)
-      ctx.lineTo(width - 34, yAt + 74)
-      ctx.stroke()
+    ctx.fillStyle = '#bac9c6'
+    ctx.font = '600 23px Manrope'
+    ctx.fillText('Thay đổi gần nhất', 34, 129)
+    const latest = boardData.fileText || 'Chưa có dữ liệu'
+    const pathBreak = boardData.fileSource ? latest.lastIndexOf('/') + 1 : 0
+    ctx.fillStyle = '#eeeae3'
+    ctx.font = boardData.fileSource ? '600 42px Consolas, monospace' : '700 38px Manrope'
+    ctx.fillText(fitText(ctx, latest.slice(pathBreak), 490, ctx.font), 34, 200)
+    if (pathBreak) {
+      ctx.fillStyle = '#b4c5c1'
+      ctx.font = '22px Consolas, monospace'
+      ctx.fillText(fitText(ctx, latest.slice(0, pathBreak), 490, ctx.font), 34, 245)
     }
+    ctx.fillStyle = boardData.fileSource?.startsWith('Agent') ? '#7ee0c2' : '#ddc18b'
+    ctx.font = '550 22px Manrope'
+    ctx.fillText(fitText(ctx, boardData.fileSource || '', 490, ctx.font), 34, pathBreak ? 291 : 250)
 
-    ctx.fillStyle = '#ebd08b'
-    ctx.font = '500 20px Manrope'
-    ctx.fillText(fitText(ctx, boardData.fileSource || boardData.countText || '', width - 360, ctx.font), 34, height - 32)
-    ctx.textAlign = 'right'
-    ctx.fillStyle = '#b9dec3'
-    ctx.fillText('Bấm hoặc nhấn E để mở diff', width - 34, height - 32)
-    ctx.textAlign = 'left'
+    const detailsX = 584
+    ctx.fillStyle = '#bac9c6'
+    ctx.font = '600 22px Manrope'
+    ctx.fillText('Nhánh', detailsX, 129)
+    ctx.fillText('Commit mới nhất', detailsX, 244)
+    ctx.fillStyle = '#eeeae3'
+    ctx.font = '600 27px Manrope'
+    ctx.fillText(fitText(ctx, boardData.branch || '—', 278, ctx.font), detailsX, 172)
+    ctx.fillText(fitText(ctx, boardData.commitText || '—', 278, ctx.font), detailsX, 287)
+
+    ctx.fillStyle = '#b4c5c1'
+    ctx.font = '550 21px Manrope'
+    ctx.fillText(fitText(ctx, boardData.countText || '', 519, ctx.font), 34, height - 36)
+    ctx.strokeStyle = '#637a75'
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.roundRect(detailsX, height - 52, 31, 31, 5)
+    ctx.stroke()
+    ctx.fillStyle = '#eeeae3'
+    ctx.font = '650 20px Manrope'
+    ctx.fillText('E', detailsX + 9, height - 36)
+    ctx.fillText('Mở bảng theo dõi', detailsX + 43, height - 36)
     texture.needsUpdate = true
   }
 

@@ -41,6 +41,16 @@ let settingsOpener = null
 let settingsTargetsKey = ''
 let graphicsDraft = null
 let graphicsSave = Promise.resolve()
+let monitorStatus = { phase: 'loading' }
+let latestBoardFile = null
+
+const monitoredPanels = {
+  overview: 'tổng quan theo dõi',
+  agents: 'dữ liệu agent',
+  git: 'dữ liệu Git cho bảng LED',
+  activity: 'nhật ký hoạt động',
+  checklist: 'checklist',
+}
 
 function el(tag, text = '', className = '') {
   const node = document.createElement(tag)
@@ -63,11 +73,41 @@ async function apiJson(url, opts = {}) {
   return data
 }
 
-function showTransientNotice(msg, isError = false) {
-  const box = $('notice')
-  box.textContent = msg
-  box.classList.toggle('error', isError)
-  box.hidden = false
+function renderMonitorNotice() {
+  const notice = $('notice')
+  const { phase, reason } = monitorStatus
+  const subject = monitoredPanels[activePanel]
+  let title = ''
+  let detail = ''
+  let tone = phase
+  if (phase === 'loading') {
+    title = `Đang tải ${subject}…`
+  } else if (phase === 'offline' || phase === 'error') {
+    title = phase === 'offline' ? 'Mất tín hiệu' : `Không tải được ${subject}`
+    const prior = state?.at ? ` Dữ liệu hiện có được cập nhật lúc ${fmtTime(state.at)}.` : ''
+    const failure = phase === 'offline'
+      ? `Không tải được ${subject}. CrewDeck đang tự kết nối lại với máy chủ cục bộ.`
+      : `${reason} Bấm Làm mới dữ liệu để thử lại.`
+    detail = failure + prior
+  } else if (activePanel !== 'checklist') {
+    const { repos, agents } = state.filtered
+    const targets = activePanel === 'overview' ? state.targets
+      : activePanel === 'agents' ? agents
+      : activePanel === 'git' ? repos : [...repos, ...agents]
+    const failures = targets.filter(target => !target.paused && target.live?.error)
+    if (failures.length) {
+      const failuresByType = [...new Set(failures.map(target => target.kind === 'repo' ? 'Git' : 'agent'))]
+      const details = failures.length === 1 ? failures[0].live.error : `${failures.length} nguồn chưa đọc được.`
+      title = `Chưa đọc được dữ liệu ${failuresByType.join(' và ')}`
+      detail = `${details} Kiểm tra nguồn trong Cài đặt → Mục tiêu rồi làm mới.`
+      tone = 'source-error'
+    }
+  }
+  if ($('notice-title').textContent !== title) $('notice-title').textContent = title
+  if ($('notice-detail').textContent !== detail) $('notice-detail').textContent = detail
+  $('notice-detail').hidden = !detail
+  notice.dataset.state = tone
+  notice.hidden = !title
 }
 
 function statusPillInfo(target) {
@@ -285,18 +325,22 @@ function renderAgentCards(next, connectionError = '') {
 
 function renderGitPanel(next) {
   const b = next.board || {}
-  const ledCard = $('led-summary-card')
-  ledCard.replaceChildren(
-    el('div', '', 'card-top'),
-    el('p', [`Nhánh: ${b.branch || '—'}`, b.countText].filter(Boolean).join(' · '), 'muted-meta'),
-    el('p', `Thay đổi gần nhất: ${b.fileText || '—'}`, 'workspace'),
-  )
-  ledCard.firstChild.append(el('strong', 'Nội dung bảng LED'))
-  if (b.fileSource) ledCard.append(el('span', b.fileSource, `attr-badge ${b.fileSource.startsWith('Agent') ? 'agent' : 'git'}`))
-
   const repos = next.filtered?.repos || []
   const files = next.filtered?.files || []
   const commits = next.filtered?.commits || []
+
+  latestBoardFile = files[0]?.repoId && !files[0].protected ? files[0] : null
+  const latest = $('led-latest')
+  latest.textContent = b.fileText || 'Chưa có thay đổi'
+  latest.classList.toggle('led-path', Boolean(files.length))
+  const source = $('led-source')
+  source.textContent = b.fileSource || ''
+  source.className = `attr-badge ${b.fileSource?.startsWith('Agent') ? 'agent' : 'git'}`
+  source.hidden = !b.fileSource
+  $('led-branch').textContent = repos.length ? b.branch || '—' : '—'
+  $('led-commit').textContent = b.commitText || '—'
+  $('led-open-diff').hidden = !latestBoardFile
+  $('led-summary-card').hidden = false
 
   const readCount = repos.filter(repo => !repo.paused && repo.live?.ok).length
   const failedRepos = repos.filter(repo => !repo.paused && !repo.live?.ok)
@@ -304,7 +348,8 @@ function renderGitPanel(next) {
   $('workspace').textContent = repos.length
     ? repos.map(r => `${r.name} (${r.live?.branch || '?'}) · ${r.config?.repoPath || ''}`).join(' | ')
     : 'Mục tiêu hiện tại chưa gắn thư mục Git nào.'
-  $('head-commit').textContent = commits[0] ? `HEAD: ${commits[0].hash} · ${commits[0].title}` : ''
+  $('led-workspace').hidden = !repos.length
+  $('led-commits').hidden = !repos.length
   renderFileWatchStatus(next)
 
   const activeFile = $('files').contains(document.activeElement) ? document.activeElement.dataset.path : ''
@@ -350,6 +395,10 @@ function renderGitPanel(next) {
   $('commits').replaceChildren(...(commitItems.length ? commitItems
     : [el('li', failedRepos.length ? 'Chưa xác nhận được lịch sử commit.' : 'Chưa có lịch sử commit cho mục tiêu này.', 'empty')]))
 }
+
+$('led-open-diff').addEventListener('click', e => {
+  if (latestBoardFile) openDiffModal(latestBoardFile, e.currentTarget)
+})
 
 function renderFileWatchStatus(next) {
   const status = $('file-watch-status')
@@ -423,8 +472,10 @@ function renderLogsPanel(next) {
     'events',
     filtered,
     searchQuery.trim()
-      ? 'Không tìm thấy lịch sử khớp từ khóa.'
-      : 'Chưa có sự kiện nào ở bộ lọc này.',
+      ? 'Không tìm thấy lịch sử khớp từ khóa. Thử từ khóa khác hoặc xóa tìm kiếm.'
+      : kindFilter !== 'all' || sourceFilter !== 'all'
+        ? 'Chưa có sự kiện khớp. Chọn Tất cả và Mọi nguồn để bỏ bộ lọc.'
+        : 'Chưa có sự kiện. Thêm mục tiêu để theo dõi thao tác agent và thay đổi Git.',
   )
 }
 
@@ -634,7 +685,8 @@ async function openDiffModal(file, trigger) {
   const controller = new AbortController()
   const eventRow = trigger?.closest('.event')
   const origin = { node: trigger, eventId: eventRow?.dataset.eventId, list: eventRow?.parentElement, path: trigger?.dataset.path }
-  diffRequest = { controller, origin }
+  const request = { controller, origin, file, retryOnReconnect: false }
+  diffRequest = request
   const dialog = $('diff')
   $('diff-title').textContent = file.path
   const provenance = file.attribution === 'agent'
@@ -643,7 +695,7 @@ async function openDiffModal(file, trigger) {
   $('diff-meta').textContent = [file.repoName, file.branch ? `Nhánh ${file.branch}` : '', provenance].filter(Boolean).join(' · ')
   const out = $('diff-output')
   const status = $('diff-status')
-  status.dataset.tone = ''
+  status.dataset.state = 'loading'
   status.textContent = 'Đang đọc diff từ Git…'
   status.hidden = false
   out.hidden = true
@@ -658,7 +710,8 @@ async function openDiffModal(file, trigger) {
     const res = await apiJson(`/api/diff?${query}`, { signal: controller.signal })
     if (controller.signal.aborted) return
     if (res.binary || !res.diff) {
-      status.textContent = res.binary ? 'Tệp nhị phân. Git không có diff văn bản cho tệp này.' : 'Tệp hiện không có chênh lệch nội dung so với HEAD.'
+      status.dataset.state = 'empty'
+      status.textContent = res.binary ? 'Tệp nhị phân. Git không có diff văn bản cho tệp này.' : 'Tệp hiện không có chênh lệch nội dung so với HEAD. Đóng hộp thoại để xem các tệp khác.'
       return
     }
     let inHunk = false
@@ -672,11 +725,15 @@ async function openDiffModal(file, trigger) {
     out.hidden = false
     out.scrollTo(0, 0)
     status.hidden = !res.truncated
+    status.dataset.state = 'ready'
     status.textContent = res.truncated ? 'Bản xem trước đã rút gọn. Diff dài hơn giới hạn 40 KB.' : ''
   } catch (err) {
     if (!controller.signal.aborted) {
-      status.dataset.tone = 'error'
-      status.textContent = err.status ? `Không đọc được diff. ${err.message}` : 'Mất kết nối máy chủ cục bộ. Mở lại diff khi CrewDeck kết nối lại.'
+      status.dataset.state = err.status ? 'error' : 'offline'
+      request.retryOnReconnect = !err.status
+      status.textContent = err.status
+        ? `Không đọc được diff. ${err.message}`
+        : 'Mất kết nối máy chủ cục bộ. CrewDeck sẽ tải lại diff khi có tín hiệu.'
     }
   } finally {
     if (!controller.signal.aborted) dialog.setAttribute('aria-busy', 'false')
@@ -1419,7 +1476,7 @@ $('settings-graphics-form').addEventListener('change', e => {
 // Target selection & inspector tabs
 async function selectTarget(targetId) {
   await apiJson('/api/settings', { method: 'POST', body: JSON.stringify({ activeTargetId: targetId }) })
-  await refresh(true)
+  await refresh(true, true)
 }
 
 $('target-select').addEventListener('change', e => selectTarget(e.target.value))
@@ -1433,6 +1490,7 @@ function selectPanel(name) {
     rb.setAttribute('aria-pressed', String(inspectorOpen && active))
     if (active) $('inspector-title').textContent = rb.getAttribute('aria-label')
   }
+  renderMonitorNotice()
   $('inspector-body').scrollTop = 0
 }
 for (const rb of document.querySelectorAll('[data-rail]')) {
@@ -1590,25 +1648,32 @@ function applyNightMode(nextNight, persist = true) {
 }
 
 $('daylight-toggle').addEventListener('click', () => applyNightMode(!nightMode, true))
-$('refresh').addEventListener('click', () => refresh(true))
+$('refresh').addEventListener('click', () => refresh(true, true))
 
-async function refresh(force = false) {
+async function refresh(force = false, showLoading = false) {
   if (!force && (pendingFetch || document.hidden)) return
   liveRefreshQueued = false
   lastRefreshStartedAt = Date.now()
   const generation = ++refreshGeneration
   pendingFetch = true
-  $('inspector').setAttribute('aria-busy', String(!state))
+  if (showLoading && monitorStatus.phase === 'ready') monitorStatus = { phase: 'loading' }
+  $('inspector-body').setAttribute('aria-busy', String(monitorStatus.phase === 'loading'))
+  renderMonitorNotice()
   $('refresh').disabled = true
   try {
     const data = await apiJson(`/api/state?force=${force ? '1' : '0'}`)
     if (generation !== refreshGeneration) return
-    $('notice').hidden = true
+    monitorStatus = { phase: 'ready' }
     render(data)
+    renderMonitorNotice()
+    if (diffRequest?.retryOnReconnect && $('diff').open) {
+      openDiffModal(diffRequest.file, diffRequest.origin.node)
+    }
   } catch (err) {
     if (generation !== refreshGeneration) return
     $('lamp').classList.remove('live')
     $('lamp').classList.add('err')
+    monitorStatus = { phase: err.status ? 'error' : 'offline', reason: err.message }
     const connectionError = err.status ? 'Không đọc được dữ liệu' : 'Mất kết nối'
     $('updated').textContent = connectionError
     if (state) renderAgentCards(state, connectionError)
@@ -1616,13 +1681,10 @@ async function refresh(force = false) {
       board: { ...state?.board, connectionLabel: connectionError },
       sceneAgents: state?.sceneAgents.map(agent => ({ ...agent, status: 'no_signal', statusText: connectionError })),
     })
-    const prior = state?.at ? ` Dữ liệu hiển thị từ ${fmtTime(state.at)}.` : ''
-    showTransientNotice(err.status
-      ? `Lỗi tải dữ liệu. ${err.message}${prior}`
-      : `Mất kết nối máy chủ cục bộ. CrewDeck đang thử lại.${prior}`, true)
+    renderMonitorNotice()
   } finally {
     if (generation === refreshGeneration) {
-      $('inspector').setAttribute('aria-busy', 'false')
+      $('inspector-body').setAttribute('aria-busy', 'false')
       $('refresh').disabled = false
       pendingFetch = false
       if (liveRefreshQueued) queueLiveRefresh()

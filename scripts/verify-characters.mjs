@@ -242,9 +242,20 @@ async function verifyActivityDiff() {
   await waitFor(`document.querySelector('#events').textContent.includes('draft-100%.txt') && !document.querySelector('#events').textContent.includes('draft-100X.txt')`, 'literal search and Git source filter')
 
   await click('[data-view="board"]')
-  await click('[data-rail="git"]')
-  await waitFor(`document.querySelector('#led-summary-card').textContent.includes('Nhánh: main')`, 'LED shares the selected repo')
+  await click('#inspect-close')
+  await waitFor(`!document.querySelector('#interact-prompt').hidden && document.querySelector('#interact-label').textContent.includes('bảng LED')`, 'director can interact from the board viewpoint')
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'e', code: 'KeyE', windowsVirtualKeyCode: 69 })
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'e', code: 'KeyE', windowsVirtualKeyCode: 69 })
+  await waitFor(`document.querySelector('[data-rail="git"][aria-pressed="true"]')`, 'E opens the LED panel')
+  await waitFor(`document.querySelector('#led-branch').textContent === 'main' && !document.querySelector('#led-open-diff').hidden`, 'LED shares the selected repo')
+  await waitFor(`Math.abs(window.__crewdeckPerf().cameraPosition[2] + 2.5) < 0.02`, 'camera settles on LED')
   await capture('final-led-scoped')
+  await click('#led-open-diff')
+  await readyDiff()
+  if (!await evaluate(`document.querySelector('#diff-title').textContent === document.querySelector('#led-latest').textContent`)) {
+    throw new Error('LED opened a diff for a different file')
+  }
+  await closeDiff()
   await click('#files [data-path="floor-plan.bin"]')
   await readyDiff()
   if (!await evaluate(`document.querySelector('#diff-status').textContent.includes('Tệp nhị phân') && document.querySelector('#diff-output').hidden`)) throw new Error('Binary state missing')
@@ -271,13 +282,17 @@ async function verifyActivityDiff() {
   if (!await evaluate(`document.querySelector('#diff-status').textContent.includes('Không tìm thấy thư mục repo')`)) throw new Error('Diff error recovery message missing')
   await capture('final-diff-error')
   await closeDiff()
+  const port = isolatedServer.port
+  store.updateTarget(repo.id, { config: { repoPath: sandbox } })
   await isolatedServer.close()
   isolatedServer = null
   await evaluate('savedLargeFile.click()')
   await readyDiff()
   if (!await evaluate(`document.querySelector('#diff-status').textContent.includes('Mất kết nối')`)) throw new Error('Diff connection loss state missing')
   await capture('final-diff-offline')
-  await writeFile(new URL('verify-activity-diff.json', output), JSON.stringify({ scope: true, unicodeQuery: true, literalQuery: true, kindAndSourceFilters: true, fileReadSeparated: true, attribution: true, preview: true, cameraStable: stable, scroll: true, focusRestored: true, binary: true, truncated: true, untrackedPreviewBounded: true, loading: true, empty: true, error: true, offline: true }, null, 2) + '\n')
+  isolatedServer = await createCrewDeckServer({ port, dataDir: join(dataDir, 'profile') })
+  await waitFor(`document.querySelector('#diff[open] #diff-status[data-state="ready"]') && !document.querySelector('#diff-output').hidden`, 'diff resumes automatically after reconnecting')
+  await writeFile(new URL('verify-activity-diff.json', output), JSON.stringify({ scope: true, unicodeQuery: true, literalQuery: true, kindAndSourceFilters: true, fileReadSeparated: true, attribution: true, preview: true, cameraStable: stable, scroll: true, focusRestored: true, binary: true, truncated: true, untrackedPreviewBounded: true, loading: true, empty: true, error: true, offline: true, reconnected: true }, null, 2) + '\n')
 }
 
 // Use the same furniture, lighting, and character rig as the app, with a fixed clip time and camera.
@@ -492,22 +507,72 @@ try {
     isolatedServer.store.updateSettings({ onboardingCompleted: true })
     devUrl = isolatedServer.url + '/'
     const normal = { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }
+    const panels = {
+      overview: ['tổng quan theo dõi', '#overview-targets', 'Chọn Thêm mục tiêu'],
+      agents: ['dữ liệu agent', '#agent-empty:not([hidden])', 'kết nối một agent'],
+      git: ['dữ liệu Git cho bảng LED', '#files', 'Gắn repo'],
+      activity: ['nhật ký hoạt động', '#events', 'Thêm mục tiêu'],
+    }
+    const matrix = {}
+    const selectPanel = async panel => evaluate(`(() => {
+      const button = document.querySelector('[data-rail="${panel}"]');
+      if (button.getAttribute('aria-pressed') !== 'true') button.click();
+    })()`)
+    async function verifyPanels(phase) {
+      for (const [panel, [subject, selector, hint]] of Object.entries(panels)) {
+        await selectPanel(panel)
+        if (phase === 'empty') {
+          await waitFor(`document.querySelector(${JSON.stringify(selector)})?.textContent.includes(${JSON.stringify(hint)})`, `${panel} empty with next step`)
+        } else {
+          await waitFor(`document.querySelector('#notice:not([hidden])[data-state="${phase}"]')?.textContent.includes(${JSON.stringify(subject)})`, `${panel} ${phase}`)
+        }
+        await capture(`state-a9-${phase}-${panel}`)
+      }
+      matrix[phase] = Object.keys(panels)
+    }
+
     await send('Network.enable')
+    await send('Network.setCacheDisabled', { cacheDisabled: true })
+    const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        const fetchOriginal = window.fetch.bind(window);
+        const stateGate = new Promise(resolve => { window.releaseStateFixture = resolve });
+        window.fetch = async (url, options) => {
+          if (String(url).startsWith('/api/state?')) {
+            await stateGate;
+            if (window.failStateFixture) {
+              return Response.json({ error: 'Hồ sơ theo dõi tạm thời không đọc được.' }, { status: 503 });
+            }
+          }
+          return fetchOriginal(url, options);
+        };
+      })()`,
+    })
     await send('Network.emulateNetworkConditions', { ...normal, latency: 400, downloadThroughput: 380_000, uploadThroughput: 380_000 })
     await send('Page.navigate', { url: devUrl })
+    await waitFor(`typeof window.releaseStateFixture === 'function'`, 'initial state fixture installed')
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
     await waitFor(`!!document.querySelector('#scene-message:not([hidden])') && (document.querySelector('#scene-progress-bar')?.value ?? 0) > 0`, 'scene loading percentage')
     const loadingPercent = await evaluate(`document.querySelector('#scene-progress-bar').value`)
     await capture('final-state-loading')
     await send('Network.emulateNetworkConditions', normal)
+    await verifyPanels('loading')
+    await evaluate('window.releaseStateFixture()')
     await waitFor(`Boolean(document.querySelector('#office canvas')) && document.querySelector('#views')?.hidden === false`, '3D scene ready')
     if (!(await evaluate(`document.querySelector('#scene-progress-bar').value === 100`))) throw new Error('Loading did not complete at 100%')
-    await evaluate(`document.querySelector('[data-rail="overview"]').click()`)
+    await verifyPanels('empty')
+    await selectPanel('overview')
     await waitFor(`document.querySelector('#overview-targets')?.textContent.includes('Chưa có mục tiêu')`, 'empty target state')
     await capture('final-state-empty')
 
+    await evaluate(`window.failStateFixture = true; document.querySelector('#refresh').click()`)
+    await waitFor(`document.querySelector('#notice[data-state="error"]')?.textContent.includes('Hồ sơ theo dõi tạm thời không đọc được') && document.querySelector('#notice').textContent.includes('Làm mới dữ liệu')`, 'state API error and recovery instructions')
+    await verifyPanels('error')
+    await evaluate('window.failStateFixture = false')
     const target = isolatedServer.store.createTarget({ kind: 'repo', name: 'Repo kiểm tra lỗi', config: { repoPath: dataDir + '/missing-repo' } })
     isolatedServer.store.updateSettings({ activeTargetId: target.id })
-    await evaluate(`document.querySelector('[data-rail="git"]').click(); document.querySelector('#refresh').click()`)
+    await selectPanel('git')
+    await evaluate(`document.querySelector('#refresh').click()`)
     await waitFor(`document.querySelector('#files')?.textContent.includes('Chưa đọc được thay đổi Git')`, 'repository error state')
     if (!await evaluate(`document.querySelector('#led-summary-card').textContent.includes('Chưa đọc được Git') && !document.querySelector('#file-count').textContent`)) {
       throw new Error('Git summary implies a successful read when the repository failed')
@@ -519,10 +584,12 @@ try {
     isolatedServer = null
     await evaluate(`document.querySelector('#refresh').click()`)
     await waitFor(`document.querySelector('#updated')?.textContent === 'Mất kết nối'`, 'offline state')
+    await verifyPanels('offline')
+    await selectPanel('git')
     await capture('final-state-offline')
     isolatedServer = await createCrewDeckServer({ port, dataDir })
     await waitFor(`document.querySelector('#updated')?.textContent.startsWith('Cập nhật')`, 'automatic reconnect')
-    await writeFile(new URL('verify-app-states.json', output), JSON.stringify({ loadingPercent, completedPercent: 100, empty: true, repoError: true, offline: true, recovered: true }, null, 2) + '\n')
+    await writeFile(new URL('verify-app-states.json', output), JSON.stringify({ loadingPercent, completedPercent: 100, panels: matrix, repoError: true, offline: true, recovered: true }, null, 2) + '\n')
 
     const rootPath = dataDir + '/codex-fixture'
     const pinnedId = 'd648af43-1804-49bf-bc81-37075a1782b3'
