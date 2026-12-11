@@ -214,12 +214,12 @@ async function verifyActivityDiff() {
   await send('Network.enable')
   await send('Network.emulateNetworkConditions', { ...online, latency: 700 })
   await click('#events button')
-  await waitFor(`document.querySelector('#diff[open][aria-busy="true"]') && document.querySelector('#diff-status').textContent.includes('Đang đọc diff')`, 'diff loading state')
+  await waitFor(`document.querySelector('#diff[open][aria-busy="true"]') && document.querySelector('#diff-status').textContent.includes('Đang đọc thay đổi từ Git')`, 'diff loading state')
   await capture('final-diff-loading')
   await readyDiff()
   await send('Network.emulateNetworkConditions', online)
   const meta = await evaluate(`document.querySelector('#diff-meta').textContent`)
-  if (!meta.includes('Nhánh main') || !meta.includes('Agent báo · Codex thử nghiệm')) throw new Error('Wrong repo or attribution in diff')
+  if (!meta.includes('Nhánh main') || !meta.includes('Trợ lý báo · Codex thử nghiệm')) throw new Error('Wrong repo or attribution in diff')
   if (!await evaluate(`document.querySelector('#diff-output .addition').textContent.includes('+++ layout version 2') && document.querySelector('#diff-output .deletion').textContent.includes('--- layout version 1')`)) {
     throw new Error('Content beginning with + or - lost its diff color')
   }
@@ -243,7 +243,7 @@ async function verifyActivityDiff() {
 
   await click('[data-view="board"]')
   await click('#inspect-close')
-  await waitFor(`!document.querySelector('#interact-prompt').hidden && document.querySelector('#interact-label').textContent.includes('bảng LED')`, 'director can interact from the board viewpoint')
+  await waitFor(`!document.querySelector('#interact-prompt').hidden && document.querySelector('#interact-label').textContent.includes('bảng thay đổi Git')`, 'director can interact from the board viewpoint')
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'e', code: 'KeyE', windowsVirtualKeyCode: 69 })
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'e', code: 'KeyE', windowsVirtualKeyCode: 69 })
   await waitFor(`document.querySelector('[data-rail="git"][aria-pressed="true"]')`, 'E opens the LED panel')
@@ -279,7 +279,7 @@ async function verifyActivityDiff() {
   store.updateTarget(repo.id, { config: { repoPath: join(dataDir, 'missing-repo') } })
   await evaluate('savedLargeFile.click()')
   await readyDiff()
-  if (!await evaluate(`document.querySelector('#diff-status').textContent.includes('Không tìm thấy thư mục repo')`)) throw new Error('Diff error recovery message missing')
+  if (!await evaluate(`document.querySelector('#diff-status').textContent.includes('Không tìm thấy thư mục kho mã')`)) throw new Error('Diff error recovery message missing')
   await capture('final-diff-error')
   await closeDiff()
   const port = isolatedServer.port
@@ -510,7 +510,7 @@ try {
     const panels = {
       overview: ['tổng quan theo dõi', '#overview-targets', 'Chọn Thêm mục tiêu'],
       agents: ['dữ liệu agent', '#agent-empty:not([hidden])', 'kết nối một agent'],
-      git: ['dữ liệu Git cho bảng LED', '#files', 'Gắn repo'],
+      git: ['dữ liệu Git cho bảng LED', '#files', 'Gắn kho mã'],
       activity: ['nhật ký hoạt động', '#events', 'Thêm mục tiêu'],
     }
     const matrix = {}
@@ -819,7 +819,7 @@ try {
     await evaluate(`document.querySelector('[data-rail="activity"]').click()`)
     await waitFor(`document.querySelector('#events').textContent.includes('Đọc tệp') && document.querySelector('#events button')`, 'sample activity ready')
     await capture('sample-office-activity')
-    await evaluate(`document.querySelector('#events button[aria-label="Xem diff sample.js"]').click()`)
+    await evaluate(`document.querySelector('#events button[aria-label="Xem thay đổi sample.js"]').click()`)
     await waitFor(`document.querySelector('#diff-output').textContent.includes('+export const soManHinh = 2')`, 'sample Git diff ready')
     await capture('sample-office-diff')
     return

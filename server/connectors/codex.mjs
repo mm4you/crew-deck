@@ -19,9 +19,9 @@ export function describeCodex() {
     configRequired: 'Không cần API key. Chỉ cần thư mục phiên cục bộ (mặc định ~/.codex/sessions).',
     eventsTracked: [
       'Trạng thái lượt chạy (task_started / task_complete)',
-      'Tên model thực tế (turn_context / token_usage_record)',
-      'Thư mục làm việc (cwd) để tự ghép repo',
-      'Thao tác công cụ, lệnh shell và tệp chỉnh sửa',
+      'Tên mô hình thực tế (turn_context / token_usage_record)',
+      'Thư mục làm việc (cwd) để tự ghép kho mã',
+      'Thao tác công cụ, lệnh đã chạy và tệp được chỉnh sửa',
     ],
     supportsSessions: true,
     requiresApiKey: false,

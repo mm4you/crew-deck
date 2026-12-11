@@ -83,29 +83,29 @@ try {
   await sleep(150)
   await js(`Array.from(document.querySelectorAll('#onboarding-target-form .provider-pills button')).find(b => b.textContent === 'Antigravity').click()`)
   await sleep(150)
-  await js(`Array.from(document.querySelectorAll('#onboarding-target-form button')).find(b => b.textContent.includes('Thêm Agent')).click()`)
+  await js(`Array.from(document.querySelectorAll('#onboarding-target-form button')).find(b => b.textContent === 'Theo dõi trợ lý').click()`)
   await waitFor(`document.querySelectorAll('#onboarding-added-list .pill').length >= 1`, 'Antigravity added before repos')
 
   // Also add Codex & Claude Code
   await js(`Array.from(document.querySelectorAll('#onboarding-target-form .provider-pills button')).find(b => b.textContent === 'Codex').click()`)
   await sleep(100)
-  await js(`Array.from(document.querySelectorAll('#onboarding-target-form button')).find(b => b.textContent.includes('Thêm Agent')).click()`)
+  await js(`Array.from(document.querySelectorAll('#onboarding-target-form button')).find(b => b.textContent === 'Theo dõi trợ lý').click()`)
   await waitFor(`document.querySelectorAll('#onboarding-added-list .pill').length >= 2`, 'Codex added')
 
   await js(`Array.from(document.querySelectorAll('#onboarding-target-form .provider-pills button')).find(b => b.textContent.includes('Claude')).click()`)
   await sleep(100)
-  await js(`Array.from(document.querySelectorAll('#onboarding-target-form button')).find(b => b.textContent.includes('Thêm Agent')).click()`)
+  await js(`Array.from(document.querySelectorAll('#onboarding-target-form button')).find(b => b.textContent === 'Theo dõi trợ lý').click()`)
   await waitFor(`document.querySelectorAll('#onboarding-added-list .pill').length >= 3`, 'Claude Code added')
 
   // Add 2 local repos: D:\khang-qlcsvc and E:\antigravity-monitor\test-repos\sandbox-repo
   await js(`document.querySelectorAll('#onboarding-target-form .choice-tab')[0].click()`)
   await sleep(150)
   await js(`document.querySelector('#wizard-repo-path').value = 'D:/khang-qlcsvc'`)
-  await js(`Array.from(document.querySelectorAll('#onboarding-target-form button')).find(b => b.textContent.includes('Thêm repo')).click()`)
+  await js(`Array.from(document.querySelectorAll('#onboarding-target-form button')).find(b => b.textContent === 'Kiểm tra và thêm kho Git').click()`)
   await waitFor(`document.querySelectorAll('#onboarding-added-list .pill').length >= 4`, 'Repo 1 added')
 
   await js(`document.querySelector('#wizard-repo-path').value = 'E:/antigravity-monitor/test-repos/sandbox-repo'`)
-  await js(`Array.from(document.querySelectorAll('#onboarding-target-form button')).find(b => b.textContent.includes('Thêm repo')).click()`)
+  await js(`Array.from(document.querySelectorAll('#onboarding-target-form button')).find(b => b.textContent === 'Kiểm tra và thêm kho Git').click()`)
   await waitFor(`document.querySelectorAll('#onboarding-added-list .pill').length >= 5`, 'Repo 2 added')
 
   // Finish onboarding

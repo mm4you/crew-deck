@@ -23,8 +23,8 @@ export function describeClaudeCode() {
     configRequired: 'Không cần API key. Chỉ cần thư mục cấu hình cục bộ (mặc định ~/.claude).',
     eventsTracked: [
       'Trạng thái phiên chạy / rảnh (sessions/*.json & stop_hook_summary)',
-      'Tên model (message.model / api-request.params.model)',
-      'Thư mục làm việc (cwd) để tự ghép repo',
+      'Tên mô hình (message.model / api-request.params.model)',
+      'Thư mục làm việc (cwd) để tự ghép kho mã',
       'Thao tác công cụ Read / Edit / Write / Bash',
     ],
     supportsSessions: true,

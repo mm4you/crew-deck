@@ -452,7 +452,8 @@ svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.75; strok
 }
 .office-checklist-items li > span { color: var(--warm); font-size: var(--text-caption); font-weight: 700; }
 .office-checklist-items li[data-done="true"] > span { color: var(--accent); }
-.office-checklist-items li > p { margin: 0; line-height: 1.45; }
+.office-checklist-items li > p { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.office-checklist-items code { color: var(--muted); }
 
 /* Connection status inside the inspector */
 .connection {

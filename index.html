@@ -52,16 +52,16 @@
           <button type="button" class="rail-btn" data-rail="overview" title="Tổng quan mục tiêu" aria-label="Tổng quan mục tiêu">
             <svg viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
           </button>
-          <button type="button" class="rail-btn" data-rail="agents" title="Trạng thái & Kết nối Agent" aria-label="Agent">
+          <button type="button" class="rail-btn" data-rail="agents" title="Trạng thái và kết nối trợ lý" aria-label="Trợ lý AI">
             <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
           </button>
-          <button type="button" class="rail-btn" data-rail="git" title="Bảng LED & Trình xem Diff" aria-label="Bảng LED và Diff">
+          <button type="button" class="rail-btn" data-rail="git" title="Bảng LED và thay đổi Git" aria-label="Bảng LED và thay đổi Git">
             <svg viewBox="0 0 24 24" fill="none"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2z"/><path d="m9 15 2 2 4-4"/></svg>
           </button>
-          <button type="button" class="rail-btn" data-rail="activity" title="Nhật ký hoạt động & Tìm kiếm" aria-label="Nhật ký">
+          <button type="button" class="rail-btn" data-rail="activity" title="Tìm trong nhật ký hoạt động" aria-label="Nhật ký">
             <svg viewBox="0 0 24 24" fill="none"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
           </button>
-          <button type="button" class="rail-btn" data-rail="checklist" title="Checklist nghiệm thu" aria-label="Checklist">
+          <button type="button" class="rail-btn" data-rail="checklist" title="Danh sách kiểm tra" aria-label="Danh sách kiểm tra">
             <svg viewBox="0 0 24 24" fill="none"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
           </button>
         </div>
@@ -112,14 +112,14 @@
           <div class="agent-pins" id="agent-pins"></div>
 
           <button class="board-action" id="board-action" type="button" hidden>
-            Mở Bảng LED &amp; Diff
+            Mở bảng thay đổi Git
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
           </button>
         </div>
         <div class="viewport-tools">
           <nav class="views" id="views" aria-label="Góc nhìn văn phòng" hidden>
             <button type="button" data-view="entrance" aria-pressed="true">Cửa vào</button>
-            <button type="button" data-view="agents" aria-pressed="false">Khu agent</button>
+            <button type="button" data-view="agents" aria-pressed="false">Khu làm việc</button>
             <button type="button" data-view="director" id="view-director-btn" aria-pressed="false">Phòng giám đốc</button>
             <button type="button" data-view="board" aria-pressed="false">Bảng LED</button>
             <button type="button" data-view="river" aria-pressed="false">Cầu Ba Son</button>
@@ -167,7 +167,7 @@
         <section class="inspector-section" id="panel-overview" aria-label="Tổng quan mục tiêu">
           <dl class="overview-metrics" aria-label="Số liệu theo dõi">
             <div><dt>Mục tiêu</dt><dd id="overview-metric-targets">—</dd></div>
-            <div><dt>Agent đang làm</dt><dd id="overview-metric-agents">—</dd></div>
+            <div><dt>Đang làm việc</dt><dd id="overview-metric-agents">—</dd></div>
             <div><dt>Tệp thay đổi</dt><dd id="overview-metric-files">—</dd></div>
           </dl>
           <div class="section-head">
@@ -182,27 +182,27 @@
         </section>
 
         <!-- TAB 2: AGENT -->
-        <section class="inspector-section" id="panel-agents" aria-label="Chi tiết nguồn agent" hidden>
+        <section class="inspector-section" id="panel-agents" aria-label="Chi tiết nguồn trợ lý" hidden>
           <div class="section-head">
             <p id="agent-summary-count" class="muted-meta agent-count"></p>
             <button type="button" class="secondary small-btn" id="chat-open">Trò chuyện</button>
           </div>
-          <p id="agent-empty" class="empty" hidden>Chọn Thêm mục tiêu trên thanh tiêu đề để kết nối một agent.</p>
+          <p id="agent-empty" class="empty" hidden>Chọn Thêm mục tiêu trên thanh tiêu đề để kết nối một trợ lý.</p>
           <div id="agent-cards" class="agent-cards"></div>
         </section>
 
         <!-- TAB 3: BẢNG LED & DIFF -->
-        <section class="inspector-section" id="panel-git" aria-label="Bảng LED và Git diff" hidden>
+        <section class="inspector-section" id="panel-git" aria-label="Bảng LED và thay đổi Git" hidden>
           <div class="led-summary-card" id="led-summary-card" hidden>
             <div class="led-summary-head">
               <h3>Thay đổi gần nhất</h3>
-              <button type="button" class="secondary small-btn" id="led-open-diff" hidden>Xem diff</button>
+              <button type="button" class="secondary small-btn" id="led-open-diff" hidden>Xem thay đổi</button>
             </div>
             <p id="led-latest" class="led-latest"></p>
             <span id="led-source" class="attr-badge" hidden></span>
             <dl class="led-facts">
               <div><dt>Nhánh</dt><dd id="led-branch"></dd></div>
-              <div><dt>Commit mới nhất</dt><dd id="led-commit"></dd></div>
+              <div><dt>Bản ghi Git gần nhất</dt><dd id="led-commit"></dd></div>
             </dl>
           </div>
           <div class="section-head mt-md">
@@ -216,7 +216,7 @@
             <p id="file-watch-status" class="muted-meta" hidden></p>
           </details>
           <section id="led-commits" aria-labelledby="led-commits-title" hidden>
-            <h3 class="commits-heading" id="led-commits-title">Lịch sử commit</h3>
+            <h3 class="commits-heading" id="led-commits-title">Lịch sử ghi thay đổi</h3>
             <ul class="commit-list" id="commits"></ul>
           </section>
         </section>
@@ -224,7 +224,7 @@
         <!-- TAB 4: NHẬT KÝ -->
         <section class="inspector-section" id="panel-activity" aria-label="Nhật ký hoạt động" hidden>
           <div class="section-head">
-            <h3>Nhật ký thao tác &amp; thay đổi</h3>
+            <h3>Nhật ký thao tác và thay đổi</h3>
             <span id="event-count" class="muted-meta"></span>
           </div>
           <div class="log-controls">
@@ -237,7 +237,7 @@
             </div>
             <div class="filters" aria-label="Lọc nguồn ghi nhận">
               <button type="button" data-source-filter="all" aria-pressed="true">Mọi nguồn</button>
-              <button type="button" data-source-filter="agent" aria-pressed="false">Agent báo</button>
+              <button type="button" data-source-filter="agent" aria-pressed="false">Trợ lý báo</button>
               <button type="button" data-source-filter="git" aria-pressed="false">Git phát hiện</button>
               <button type="button" data-source-filter="filesystem" aria-pressed="false">Hệ thống tệp</button>
             </div>
@@ -247,10 +247,10 @@
         </section>
 
         <!-- TAB 5: CHECKLIST -->
-        <section class="inspector-section" id="panel-checklist" aria-label="Checklist nghiệm thu" hidden>
+        <section class="inspector-section" id="panel-checklist" aria-label="Danh sách kiểm tra" hidden>
           <div class="section-head">
-            <h3>Checklist triển khai &amp; nghiệm thu</h3>
-            <span id="office-progress" class="muted-meta">Đang đọc checklist</span>
+            <h3>Danh sách triển khai và nghiệm thu</h3>
+            <span id="office-progress" class="muted-meta">Đang tải danh sách kiểm tra…</span>
           </div>
           <ul class="office-checklist-items" id="office-checklist-items"></ul>
         </section>
@@ -278,7 +278,7 @@
 
       <section class="onboarding-section">
         <h3>Thêm mục tiêu theo dõi</h3>
-        <p class="field-hint">Kết nối agent trước khi thêm repo, hoặc chọn thư mục Git bất kỳ trên máy.</p>
+        <p class="field-hint">Chọn kho Git trên máy, kết nối trợ lý hoặc chọn một phiên làm việc.</p>
         <div id="onboarding-target-form"></div>
         <div class="added-pills" id="onboarding-added-list" hidden></div>
       </section>
@@ -309,13 +309,13 @@
   <dialog id="diff" aria-labelledby="diff-title">
     <div class="diff-head">
       <h2 id="diff-title">Thay đổi trong tệp</h2>
-      <button type="button" class="secondary icon-button" id="close-diff" aria-label="Đóng diff" autofocus>
+      <button type="button" class="secondary icon-button" id="close-diff" aria-label="Đóng cửa sổ thay đổi" autofocus>
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
       </button>
     </div>
     <p id="diff-meta" class="diff-meta"></p>
     <p id="diff-status" role="status" hidden></p>
-    <pre id="diff-output" tabindex="0" aria-label="Nội dung diff" hidden></pre>
+    <pre id="diff-output" tabindex="0" aria-label="Nội dung thay đổi trong tệp" hidden></pre>
   </dialog>
 
   <!-- CÀI ĐẶT -->
@@ -331,14 +331,14 @@
       <nav class="settings-nav" aria-label="Mục cài đặt">
         <button type="button" data-settings-section="general" aria-pressed="true" aria-controls="settings-general">Chung</button>
         <button type="button" data-settings-section="graphics" aria-pressed="false" aria-controls="settings-graphics">Đồ họa 3D</button>
-        <button type="button" data-settings-section="controls" aria-pressed="false" aria-controls="settings-controls">Phím &amp; điều khiển</button>
+        <button type="button" data-settings-section="controls" aria-pressed="false" aria-controls="settings-controls">Phím và điều khiển</button>
         <button type="button" data-settings-section="targets" aria-pressed="false" aria-controls="settings-targets">Mục tiêu</button>
-        <button type="button" data-settings-section="connections" aria-pressed="false" aria-controls="settings-connections">Kết nối agent</button>
+        <button type="button" data-settings-section="connections" aria-pressed="false" aria-controls="settings-connections">Kết nối trợ lý</button>
         <button type="button" data-settings-section="storage" aria-pressed="false" aria-controls="settings-storage">Dữ liệu</button>
       </nav>
       <div class="settings-pages" tabindex="0" role="region" aria-label="Nội dung cài đặt">
       <section class="settings-page" id="settings-controls" aria-labelledby="shortcuts-title" hidden>
-        <h3 id="shortcuts-title">Phím &amp; điều khiển</h3>
+        <h3 id="shortcuts-title">Phím và điều khiển</h3>
         <dl class="shortcuts">
           <dt>Di chuyển</dt><dd><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> hoặc các phím mũi tên</dd>
           <dt>Đi tới vị trí</dt><dd>Bấm chuột trái lên sàn</dd>
@@ -377,7 +377,7 @@
           </div>
           <p class="muted-meta" id="settings-quality-description"></p>
           <details class="settings-advanced">
-            <summary>Tuỳ chọn nâng cao</summary>
+            <summary>Tùy chọn nâng cao</summary>
             <div class="settings-row settings-graphics-row">
               <label for="settings-fps">Giới hạn khung hình</label>
               <select id="settings-fps" name="graphicsFps">
@@ -427,12 +427,12 @@
       </section>
 
       <section class="settings-page" id="settings-connections" aria-labelledby="settings-connections-title" hidden>
-        <h3 id="settings-connections-title">Theo dõi agent</h3>
+        <h3 id="settings-connections-title">Theo dõi trợ lý</h3>
         <div class="table-wrap">
           <table class="cap-table">
             <thead>
               <tr>
-                <th>Agent</th>
+                <th>Trợ lý</th>
                 <th>Nguồn dữ liệu cục bộ</th>
                 <th>Dữ liệu theo dõi</th>
               </tr>
@@ -466,7 +466,7 @@
             </span>
           </div>
           <div class="diff-head">
-            <h2 id="agent-chat-title">Trò chuyện với agent</h2>
+            <h2 id="agent-chat-title">Trò chuyện với trợ lý</h2>
             <div class="chat-head-actions">
               <button type="button" class="secondary small-btn" id="chat-switch-device" hidden>Máy tính</button>
               <button type="button" class="secondary icon-button" id="chat-close" aria-label="Đóng trò chuyện">
@@ -475,9 +475,9 @@
             </div>
           </div>
           <div id="chat-setup" class="chat-setup">
-            <label>Nguồn agent<select id="chat-provider"></select></label>
+            <label>Trợ lý<select id="chat-provider"></select></label>
             <label>Kênh<select id="chat-transport"></select></label>
-            <label>Repo<select id="chat-repo"></select></label>
+            <label>Kho mã<select id="chat-repo"></select></label>
             <label>Phiên<select id="chat-mode"><option value="managed">Phiên mới trong CrewDeck</option></select></label>
             <button type="button" class="secondary" id="chat-connect">Mở trò chuyện</button>
           </div>
@@ -486,7 +486,7 @@
           <ol id="chat-messages" class="chat-messages" aria-label="Tin nhắn" hidden></ol>
           <form id="chat-compose" class="chat-compose" hidden>
             <label class="sr-only" for="chat-input">Tin nhắn của bạn</label>
-            <textarea id="chat-input" maxlength="8000" rows="3" placeholder="Nhập chỉ dẫn cho agent…"></textarea>
+            <textarea id="chat-input" maxlength="8000" rows="3" placeholder="Nhập chỉ dẫn cho trợ lý…"></textarea>
             <div class="dialog-actions">
               <button type="button" class="secondary" id="chat-stop" hidden>Dừng lượt</button>
               <button type="submit" class="primary" id="chat-send">Gửi tin nhắn</button>
@@ -514,10 +514,10 @@
       <div class="card-top"><h3 data-field="name"></h3><span data-field="status" class="pill"></span></div>
       <dl class="kv-grid">
         <dt>Nguồn</dt><dd data-field="source"></dd>
-        <dt>Model</dt><dd data-field="model"></dd>
+        <dt>Mô hình</dt><dd data-field="model"></dd>
         <dt>Phiên theo dõi</dt><dd data-field="session"></dd>
         <dt>Sự kiện cuối</dt><dd data-field="lastEvent"></dd>
-        <dt>Repo</dt><dd data-field="repo"></dd>
+        <dt>Kho mã</dt><dd data-field="repo"></dd>
       </dl>
       <p data-field="error" class="test-result fail" hidden></p>
       <div class="card-actions">
@@ -532,7 +532,7 @@
         <dl class="kv-grid">
           <dt>Mã phiên</dt><dd data-field="sessionId"></dd>
           <dt>Tệp đã đọc</dt><dd data-field="filePath"></dd>
-          <dt>Thư mục dò log</dt><dd data-field="rootPath"></dd>
+          <dt>Thư mục nhật ký</dt><dd data-field="rootPath"></dd>
           <dt>Thư mục làm việc</dt><dd data-field="cwd"></dd>
         </dl>
         <p data-field="config"></p>

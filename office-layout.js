@@ -53,12 +53,17 @@ export function canvasTexture(width, height, paint) {
   return { context, texture, canvas }
 }
 
+const graphemes = new Intl.Segmenter('vi', { granularity: 'grapheme' })
+
 function fitText(ctx, text, maxWidth, font) {
   ctx.font = font
   if (ctx.measureText(text).width <= maxWidth) return text
-  let end = text.length
-  while (end > 1 && ctx.measureText(text.slice(0, end) + '…').width > maxWidth) end--
-  return text.slice(0, end).trimEnd() + '…'
+  const parts = [...graphemes.segment(text)]
+  for (let i = parts.length - 1; i > 0; i--) {
+    const shortened = text.slice(0, parts[i].index).trimEnd() + '…'
+    if (ctx.measureText(shortened).width <= maxWidth) return shortened
+  }
+  return '…'
 }
 
 export async function loadOfficeAssets(anisotropy, onProgress) {
@@ -579,7 +584,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   interactables.push({
     id: 'led-board',
     type: 'board',
-    label: 'Xem bảng LED & trình xem diff',
+    label: 'Xem bảng thay đổi Git',
     pos: vec(-0.6, 0, back + 1.5),
     floor: 0,
     radius: 2.6,
@@ -670,7 +675,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
         const name = agent?.name || 'Bàn sẵn sàng'
         const status = agent?.status || 'empty'
         const model = agent?.model || ''
-        const statusText = agent?.statusText || 'Có thể gán agent mới'
+        const statusText = agent?.statusText || 'Có thể bố trí trợ lý mới'
         const repoName = agent?.repoName || ''
         const key = `${name}|${status}|${model}|${statusText}|${repoName}`
         if (key === lastDrawKey) return
@@ -711,7 +716,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
 
         ctx.fillStyle = '#9fb0a7'
         ctx.font = '500 18px Manrope'
-        ctx.fillText(fitText(ctx, repoName || 'Chưa gắn repo', width - 56, ctx.font), 26, height - 24)
+        ctx.fillText(fitText(ctx, repoName || 'Chưa gắn kho mã', width - 56, ctx.font), 26, height - 24)
         texture.needsUpdate = true
 
         const hexMap = {
@@ -825,7 +830,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     ctx.fillText('CrewDeck · Phòng họp kiến trúc', 32, 64)
     ctx.fillStyle = '#a8b8b0'
     ctx.font = '500 20px Manrope'
-    ctx.fillText('Sẵn sàng kết nối trình chiếu & review sprint', 32, 112)
+    ctx.fillText('Sẵn sàng trình chiếu', 32, 112)
     ctx.strokeStyle = '#2d473e'
     ctx.lineWidth = 2
     ctx.strokeRect(32, 148, w - 64, 96)
@@ -970,7 +975,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   const gameSeat = { pos: vec(7.45, 0, 8.2), rotY: Math.PI / 2 }
   chairSpots.push({
     id: 'game-chair',
-    label: 'Ngồi góc chơi game',
+    label: 'Ngồi ở góc trò chơi',
     pos: gameSeat.pos.clone(),
     rotY: gameSeat.rotY,
     floor: 0,
@@ -1193,7 +1198,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     const { width, height } = ctx.canvas
     const signal = boardData.connectionLabel || {
       ready: 'Git đã cập nhật',
-      error: 'Có repo chưa đọc được',
+      error: 'Có kho mã chưa đọc được',
       paused: 'Theo dõi đã tạm dừng',
       empty: 'Chưa có dữ liệu Git',
     }[boardData.gitReadState] || 'Đang tải dữ liệu'
@@ -1238,7 +1243,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
       ctx.font = '22px Consolas, monospace'
       ctx.fillText(fitText(ctx, latest.slice(0, pathBreak), 490, ctx.font), 34, 245)
     }
-    ctx.fillStyle = boardData.fileSource?.startsWith('Agent') ? '#7ee0c2' : '#ddc18b'
+    ctx.fillStyle = boardData.fileAttribution === 'agent' ? '#7ee0c2' : '#ddc18b'
     ctx.font = '550 22px Manrope'
     ctx.fillText(fitText(ctx, boardData.fileSource || '', 490, ctx.font), 34, pathBreak ? 291 : 250)
 
@@ -1246,7 +1251,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     ctx.fillStyle = '#bac9c6'
     ctx.font = '600 22px Manrope'
     ctx.fillText('Nhánh', detailsX, 129)
-    ctx.fillText('Commit mới nhất', detailsX, 244)
+    ctx.fillText('Bản ghi Git gần nhất', detailsX, 244)
     ctx.fillStyle = '#eeeae3'
     ctx.font = '600 27px Manrope'
     ctx.fillText(fitText(ctx, boardData.branch || '—', 278, ctx.font), detailsX, 172)
@@ -1338,10 +1343,10 @@ export function buildOfficeLayout(scene, assets, surfaces) {
         ctx.fillRect(22, 22, width - 44, height - 44)
         ctx.fillStyle = '#9fb6aa'
         ctx.font = '600 24px Manrope'
-        ctx.fillText('Khu Sofa & Giải trí', 42, height / 2 - 8)
+        ctx.fillText('Khu thư giãn', 42, height / 2 - 8)
         ctx.font = '500 17px Manrope'
         ctx.fillStyle = '#73897d'
-        ctx.fillText('Agent có thể qua xem phim khi rảnh', 42, height / 2 + 24)
+        ctx.fillText('Trợ lý có thể xem phim khi rảnh', 42, height / 2 + 24)
       }
       texture.needsUpdate = true
     }
@@ -1368,11 +1373,11 @@ export function buildOfficeLayout(scene, assets, surfaces) {
         ctx.fillRect(width - 44, height / 2 + Math.cos(seconds * 2.5) * 45 - 24, 10, 48)
         ctx.fillStyle = '#dce7e1'
         ctx.font = '600 16px Manrope'
-        ctx.fillText('ARCADE · ĐANG CHƠI GAME', 24, 34)
+        ctx.fillText('ĐANG CHƠI', 24, 34)
       } else {
         ctx.fillStyle = '#7c8d84'
         ctx.font = '600 18px Manrope'
-        ctx.fillText('Góc Gaming · Chờ người chơi', 32, height / 2)
+        ctx.fillText('Góc trò chơi · Chờ người chơi', 32, height / 2)
       }
       texture.needsUpdate = true
     }

@@ -99,8 +99,8 @@ export function describeOpenCode() {
     configRequired: 'Không cần API key. Chỉ cần thư mục dữ liệu OpenCode cục bộ (mặc định ~/.local/share/opencode).',
     eventsTracked: [
       'Trạng thái phiên chạy / rảnh (message.time.completed / finish)',
-      'Tên model (message.modelID / session.model)',
-      'Thư mục làm việc (session.directory) để tự ghép repo',
+      'Tên mô hình (message.modelID / session.model)',
+      'Thư mục làm việc (session.directory) để tự ghép kho mã',
       'Thao tác công cụ từ bảng part (edit / write / bash / read)',
     ],
     supportsSessions: true,
@@ -144,7 +144,7 @@ export async function testOpenCodeConnection(config = {}) {
       provider: 'opencode',
       root: dbPath,
       error: 'Cơ sở dữ liệu opencode.db tồn tại nhưng chưa có phiên làm việc nào.',
-      hint: 'Khởi chạy một phiên OpenCode trong repo để ghi dữ liệu cục bộ.',
+      hint: 'Khởi chạy một phiên OpenCode trong kho mã để ghi dữ liệu cục bộ.',
     }
   }
   const latest = config.sessionId ? sessions.find(s => s.id === config.sessionId) : sessions[0]

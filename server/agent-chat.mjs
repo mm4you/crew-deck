@@ -143,7 +143,7 @@ async function codexTurn(chat, text, command, spawnChild) {
         return
       }
       const approval = ['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'].includes(event.method)
-      if (approval) chat.notice = 'Codex yêu cầu duyệt quyền bổ sung. CrewDeck giữ các quyền của workspace hiện tại.'
+      if (approval) chat.notice = 'Codex yêu cầu duyệt quyền bổ sung. CrewDeck giữ quyền truy cập hiện tại của thư mục làm việc.'
       const reply = approval ? { result: { decision: 'decline' } } : { error: { code: -32601, message: 'CrewDeck has no handler for this request' } }
       input(child, { id: event.id, ...reply })
       return
@@ -372,7 +372,7 @@ async function antigravityAppTurn(chat, text, service, fetchLocal) {
     return 'connected'
   }
   if (chat.sessionId) {
-    throw problem('App Antigravity (ConversationService) chỉ hỗ trợ tạo phiên mới và đọc trạng thái. Hãy chuyển sang kênh CLI (agy) để chat tiếp vào đúng phiên.', 409)
+    throw problem('App Antigravity (ConversationService) chỉ hỗ trợ tạo phiên mới và đọc trạng thái. Hãy chuyển sang kênh CLI (agy) để gửi tiếp vào đúng phiên.', 409)
   }
   const res = await fetchLocal(`${service.address}/product.v1.ConversationService/CreateConversation`, {
     method: 'POST',
@@ -397,7 +397,7 @@ async function hermesTurn(chat, text, gateway, fetchLocal) {
     body: JSON.stringify({ model: 'hermes-agent', messages: [{ role: 'user', content: text }] }),
     redirect: 'error',
   })
-  if (!response.ok) throw problem(`Hermes Gateway trả về HTTP ${response.status}. Kiểm tra kết nối và quyền của gateway.`, 409)
+  if (!response.ok) throw problem(`Hermes Gateway trả về HTTP ${response.status}. Kiểm tra kết nối và quyền truy cập cổng kết nối.`, 409)
   const data = await response.json()
   const reply = data.choices?.[0]?.message?.content
   if (typeof reply !== 'string') throw problem('Hermes chưa trả về nội dung trò chuyện.', 409)
@@ -508,7 +508,7 @@ export function createAgentChat({ resolveCommand = executable, spawnChild = star
     } else if (provider.id === 'opencode') {
       transports = [
         { id: 'app-server', label: 'App Server', supported: true, available: Boolean(command && cfg.opencodeServerUrl), supportsObserved: true, supportsSteer: false, supportsStop: true, requirement: 'Cần cài opencode, chạy `opencode serve` và đặt CREWDECK_OPENCODE_URL hoặc CREWDECK_OPENCODE_PORT.' },
-        { id: 'cli', label: 'CLI', supported: true, available: Boolean(command), supportsObserved: true, supportsSteer: false, supportsStop: true, requirement: 'Cần cài opencode và cấu hình provider/model.' },
+        { id: 'cli', label: 'CLI', supported: true, available: Boolean(command), supportsObserved: true, supportsSteer: false, supportsStop: true, requirement: 'Cần cài opencode và chọn nhà cung cấp và mô hình.' },
       ]
     } else if (provider.id === 'hermes') {
       transports = [
@@ -544,12 +544,12 @@ export function createAgentChat({ resolveCommand = executable, spawnChild = star
     },
     async open({ provider, transport = null, repoId, agentId, cwd, observedThreadId, mode = 'managed' }) {
       const adapter = providers.find(item => item.id === provider)
-      if (!adapter) throw problem('Nguồn agent không hợp lệ.')
+      if (!adapter) throw problem('Nguồn trợ lý không hợp lệ.')
       const protectedPath = process.platform === 'win32' ? relative('D:\\khang-qlcsvc', cwd) : '..'
       if (!protectedPath || (!isAbsolute(protectedPath) && protectedPath !== '..' && !protectedPath.startsWith(`..${sep}`))) {
-        throw problem('Repo này chỉ dùng để theo dõi.', 403)
+        throw problem('Kho mã này chỉ dùng để theo dõi.', 403)
       }
-      if (!(await stat(cwd).catch(() => null))?.isDirectory()) throw problem('Không tìm thấy thư mục của repo.', 404)
+      if (!(await stat(cwd).catch(() => null))?.isDirectory()) throw problem('Không tìm thấy thư mục của kho mã.', 404)
       const cap = await providerCapabilities(adapter)
       const chosenTransport = transport
         ? cap.transports.find(item => item.id === transport)

@@ -703,17 +703,17 @@ export function createAgentManager(scene, layout, getAvatar) {
           coffeeActive = true
           rig.root.rotation.y = entry.destRotY ?? rig.root.rotation.y
           rig.applyPose('coffee', elapsed + entry.seed, dt)
-          entry.sceneActivityLabel = 'Đang pha cà phê ở Pantry'
+          entry.sceneActivityLabel = 'Đang pha cà phê tại quầy'
         } else if (entry.activity === 'movie') {
           movieActive = true
           rig.root.rotation.y = entry.destRotY ?? 0
           rig.applyPose('sit_movie', elapsed + entry.seed, dt)
-          entry.sceneActivityLabel = 'Đang xem phim ở khu Sofa'
+          entry.sceneActivityLabel = 'Đang xem phim ở khu thư giãn'
         } else if (entry.activity === 'game') {
           gameActive = true
           rig.root.rotation.y = entry.destRotY ?? Math.PI / 2
           rig.applyPose('sit_game', elapsed + entry.seed, dt)
-          entry.sceneActivityLabel = 'Đang chơi game ở góc thư giãn'
+          entry.sceneActivityLabel = 'Đang chơi ở góc trò chơi'
         } else {
           rig.root.position.copy(station.seatPos)
           rig.root.rotation.y = station.seatRotY

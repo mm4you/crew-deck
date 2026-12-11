@@ -232,7 +232,7 @@ export async function createCrewDeckServer({
               statusText: 'Nguồn không hỗ trợ',
               events: [],
               editedFiles: [],
-              error: `Không tìm thấy connector cho ${t.provider}`,
+              error: `Không tìm thấy bộ đọc dữ liệu cho ${t.provider}`,
             })
             return
           }
@@ -462,7 +462,7 @@ export async function createCrewDeckServer({
         status: t.live?.status || 'no_signal',
         statusText: t.live?.statusText || 'Chưa có tín hiệu',
         lastEventAt: t.live?.lastEventAt || null,
-        repoName: t.resolvedBoundRepoName || 'Chưa gắn repo',
+        repoName: t.resolvedBoundRepoName || 'Chưa gắn kho mã',
         sessionId: t.live?.sessionId || t.config?.sessionId || null,
         error: t.live?.error || null,
         selected: selectedTarget ? t.id === selectedTarget.id : false,
@@ -493,7 +493,7 @@ export async function createCrewDeckServer({
         status: extra.status || (validAt ? 'last_seen' : 'no_signal'),
         statusText: validAt ? 'Hoạt động gần nhất' : 'Chưa có tín hiệu',
         lastEventAt: validAt,
-        repoName: extra.repoName || 'Chưa gắn repo',
+        repoName: extra.repoName || 'Chưa gắn kho mã',
         sessionId: null,
         error: null,
         selected: false,
@@ -503,21 +503,22 @@ export async function createCrewDeckServer({
     // LED Board summary filtered by active target
     const latestFile = files[0] || null
     const latestCommit = commits[0] || null
-    const gitStatus = failedRepoCount ? 'Chưa đọc được Git' : pausedRepoCount ? 'Đang tạm dừng' : 'Chưa gắn repo'
+    const gitStatus = failedRepoCount ? 'Chưa đọc được Git' : pausedRepoCount ? 'Đang tạm dừng' : 'Chưa gắn kho mã'
     const board = {
       scopeTitle: selectedTarget ? selectedTarget.name : 'Tổng quan mục tiêu',
       scopeKind: selectedTarget ? selectedTarget.kind : 'overview',
       gitReadState: failedRepoCount ? 'error' : activeRepos.length ? 'ready' : pausedRepoCount ? 'paused' : 'empty',
-      branch: primaryRepo?.live?.branch || (scopedRepos.length ? '—' : 'Chưa gắn repo'),
+      branch: primaryRepo?.live?.branch || (scopedRepos.length ? '—' : 'Chưa gắn kho mã'),
       fileText: latestFile?.path || (failedRepoCount ? gitStatus : activeRepos.length ? 'Không có thay đổi' : gitStatus),
+      fileAttribution: latestFile?.attribution || '',
       fileSource: latestFile
         ? latestFile.attribution === 'agent'
-          ? `Agent báo: ${latestFile.attributedAgent.name}`
+          ? `Trợ lý báo: ${latestFile.attributedAgent.name}`
           : 'Git phát hiện · chưa xác định agent'
         : '',
-      commitText: latestCommit ? `${latestCommit.hash} · ${latestCommit.title}` : failedRepoCount || !activeRepos.length ? '—' : 'Chưa có commit',
+      commitText: latestCommit ? `${latestCommit.hash} · ${latestCommit.title}` : failedRepoCount || !activeRepos.length ? '—' : 'Chưa có bản ghi Git',
       countText: activeRepos.length
-        ? `${files.length} tệp thay đổi · ${activeRepos.length}/${scopedRepos.length} repo đã đọc`
+        ? `${files.length} tệp thay đổi · ${activeRepos.length}/${scopedRepos.length} kho mã đã đọc`
         : selectedTarget?.kind === 'agent' || selectedTarget?.kind === 'session'
           ? `${selectedTarget.live?.statusText || 'Chưa có tín hiệu'}`
           : scopedRepos.length ? '' : 'Chưa thêm mục tiêu theo dõi',
@@ -581,7 +582,7 @@ export async function createCrewDeckServer({
         || matchingLiveAgent?.live?.sessionId
         || (body.provider === 'hermes' && typeof body.observedSessionId === 'string' ? body.observedSessionId.trim() : undefined)
       if (!repo?.config?.repoPath || (body.agentId && !agent)) {
-        return send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ error: 'Chọn repo đã kết nối với agent này.' }))
+        return send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ error: 'Chọn kho mã đã liên kết với trợ lý này.' }))
       }
       const session = await chat.open({
         provider: body.provider,
@@ -630,7 +631,7 @@ export async function createCrewDeckServer({
       const filePath = url.searchParams.get('path') || ''
       const repoTarget = store.getTarget(repoId)
       if (!repoTarget || repoTarget.kind !== 'repo') {
-        return send(response, 404, 'application/json; charset=utf-8', JSON.stringify({ error: 'Không tìm thấy repo mục tiêu.' }))
+        return send(response, 404, 'application/json; charset=utf-8', JSON.stringify({ error: 'Không tìm thấy kho mã đang theo dõi.' }))
       }
       if (isPrivatePath(filePath)) {
         return send(response, 403, 'application/json; charset=utf-8', JSON.stringify({ error: 'Tệp nhạy cảm được bảo vệ.' }))
@@ -647,7 +648,7 @@ export async function createCrewDeckServer({
       const rootPath = url.searchParams.get('rootPath') || ''
       const provider = getProvider(providerId)
       if (!provider) {
-        return send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ error: 'Nguồn agent không hợp lệ.' }))
+        return send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ error: 'Nguồn trợ lý không hợp lệ.' }))
       }
       const sessions = await provider.listSessions({ rootPath })
       return send(response, 200, 'application/json; charset=utf-8', JSON.stringify({ provider: providerId, sessions }))
@@ -657,7 +658,7 @@ export async function createCrewDeckServer({
       const body = await readJsonBody(request)
       const provider = getProvider(body.provider)
       if (!provider) {
-        return send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ ok: false, error: 'Nguồn agent không hợp lệ.' }))
+        return send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ ok: false, error: 'Nguồn trợ lý không hợp lệ.' }))
       }
       const config = { rootPath: body.rootPath || '' }
       const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : ''
@@ -715,7 +716,7 @@ export async function createCrewDeckServer({
       for (const [key, values] of Object.entries(graphicsOptions)) {
         if (!Object.hasOwn(body, key)) continue
         if (!values.includes(body[key])) {
-          return send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ error: 'Tuỳ chọn đồ họa không hợp lệ.' }))
+          return send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ error: 'Tùy chọn đồ họa không hợp lệ.' }))
         }
         patch[key] = body[key]
       }
@@ -751,7 +752,7 @@ export async function createCrewDeckServer({
 
       const provider = getProvider(body.provider)
       if (!provider) {
-        return send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ error: 'Nguồn agent không hợp lệ.' }))
+        return send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ error: 'Nguồn trợ lý không hợp lệ.' }))
       }
       const rootPath = typeof body.rootPath === 'string' && body.rootPath.trim() ? resolve(body.rootPath.trim()) : ''
       const config = { rootPath }

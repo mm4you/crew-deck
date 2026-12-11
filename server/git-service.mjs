@@ -62,7 +62,7 @@ export async function validateGitRepo(dirPath) {
     return {
       ok: false,
       error: err.code === 'ENOENT' ? 'Không tìm thấy lệnh Git. Kiểm tra Git đã được cài và có trong PATH.'
-        : `Không nhận diện được kho Git tại "${target}". Chọn thư mục chứa repo Git local.`,
+        : `Không nhận diện được kho Git tại "${target}". Chọn thư mục chứa kho Git trên máy.`,
     }
   }
 }
@@ -71,7 +71,7 @@ export async function readRepoState(repoPath) {
   const cwd = resolve(repoPath)
   const info = await stat(cwd).catch(() => null)
   if (!info?.isDirectory()) {
-    return { ok: false, path: cwd, error: 'Thư mục repo không tồn tại hoặc đã bị di chuyển.' }
+    return { ok: false, path: cwd, error: 'Thư mục kho mã không tồn tại hoặc đã bị di chuyển.' }
   }
   try {
     const [rawBranch, rawFiles, rawCommits, rawHead] = await Promise.all([
@@ -141,7 +141,7 @@ export async function readRepoDiff(repoPath, filePath) {
   const cwd = resolve(repoPath)
   const repo = await stat(cwd).catch(() => null)
   if (!repo?.isDirectory()) {
-    return { ok: false, status: 404, error: 'Không tìm thấy thư mục repo. Kiểm tra lại đường dẫn trong Cài đặt.' }
+    return { ok: false, status: 404, error: 'Không tìm thấy thư mục kho mã. Kiểm tra lại đường dẫn trong Cài đặt.' }
   }
   const cleanRel = filePath.replace(/\\/g, '/')
   const fullPath = resolve(cwd, cleanRel)

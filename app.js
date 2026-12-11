@@ -47,10 +47,10 @@ let targetOptionsKey = ''
 
 const monitoredPanels = {
   overview: 'tổng quan theo dõi',
-  agents: 'dữ liệu agent',
+  agents: 'dữ liệu trợ lý',
   git: 'dữ liệu Git cho bảng LED',
   activity: 'nhật ký hoạt động',
-  checklist: 'checklist',
+  checklist: 'danh sách kiểm tra',
 }
 
 function el(tag, text = '', className = '') {
@@ -127,7 +127,7 @@ function statusPillInfo(target) {
 
 function updateDirectorDisplays(name) {
   const clean = (name || '').trim() || 'Giám đốc'
-  const roomLabel = name?.trim() ? `Phòng ${clean}` : 'Phòng Giám đốc'
+  const roomLabel = name?.trim() ? `Phòng ${clean}` : 'Phòng giám đốc'
   $('view-director-btn').textContent = roomLabel
   $('view-director-btn').title = roomLabel
   $('director-tag').querySelector('strong').textContent = clean
@@ -146,7 +146,7 @@ function syncTargetSwitcher(next) {
   targetOptionsKey = key
   const opts = [new Option('Tổng quan mục tiêu', 'overview')]
   for (const t of next.targets) {
-    const kindPrefix = t.kind === 'repo' ? 'Repo' : t.kind === 'session' ? 'Phiên' : 'Agent'
+    const kindPrefix = t.kind === 'repo' ? 'Kho mã' : t.kind === 'session' ? 'Phiên' : 'Trợ lý'
     const suffix = t.paused ? ' (tạm dừng)' : ''
     opts.push(new Option(`${kindPrefix}: ${t.name}${suffix}`, t.id))
   }
@@ -165,7 +165,7 @@ function renderOverview(next) {
     const empty = el('div', '', 'target-card')
     empty.append(
       el('strong', 'Chưa có mục tiêu theo dõi nào'),
-      el('span', 'Chọn Thêm mục tiêu trên thanh tiêu đề để theo dõi repo, agent hoặc phiên làm việc.', 'muted-meta'),
+      el('span', 'Chọn Thêm mục tiêu trên thanh tiêu đề để theo dõi kho mã, trợ lý hoặc phiên làm việc.', 'muted-meta'),
     )
     wrap.replaceChildren(empty)
   } else {
@@ -181,8 +181,8 @@ function renderOverview(next) {
 
         const sub =
           t.kind === 'repo'
-            ? `Repo · ${t.live?.branch || '—'} · ${t.config?.repoPath || ''}`
-            : `${t.kind === 'session' ? 'Phiên' : 'Agent'} · ${t.live?.model || 'Chưa rõ model'} · ${t.resolvedBoundRepoName || 'Chưa gắn repo'}`
+            ? `Kho mã · ${t.live?.branch || '—'} · ${t.config?.repoPath || ''}`
+            : `${t.kind === 'session' ? 'Phiên' : 'Trợ lý'} · ${t.live?.model || 'Chưa rõ mô hình'} · ${t.resolvedBoundRepoName || 'Chưa gắn kho mã'}`
         card.append(top, el('span', sub, 'muted-meta'))
         card.addEventListener('click', () => selectTarget(t.id))
         return card
@@ -223,7 +223,7 @@ function createAgentCard(targetId) {
       })
       await refresh(true)
     } catch (err) {
-      bindingError.textContent = `Không lưu được repo. ${err.message}`
+      bindingError.textContent = `Không lưu được kho mã. ${err.message}`
       bindingError.hidden = false
     } finally {
       card.bindingPending = false
@@ -253,7 +253,7 @@ function createAgentCard(targetId) {
       testOutput.classList.add(result.ok ? 'ok' : 'fail')
       const sessionId = result.sessionId || result.latestSessionId
       testOutput.textContent = result.ok
-        ? `Kiểm tra lúc ${fmtTime(new Date().toISOString())}. ${result.message}${sessionId ? ` Phiên ${sessionId}.` : ''} Model ${result.model || 'chưa rõ'} · Sự kiện cuối ${fmtDateTime(result.lastEventAt)}`
+        ? `Kiểm tra lúc ${fmtTime(new Date().toISOString())}. ${result.message}${sessionId ? ` Phiên ${sessionId}.` : ''} Mô hình ${result.model || 'chưa rõ'} · Sự kiện cuối ${fmtDateTime(result.lastEventAt)}`
         : [result.error, result.hint].filter(Boolean).join(' ')
     } catch (err) {
       if (card.sourceKey !== sourceKey) return
@@ -271,7 +271,7 @@ function renderAgentCards(next, connectionError = '') {
   const repos = next.targets.filter(t => t.kind === 'repo').map(repo => [repo.id, repo.name])
   const providers = new Map((next.providers || []).map(provider => [provider.provider, provider]))
   const container = $('agent-cards')
-  $('agent-summary-count').textContent = list.length ? `${list.length} nguồn đã thêm` : 'Chưa có nguồn agent trong mục tiêu này'
+  $('agent-summary-count').textContent = list.length ? `${list.length} nguồn đã thêm` : 'Chưa có nguồn trợ lý trong mục tiêu này'
   $('agent-empty').hidden = list.length > 0
 
   const ids = new Set(list.map(target => target.id))
@@ -308,13 +308,13 @@ function renderAgentCards(next, connectionError = '') {
     const values = {
       name: target.name,
       status: pill.text,
-      source: [providerLabel === target.name ? '' : providerLabel, target.paused ? 'Tạm dừng đọc' : files.length ? 'Log cục bộ' : 'Chưa xác nhận tệp log'].filter(Boolean).join(' · '),
+      source: [providerLabel === target.name ? '' : providerLabel, target.paused ? 'Tạm dừng đọc' : files.length ? 'Nhật ký trên máy' : 'Chưa xác nhận tệp nhật ký'].filter(Boolean).join(' · '),
       model: live.model || 'Chưa rõ',
       session: live.title || (sessionId ? 'Phiên đã chọn' : 'Chưa có phiên'),
       lastEvent: fmtDateTime(live.lastEventAt),
       repo: target.resolvedBoundRepoName
         ? `${target.resolvedBoundRepoName} ${target.bindingMode === 'auto' ? '(tự ghép)' : '(gắn thủ công)'}`
-        : 'Chưa gắn repo',
+        : 'Chưa gắn kho mã',
       error: live.error || '',
       sessionId: sessionId || '—',
       filePath: files.join('\n') || '—',
@@ -329,9 +329,9 @@ function renderAgentCards(next, connectionError = '') {
     card.fields.error.hidden = !values.error
 
     const select = card.repoSelect
-    select.setAttribute('aria-label', `Gắn repo cho ${target.name}`)
+    select.setAttribute('aria-label', `Gắn kho mã cho ${target.name}`)
     if (card.optionsKey !== optionsKey) {
-      select.replaceChildren(new Option('Tự ghép repo theo thư mục', ''), ...repos.map(([id, name]) => new Option(name, id)))
+      select.replaceChildren(new Option('Tự ghép theo thư mục', ''), ...repos.map(([id, name]) => new Option(name, id)))
       card.optionsKey = optionsKey
     }
     if (!card.bindingPending && select.value !== (target.boundRepoId || '')) select.value = target.boundRepoId || ''
@@ -350,7 +350,7 @@ function renderGitPanel(next) {
   latest.classList.toggle('led-path', Boolean(files.length))
   const source = $('led-source')
   source.textContent = b.fileSource || ''
-  source.className = `attr-badge ${b.fileSource?.startsWith('Agent') ? 'agent' : 'git'}`
+  source.className = `attr-badge ${b.fileAttribution === 'agent' ? 'agent' : 'git'}`
   source.hidden = !b.fileSource
   $('led-branch').textContent = repos.length ? b.branch || '—' : '—'
   $('led-commit').textContent = b.commitText || '—'
@@ -359,7 +359,7 @@ function renderGitPanel(next) {
 
   const readCount = repos.filter(repo => !repo.paused && repo.live?.ok).length
   const failedRepos = repos.filter(repo => !repo.paused && !repo.live?.ok)
-  $('file-count').textContent = readCount ? `${files.length} tệp trong ${readCount} repo đã đọc` : ''
+  $('file-count').textContent = readCount ? `${files.length} tệp trong ${readCount} kho mã đã đọc` : ''
   $('workspace').textContent = repos.length
     ? repos.map(r => `${r.name} (${r.live?.branch || '?'}) · ${r.config?.repoPath || ''}`).join(' | ')
     : 'Mục tiêu hiện tại chưa gắn thư mục Git nào.'
@@ -375,8 +375,8 @@ function renderGitPanel(next) {
       const btn = el('button')
       btn.type = 'button'
       btn.dataset.path = f.path
-      btn.setAttribute('aria-label', `Xem diff ${f.path}`)
-      btn.append(el('span', f.path), el('span', 'Xem diff', 'file-action'))
+      btn.setAttribute('aria-label', `Xem thay đổi ${f.path}`)
+      btn.append(el('span', f.path), el('span', 'Xem thay đổi', 'file-action'))
       btn.addEventListener('click', () => openDiffModal(f, btn))
       row.append(btn)
     } else {
@@ -384,7 +384,7 @@ function renderGitPanel(next) {
     }
     const badge = el(
       'span',
-      f.attribution === 'agent' ? `Agent báo · ${f.attributedAgent?.name || 'Agent'}` : 'Git phát hiện · chưa xác định agent',
+      f.attribution === 'agent' ? `Trợ lý báo · ${f.attributedAgent?.name || 'Trợ lý'}` : 'Git phát hiện · chưa xác định agent',
       `attr-badge ${f.attribution === 'agent' ? 'agent' : 'git'}`,
     )
     row.append(badge)
@@ -392,11 +392,11 @@ function renderGitPanel(next) {
   })
 
   if (failedRepos.length) {
-    fileItems.unshift(el('li', `Chưa đọc được thay đổi Git ở ${failedRepos.map(repo => repo.name).join(', ')}. Kiểm tra đường dẫn repo trong Cài đặt rồi làm mới.`, 'empty'))
+    fileItems.unshift(el('li', `Chưa đọc được thay đổi Git ở ${failedRepos.map(repo => repo.name).join(', ')}. Kiểm tra đường dẫn kho mã trong Cài đặt rồi làm mới.`, 'empty'))
   }
   if (!fileItems.length) {
-    const message = readCount ? 'Không có thay đổi chưa commit ở các repo đã đọc.'
-      : repos.length ? 'Các repo đang tạm dừng.' : 'Gắn repo cho mục tiêu này để xem tệp và diff.'
+    const message = readCount ? 'Không có thay đổi chưa được ghi vào Git ở các kho mã đã đọc.'
+      : repos.length ? 'Các kho mã đang tạm dừng.' : 'Gắn kho mã cho mục tiêu này để xem thay đổi trong tệp.'
     fileItems.push(el('li', message, 'empty'))
   }
   $('files').replaceChildren(...fileItems)
@@ -408,7 +408,7 @@ function renderGitPanel(next) {
     return li
   })
   $('commits').replaceChildren(...(commitItems.length ? commitItems
-    : [el('li', failedRepos.length ? 'Chưa xác nhận được lịch sử commit.' : 'Chưa có lịch sử commit cho mục tiêu này.', 'empty')]))
+    : [el('li', failedRepos.length ? 'Chưa xác nhận được lịch sử ghi thay đổi.' : 'Chưa có lịch sử ghi thay đổi cho mục tiêu này.', 'empty')]))
 }
 
 $('led-open-diff').addEventListener('click', e => {
@@ -420,7 +420,7 @@ function renderFileWatchStatus(next) {
   const repos = next?.filtered?.repos?.filter(repo => !repo.paused) || []
   const subscribed = liveStreamOpen && repos.filter(repo => next.watchedRepoIds?.includes(repo.id)).length
   status.hidden = !repos.length
-  status.textContent = subscribed ? `Theo dõi tệp trực tiếp · ${subscribed}/${repos.length} repo` : 'Kiểm tra Git định kỳ'
+  status.textContent = subscribed ? `Theo dõi tệp trực tiếp · ${subscribed}/${repos.length} kho mã` : 'Kiểm tra Git định kỳ'
 }
 
 function renderEventList(containerId, items, emptyMessage) {
@@ -444,15 +444,15 @@ function renderEventList(containerId, items, emptyMessage) {
       const attribution = ev.attribution || 'agent'
       const sourceLabel = attribution === 'filesystem' ? 'Hệ thống tệp · chưa xác định tác nhân'
         : attribution === 'git' ? 'Git phát hiện · chưa xác định agent'
-          : `Agent báo · ${ev.targetName || ev.provider || 'Agent'}`
+          : `Trợ lý báo · ${ev.targetName || ev.provider || 'Trợ lý'}`
       meta.append(
         el('span', sourceLabel, `attr-badge ${attribution}`),
       )
       if (ev.model) meta.append(el('span', ev.model, 'pill'))
       if (ev.diffFile) {
-        const diffBtn = el('button', 'Xem diff', 'secondary small-btn')
+        const diffBtn = el('button', 'Xem thay đổi', 'secondary small-btn')
         diffBtn.type = 'button'
-        diffBtn.setAttribute('aria-label', `Xem diff ${ev.diffFile.path}`)
+        diffBtn.setAttribute('aria-label', `Xem thay đổi ${ev.diffFile.path}`)
         diffBtn.addEventListener('click', () => openDiffModal(ev.diffFile, diffBtn))
         meta.append(diffBtn)
       }
@@ -490,7 +490,7 @@ function renderLogsPanel(next) {
       ? 'Không tìm thấy lịch sử khớp từ khóa. Thử từ khóa khác hoặc xóa tìm kiếm.'
       : kindFilter !== 'all' || sourceFilter !== 'all'
         ? 'Chưa có sự kiện khớp. Chọn Tất cả và Mọi nguồn để bỏ bộ lọc.'
-        : 'Chưa có sự kiện. Thêm mục tiêu để theo dõi thao tác agent và thay đổi Git.',
+        : 'Chưa có sự kiện. Thêm mục tiêu để theo dõi thao tác của trợ lý và thay đổi Git.',
   )
 }
 
@@ -503,7 +503,13 @@ function renderChecklist(next) {
       ? items.map(item => {
           const li = el('li')
           li.dataset.done = String(Boolean(item.done))
-          li.append(el('span', item.done ? 'Đã đạt' : 'Chưa tick'), el('p', item.label))
+          const text = el('p')
+          for (const part of item.label.split(/(\*\*[^*]+\*\*|`[^`]+`)/g)) {
+            if (part.startsWith('**') && part.endsWith('**')) text.append(el('strong', part.slice(2, -2)))
+            else if (part.startsWith('`') && part.endsWith('`')) text.append(el('code', part.slice(1, -1)))
+            else text.append(part)
+          }
+          li.append(el('span', item.done ? 'Đã đạt' : 'Chưa đạt'), text)
           return li
         })
       : [el('li', 'Không tìm thấy CHECKLIST.md.', 'empty')]),
@@ -548,12 +554,12 @@ function renderSettingsTargets(targets) {
         row.dataset.targetId = t.id
         const top = el('div', '', 'card-top')
         const pill = statusPillInfo(t)
-        top.append(el('strong', `${t.name} (${t.kind === 'repo' ? 'Repo' : t.kind === 'session' ? 'Phiên' : 'Agent'})`), el('span', pill.text, `pill ${pill.cls}`))
+        top.append(el('strong', `${t.name} (${t.kind === 'repo' ? 'Kho mã' : t.kind === 'session' ? 'Phiên' : 'Trợ lý'})`), el('span', pill.text, `pill ${pill.cls}`))
 
         const sub =
           t.kind === 'repo'
             ? t.config?.repoPath || ''
-            : `${t.provider} · ${t.resolvedBoundRepoName || 'Chưa gắn repo'}`
+            : `${state?.providers?.find(provider => provider.id === t.provider)?.label || t.provider} · ${t.resolvedBoundRepoName || 'Chưa gắn kho mã'}`
         row.append(top, el('p', sub, 'muted-meta'))
 
         const actions = el('div', '', 'card-actions settings-actions')
@@ -597,9 +603,9 @@ function renderSettingsTargets(targets) {
         if (t.kind !== 'repo') {
           const bindSel = el('select')
           bindSel.dataset.action = 'bind'
-          bindSel.setAttribute('aria-label', `Gắn repo cho ${t.name}`)
-          bindSel.append(new Option('Chưa gắn repo', ''))
-          for (const r of repos) bindSel.append(new Option(`Repo: ${r.name}`, r.id))
+          bindSel.setAttribute('aria-label', `Gắn kho mã cho ${t.name}`)
+          bindSel.append(new Option('Chưa gắn kho mã', ''))
+          for (const r of repos) bindSel.append(new Option(`Kho mã: ${r.name}`, r.id))
           bindSel.value = t.boundRepoId || ''
           bindSel.addEventListener('change', () => runAction(bindSel, async () => {
             await apiJson(`/api/targets/${encodeURIComponent(t.id)}`, {
@@ -705,13 +711,13 @@ async function openDiffModal(file, trigger) {
   const dialog = $('diff')
   $('diff-title').textContent = file.path
   const provenance = file.attribution === 'agent'
-    ? `Agent báo · ${file.attributedAgent?.name || 'Agent'}`
+    ? `Trợ lý báo · ${file.attributedAgent?.name || 'Trợ lý'}`
     : 'Git phát hiện · chưa xác định agent'
   $('diff-meta').textContent = [file.repoName, file.branch ? `Nhánh ${file.branch}` : '', provenance].filter(Boolean).join(' · ')
   const out = $('diff-output')
   const status = $('diff-status')
   status.dataset.state = 'loading'
-  status.textContent = 'Đang đọc diff từ Git…'
+  status.textContent = 'Đang đọc thay đổi từ Git…'
   status.hidden = false
   out.hidden = true
   out.replaceChildren()
@@ -726,7 +732,7 @@ async function openDiffModal(file, trigger) {
     if (controller.signal.aborted) return
     if (res.binary || !res.diff) {
       status.dataset.state = 'empty'
-      status.textContent = res.binary ? 'Tệp nhị phân. Git không có diff văn bản cho tệp này.' : 'Tệp hiện không có chênh lệch nội dung so với HEAD. Đóng hộp thoại để xem các tệp khác.'
+      status.textContent = res.binary ? 'Tệp nhị phân. Tệp này không có bản so sánh dạng văn bản.' : 'Tệp hiện không có chênh lệch nội dung so với HEAD. Đóng hộp thoại để xem các tệp khác.'
       return
     }
     let inHunk = false
@@ -741,14 +747,14 @@ async function openDiffModal(file, trigger) {
     out.scrollTo(0, 0)
     status.hidden = !res.truncated
     status.dataset.state = 'ready'
-    status.textContent = res.truncated ? 'Bản xem trước đã rút gọn. Diff dài hơn giới hạn 40 KB.' : ''
+    status.textContent = res.truncated ? 'Bản xem trước đã rút gọn. Nội dung vượt quá giới hạn 40 KB.' : ''
   } catch (err) {
     if (!controller.signal.aborted) {
       status.dataset.state = err.status ? 'error' : 'offline'
       request.retryOnReconnect = !err.status
       status.textContent = err.status
-        ? `Không đọc được diff. ${err.message}`
-        : 'Mất kết nối máy chủ cục bộ. CrewDeck sẽ tải lại diff khi có tín hiệu.'
+        ? `Không đọc được thay đổi trong tệp. ${err.message}`
+        : 'Mất kết nối máy chủ cục bộ. CrewDeck sẽ tải lại nội dung thay đổi khi có tín hiệu.'
     }
   } finally {
     if (!controller.signal.aborted) dialog.setAttribute('aria-busy', 'false')
@@ -814,17 +820,17 @@ function updateChatSetup() {
   if (observed) select.add(new Option(`Tiếp tục phiên đang theo dõi (${observedMatch.name || provider.label})`, 'observed'))
   select.value = observed && mode === 'observed' ? 'observed' : 'managed'
   $('chat-connect').disabled = chatPending || !selectedTransport?.available || !repoId
-  if (!repoId) chatStatus('Thêm và gắn repo cho agent để xác định thư mục trò chuyện.')
+  if (!repoId) chatStatus('Gắn kho mã cho trợ lý để chọn thư mục làm việc.')
   else if (selectedTransport && !selectedTransport.available) chatStatus(selectedTransport.requirement, true)
   else if (select.value === 'observed') chatStatus(`Nối trực tiếp phiên đang theo dõi qua ${selectedTransport.label} (${observedMatch.live.sessionId}).`)
   else if (observedMatch?.live?.sessionId) chatStatus(`Tạo phiên riêng qua ${selectedTransport.label}. Phiên đang theo dõi vẫn giữ nguyên trong Nhật ký.`)
-  else chatStatus(`Chọn kênh (${selectedTransport?.label || 'CLI'}) và repo để bắt đầu trò chuyện.`)
+  else chatStatus(`Chọn kênh (${selectedTransport?.label || 'CLI'}) và kho mã để bắt đầu trò chuyện.`)
 }
 
 function syncChatDeviceChrome(device = $('agent-chat').dataset.device || 'panel') {
   const dialog = $('agent-chat')
   dialog.dataset.device = device
-  $('agent-chat-title').textContent = device === 'phone' ? 'Điện thoại · Trò chuyện' : device === 'computer' ? 'Máy tính giám đốc · Trò chuyện' : 'Trò chuyện với agent'
+  $('agent-chat-title').textContent = device === 'phone' ? 'Điện thoại · Trò chuyện' : device === 'computer' ? 'Máy tính giám đốc · Trò chuyện' : 'Trò chuyện với trợ lý'
   const clock = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false })
   $('phone-clock').textContent = clock
   $('computer-clock').textContent = clock
@@ -875,7 +881,7 @@ async function openAgentChat(targetId = null, device = 'panel') {
     } catch (err) {
       if (generation !== chatGeneration) return
       chatPending = false
-      chatStatus(err.status === 404 ? 'Phiên cũ đã đóng. Mở phiên mới từ bảng Agent.' : 'Mất kết nối khi đọc cuộc trò chuyện.', true)
+      chatStatus(err.status === 404 ? 'Phiên cũ đã đóng. Mở phiên mới từ bảng Trợ lý.' : 'Mất kết nối khi đọc cuộc trò chuyện.', true)
       if (err.status === 404) chatSession = null
     }
     return
@@ -914,7 +920,7 @@ async function openAgentChat(targetId = null, device = 'panel') {
   } catch (err) {
     if (generation === chatGeneration) {
       chatPending = false
-      chatStatus(err.status === 404 ? 'Tiến trình CrewDeck này cần nạp bản server có Trò chuyện.' : 'Chưa mở được kênh trò chuyện. ' + err.message, true)
+      chatStatus(err.status === 404 ? 'Khởi động lại CrewDeck để mở kênh trò chuyện.' : 'Chưa mở được kênh trò chuyện. ' + err.message, true)
     }
   }
 }
@@ -922,7 +928,7 @@ async function openAgentChat(targetId = null, device = 'panel') {
 function renderChat(session) {
   chatSession = session
   const label = chatProviders.find(item => item.id === session.provider)?.label || session.provider
-  const repo = state?.targets.find(target => target.id === session.repoId)?.name || 'Repo đã chọn'
+  const repo = state?.targets.find(target => target.id === session.repoId)?.name || 'Kho mã đã chọn'
   const list = $('chat-messages')
   const stickToBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 36
   const rows = new Map([...list.children].map(row => [row.dataset.messageId, row]))
@@ -950,7 +956,7 @@ function renderChat(session) {
   $('chat-send').textContent = steer ? 'Gửi chỉ dẫn' : 'Gửi tin nhắn'
   $('chat-stop').hidden = !session.canStop
   $('chat-stop').disabled = chatPending
-  const statusText = session.error || session.notice || (running ? 'Agent đang xử lý…' : session.status === 'interrupted' ? 'Đã dừng lượt.' : session.status === 'idle' ? 'Bạn có thể gửi tin nhắn đầu tiên.' : '')
+  const statusText = session.error || session.notice || (running ? 'Trợ lý đang xử lý…' : session.status === 'interrupted' ? 'Đã dừng lượt.' : session.status === 'idle' ? 'Bạn có thể gửi tin nhắn đầu tiên.' : '')
   chatStatus(statusText, Boolean(session.error))
 }
 
@@ -1056,8 +1062,8 @@ function mountTargetWizard(container, { onAdded } = {}) {
   errLine.setAttribute('role', 'status')
 
   const tabDefs = [
-    ['repo', 'Repo trên máy', 'Chọn thư mục Git bất kỳ'],
-    ['agent', 'Agent', 'Codex, Antigravity, Claude Code, OpenCode'],
+    ['repo', 'Kho Git trên máy', 'Chọn thư mục Git bất kỳ'],
+    ['agent', 'Trợ lý', 'Codex, Antigravity, Claude Code, OpenCode'],
     ['session', 'Phiên làm việc', 'Chọn phiên cụ thể từ nguồn'],
   ]
 
@@ -1102,7 +1108,7 @@ function mountTargetWizard(container, { onAdded } = {}) {
           btn.setAttribute('aria-pressed', String(s.id === selectedSessionId))
           btn.append(
             el('strong', s.title || s.id),
-            el('small', `${s.model || 'Chưa rõ model'} · ${s.cwd || 'Chưa rõ thư mục'} · ${fmtDateTime(s.lastEventAt)}`),
+            el('small', `${s.model || 'Chưa rõ mô hình'} · ${s.cwd || 'Chưa rõ thư mục'} · ${fmtDateTime(s.lastEventAt)}`),
           )
           btn.addEventListener('click', () => {
             selectedSessionId = s.id
@@ -1156,7 +1162,7 @@ function mountTargetWizard(container, { onAdded } = {}) {
       })
       row.append(input, pickBtn)
 
-      const submit = el('button', 'Kiểm tra & Thêm repo', 'primary')
+      const submit = el('button', 'Kiểm tra và thêm kho Git', 'primary')
       submit.type = 'button'
       submit.style.marginTop = '10px'
       submit.addEventListener('click', async () => {
@@ -1198,7 +1204,7 @@ function mountTargetWizard(container, { onAdded } = {}) {
     const bindSelect = el('select')
     bindSelect.id = `${container.id}-bound-repo`
     bindSelect.append(new Option('Tự gắn nếu nguồn xác nhận được cwd (mặc định)', ''))
-    for (const r of repos) bindSelect.append(new Option(`Gắn với repo: ${r.name}`, r.id))
+    for (const r of repos) bindSelect.append(new Option(`Gắn với kho mã: ${r.name}`, r.id))
 
     const testOut = el('div', '', 'test-result')
     testOut.hidden = true
@@ -1241,7 +1247,7 @@ function mountTargetWizard(container, { onAdded } = {}) {
         testOut.hidden = false
         testOut.className = `test-result ${res.ok ? 'ok' : 'fail'}`
         testOut.textContent = res.ok
-          ? `${res.message} Model: ${res.model || 'chưa rõ'} · Sự kiện cuối: ${fmtDateTime(res.lastEventAt)}`
+          ? `${res.message} Mô hình ${res.model || 'chưa rõ'} · Sự kiện cuối: ${fmtDateTime(res.lastEventAt)}`
           : `${res.error} ${res.hint || ''}`
       } catch (err) {
         testOut.hidden = false
@@ -1252,7 +1258,7 @@ function mountTargetWizard(container, { onAdded } = {}) {
       }
     })
 
-    const addBtn = el('button', mode === 'agent' ? 'Thêm Agent theo dõi' : 'Thêm Phiên làm việc', 'primary')
+    const addBtn = el('button', mode === 'agent' ? 'Theo dõi trợ lý' : 'Thêm phiên làm việc', 'primary')
     addBtn.type = 'button'
     addBtn.addEventListener('click', async () => {
       errLine.textContent = ''
@@ -1292,7 +1298,7 @@ function mountTargetWizard(container, { onAdded } = {}) {
     rootLabel.htmlFor = rootInput.id
     rootLabel.style.display = 'block'
     rootLabel.style.marginTop = '8px'
-    const bindLabel = el('label', 'Gắn với Repo (có thể để trống và gắn sau)', 'field-hint')
+    const bindLabel = el('label', 'Kho mã liên kết (không bắt buộc)', 'field-hint')
     bindLabel.htmlFor = bindSelect.id
     bindLabel.style.display = 'block'
     bindLabel.style.marginTop = '8px'
@@ -1310,14 +1316,14 @@ function renderOnboardingAdded() {
   const targets = state?.targets || []
   wrap.hidden = targets.length === 0
   wrap.replaceChildren(
-    ...targets.map(t => el('span', `${t.kind === 'repo' ? 'Repo' : t.kind === 'session' ? 'Phiên' : 'Agent'}: ${t.name}`, 'pill live')),
+    ...targets.map(t => el('span', `${t.kind === 'repo' ? 'Kho mã' : t.kind === 'session' ? 'Phiên' : 'Trợ lý'}: ${t.name}`, 'pill live')),
   )
 }
 
 function syncOnboardingPreview(rawName) {
   const val = String(rawName || '').trim()
   $('director-tag-preview').textContent = val ? `Giám đốc · ${val}` : 'Giám đốc'
-  $('nameplate-preview').textContent = val ? `Phòng ${val}` : 'Phòng Giám đốc'
+  $('nameplate-preview').textContent = val ? `Phòng ${val}` : 'Phòng giám đốc'
 }
 
 function openOnboarding() {
@@ -1655,8 +1661,8 @@ $('history-search').addEventListener('input', e => {
 // Camera viewpoints & Day/Night
 const viewTitles = {
   entrance: ['Lối vào văn phòng mở', 'Tầng dưới · Saigon Marina IFC'],
-  agents: ['Khu cụm bàn Agent', 'Tầng dưới · 3 cụm làm việc mở'],
-  director: ['Phòng Giám đốc', 'Tầng trên · Thông tầng nhìn xuống khu agent'],
+  agents: ['Khu làm việc của trợ lý', 'Tầng dưới · 3 cụm làm việc mở'],
+  director: ['Phòng giám đốc', 'Tầng trên · Thông tầng nhìn xuống khu làm việc'],
   board: ['Bảng LED điều hành', 'Trục lối đi chung · Dữ liệu theo mục tiêu'],
   river: ['Cầu Ba Son & Sông Sài Gòn', 'Tầm nhìn từ Saigon Marina IFC'],
 }

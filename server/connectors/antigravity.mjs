@@ -13,13 +13,13 @@ export function describeAntigravity() {
   return {
     provider: 'antigravity',
     label: 'Antigravity',
-    source: 'Transcript chính thức Antigravity (~/.gemini/antigravity*/brain/<uuid>/.system_generated/logs/transcript.jsonl)',
+    source: 'Nhật ký hội thoại của Antigravity (~/.gemini/antigravity*/brain/<uuid>/.system_generated/logs/transcript.jsonl)',
     configRequired: 'Không cần API key. Có thể chỉ định thư mục brain của bản Antigravity đang dùng.',
     eventsTracked: [
-      'Trạng thái planner (đang gọi công cụ / DONE / rảnh)',
-      'Tên model (row.model)',
-      'Thao tác tệp (read/write/edit), lệnh terminal, trình duyệt và artifacts',
-      'Workspace xác nhận trong transcript để tự ghép repo',
+      'Trạng thái xử lý (đang gọi công cụ, đã xong hoặc đang rảnh)',
+      'Tên mô hình (row.model)',
+      'Thao tác đọc, ghi và sửa tệp, lệnh dòng lệnh, trình duyệt và tệp kết quả',
+      'Thư mục làm việc ghi trong nhật ký để tự ghép kho mã',
     ],
     supportsSessions: true,
     requiresApiKey: false,
@@ -251,7 +251,7 @@ export async function readAntigravityState(config = {}, sessionId = null) {
       editedFiles: [],
       artifacts: [],
       summary: null,
-      error: `Chưa tìm thấy transcript Antigravity trong ${getRoots(config)[0]}`,
+      error: `Chưa tìm thấy nhật ký hội thoại Antigravity trong ${getRoots(config)[0]}`,
     }
   }
 

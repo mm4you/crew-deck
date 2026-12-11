@@ -511,7 +511,7 @@ export async function mountOffice(container, callbacks) {
     }
     if (nearest.kind === 'coffee') {
       director.brewCoffee()
-      onNotice?.('Đang pha một ly espresso tại quầy Pantry.')
+      onNotice?.('Đang pha một ly espresso tại quầy cà phê.')
       return true
     }
     if (nearest.kind === 'sit') {
