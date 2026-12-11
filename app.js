@@ -1,3 +1,5 @@
+import { qualityLabels, resolveGraphics } from './graphics-settings.mjs'
+
 const $ = id => document.getElementById(id)
 const timeFmt = new Intl.DateTimeFormat('vi-VN', {
   hour: '2-digit',
@@ -35,6 +37,10 @@ let currentView = 'entrance'
 let nightMode = false
 let onboardingOpenedOnce = false
 let returnFocusEl = null
+let settingsOpener = null
+let settingsTargetsKey = ''
+let graphicsDraft = null
+let graphicsSave = Promise.resolve()
 
 function el(tag, text = '', className = '') {
   const node = document.createElement(tag)
@@ -438,22 +444,42 @@ function renderChecklist(next) {
   )
 }
 
-function renderSettingsModal(next) {
-  if (!$('settings-dialog').open) return
-  if (document.activeElement !== $('settings-director-name')) {
-    $('settings-director-name').value = next.settings?.directorName || ''
-  }
-  $('settings-quality').value = next.settings?.qualityPreset || 'balanced'
-  $('settings-db-path').textContent = next.dbPath ? `Lưu trữ cục bộ (${next.storageEngine}): ${next.dbPath}` : ''
+function setSettingsStatus(id, message, error = false) {
+  const status = $(id)
+  status.textContent = message
+  status.dataset.tone = error ? 'error' : ''
+}
 
-  const repos = next.targets.filter(t => t.kind === 'repo')
+function renderGraphicsSettings(settings) {
+  const form = $('settings-graphics-form')
+  for (const input of form.querySelectorAll('select')) {
+    const value = String(settings[input.name] ?? (input.name === 'qualityPreset' ? 'auto' : null))
+    if (input.value !== value) input.value = value
+  }
+  const { quality, fps, water, shadowSize } = resolveGraphics(settings, navigator)
+  const prefix = $('settings-quality').value === 'auto' ? `Đã chọn mức ${qualityLabels[quality]} theo cấu hình máy. ` : ''
+  const shadows = shadowSize ? 'Có bóng đổ.' : 'Tắt bóng đổ.'
+  const waterLabel = { static: 'Nước tĩnh', waves: 'Sóng nước', reflections: 'Phản chiếu mặt nước' }[water]
+  $('settings-quality-description').textContent = `${prefix}${fps} FPS tối đa · ${waterLabel}. ${shadows}`
+}
+
+function renderSettingsTargets(targets) {
+  const repos = targets.filter(t => t.kind === 'repo')
   const list = $('settings-targets-list')
-  if (!next.targets.length) {
+  const key = JSON.stringify(targets.map(t => [
+    t.id, t.name, t.kind, t.provider, t.paused, t.boundRepoId, t.resolvedBoundRepoName, t.config?.repoPath, statusPillInfo(t),
+  ]))
+  if (key === settingsTargetsKey) return
+  settingsTargetsKey = key
+  const previous = list.contains(document.activeElement) ? document.activeElement.dataset.action : null
+  const targetId = previous ? document.activeElement.closest('[data-target-id]').dataset.targetId : null
+  if (!targets.length) {
     list.replaceChildren(el('p', 'Chưa có mục tiêu theo dõi nào.', 'empty'))
   } else {
     list.replaceChildren(
-      ...next.targets.map(t => {
+      ...targets.map(t => {
         const row = el('div', '', 'settings-target-row')
+        row.dataset.targetId = t.id
         const top = el('div', '', 'card-top')
         const pill = statusPillInfo(t)
         top.append(el('strong', `${t.name} (${t.kind === 'repo' ? 'Repo' : t.kind === 'session' ? 'Phiên' : 'Agent'})`), el('span', pill.text, `pill ${pill.cls}`))
@@ -464,64 +490,105 @@ function renderSettingsModal(next) {
             : `${t.provider} · ${t.resolvedBoundRepoName || 'Chưa gắn repo'}`
         row.append(top, el('p', sub, 'muted-meta'))
 
-        const actions = el('div', '', 'card-actions')
+        const actions = el('div', '', 'card-actions settings-actions')
+        const status = $('settings-targets-status')
+        const runAction = async (control, action) => {
+          if (row.getAttribute('aria-busy') === 'true') return
+          row.setAttribute('aria-busy', 'true')
+          status.hidden = true
+          try {
+            await action()
+          } catch (err) {
+            if (control.tagName === 'SELECT') control.value = t.boundRepoId || ''
+            status.hidden = false
+            setSettingsStatus(status.id, `Không cập nhật được mục tiêu. ${err.status ? err.message : 'Kiểm tra kết nối và thử lại.'}`, true)
+          } finally {
+            row.removeAttribute('aria-busy')
+          }
+        }
         const focusBtn = el('button', 'Mở xem', 'secondary small-btn')
         focusBtn.type = 'button'
-        focusBtn.addEventListener('click', async () => {
+        focusBtn.dataset.action = 'open'
+        focusBtn.addEventListener('click', () => runAction(focusBtn, async () => {
           await selectTarget(t.id)
           $('settings-dialog').close()
           showInspector(true, t.kind === 'repo' ? 'git' : 'agents')
-        })
+        }))
 
         const pauseBtn = el('button', t.paused ? 'Tiếp tục' : 'Tạm dừng', 'secondary small-btn')
         pauseBtn.type = 'button'
-        pauseBtn.addEventListener('click', async () => {
+        pauseBtn.dataset.action = 'pause'
+        pauseBtn.addEventListener('click', () => runAction(pauseBtn, async () => {
           await apiJson(`/api/targets/${encodeURIComponent(t.id)}`, {
             method: 'PATCH',
             body: JSON.stringify({ paused: !t.paused }),
           })
           await refresh(true)
-        })
+        }))
 
         actions.append(focusBtn, pauseBtn)
 
         if (t.kind !== 'repo') {
           const bindSel = el('select')
+          bindSel.dataset.action = 'bind'
+          bindSel.setAttribute('aria-label', `Gắn repo cho ${t.name}`)
           bindSel.append(new Option('Chưa gắn repo', ''))
           for (const r of repos) bindSel.append(new Option(`Repo: ${r.name}`, r.id))
           bindSel.value = t.boundRepoId || ''
-          bindSel.addEventListener('change', async () => {
+          bindSel.addEventListener('change', () => runAction(bindSel, async () => {
             await apiJson(`/api/targets/${encodeURIComponent(t.id)}`, {
               method: 'PATCH',
               body: JSON.stringify({ boundRepoId: bindSel.value || null }),
             })
             await refresh(true)
-          })
+          }))
           actions.append(bindSel)
         }
 
         const delBtn = el('button', 'Bỏ theo dõi', 'secondary small-btn danger-btn')
         delBtn.type = 'button'
-        delBtn.addEventListener('click', async () => {
+        delBtn.dataset.action = 'delete'
+        delBtn.addEventListener('click', () => runAction(delBtn, async () => {
           await apiJson(`/api/targets/${encodeURIComponent(t.id)}`, { method: 'DELETE' })
           await refresh(true)
-        })
+        }))
         actions.append(delBtn)
         row.append(actions)
         return row
       }),
     )
   }
+  if (previous) {
+    const replacement = list.querySelector(`[data-target-id="${CSS.escape(targetId)}"] [data-action="${previous}"]`)
+    const focusTarget = replacement || $('settings-add-target')
+    focusTarget.focus({ preventScroll: true })
+  }
+}
 
+function renderSettingsModal(next) {
+  if (!$('settings-dialog').open) return
+  const name = $('settings-director-name')
+  const nameEdited = name.value !== name.defaultValue
+  const draft = name.value
+  name.defaultValue = next.settings?.directorName || ''
+  const value = nameEdited ? draft : name.defaultValue
+  if (name.value !== value) name.value = value
+  renderGraphicsSettings(graphicsDraft ?? next.settings ?? {})
+  $('settings-db-path').textContent = next.dbPath ? `Lưu trữ cục bộ (${next.storageEngine}): ${next.dbPath}` : ''
+  renderSettingsTargets(next.targets)
   $('capabilities-tbody').replaceChildren(
     ...(next.providers || []).map(p => {
       const tr = el('tr')
+      const events = el('ul')
+      events.append(...p.eventsTracked.map(event => el('li', event)))
+      const tracked = el('td')
+      tracked.append(events)
+      const provider = el('th', p.label)
+      provider.scope = 'row'
       tr.append(
-        el('td', p.label),
+        provider,
         el('td', p.source),
-        el('td', 'Có (đọc từ log chính thức)'),
-        el('td', 'Working / Idle / Hoạt động cuối + tự khớp cwd'),
-        el('td', p.requiresApiKey ? 'Có' : 'Không cần'),
+        tracked,
       )
       return tr
     }),
@@ -541,7 +608,7 @@ function render(next) {
 
   syncTargetSwitcher(next)
   updateDirectorDisplays(next.settings?.directorName)
-  if (next.settings?.qualityPreset) office?.setQuality(next.settings.qualityPreset)
+  office?.setGraphics(graphicsDraft ?? next.settings ?? {})
   if (typeof next.settings?.nightMode === 'boolean' && next.settings.nightMode !== nightMode) {
     applyNightMode(next.settings.nightMode, false)
   }
@@ -1248,11 +1315,38 @@ if (desktopWindow) {
   $('win-close').addEventListener('click', () => desktopWindow.close().catch(console.error))
 }
 
-// Settings actions
-$('settings-open').addEventListener('click', () => {
-  $('director-save-status').textContent = ''
-  $('settings-dialog').showModal()
+function openSettings(trigger) {
+  const dialog = $('settings-dialog')
+  if (document.querySelector('dialog[open]')) return
+  settingsOpener = trigger
+  const name = $('settings-director-name')
+  name.defaultValue = state?.settings?.directorName || ''
+  name.value = name.defaultValue
+  setSettingsStatus('director-save-status', '')
+  setSettingsStatus('settings-graphics-status', graphicsDraft ? 'Đang lưu…' : '')
+  $('settings-targets-status').hidden = true
+  dialog.showModal()
   if (state) renderSettingsModal(state)
+  else renderGraphicsSettings({})
+}
+
+$('settings-open').addEventListener('click', e => openSettings(e.currentTarget))
+$('settings-dialog').addEventListener('close', () => {
+  if (document.activeElement === document.body) settingsOpener?.focus({ preventScroll: true })
+  settingsOpener = null
+})
+$('settings-dialog').addEventListener('keydown', e => {
+  if (e.key !== 'Tab') return
+  const controls = [...e.currentTarget.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, [tabindex="0"]')]
+    .filter(control => control.getClientRects().length && getComputedStyle(control).visibility === 'visible')
+  const first = controls[0]
+  const last = controls.at(-1)
+  const edge = e.shiftKey ? first : last
+  if (document.activeElement === edge || !controls.includes(document.activeElement)) {
+    e.preventDefault()
+    const destination = e.shiftKey ? last : first
+    destination?.focus()
+  }
 })
 $('settings-dialog').querySelectorAll('[data-settings-section]').forEach(button => {
   button.addEventListener('click', () => {
@@ -1265,21 +1359,61 @@ $('settings-dialog').querySelectorAll('[data-settings-section]').forEach(button 
   })
 })
 $('close-settings').addEventListener('click', () => $('settings-dialog').close())
-$('save-director-name').addEventListener('click', async () => {
-  const clean = $('settings-director-name').value.trim()
+$('settings-director-form').addEventListener('submit', async e => {
+  e.preventDefault()
+  const button = $('save-director-name')
+  if (button.getAttribute('aria-disabled') === 'true') return
+  const name = $('settings-director-name')
+  const submitted = name.value
+  const clean = submitted.trim()
   if (!clean) {
-    $('director-save-status').textContent = 'Tên không được để trống.'
+    setSettingsStatus('director-save-status', 'Tên không được để trống.', true)
+    name.focus()
     return
   }
-  await apiJson('/api/settings', { method: 'POST', body: JSON.stringify({ directorName: clean }) })
-  $('director-save-status').textContent = `Đã lưu tên "${clean}" trên máy.`
-  await refresh(true)
+  button.setAttribute('aria-disabled', 'true')
+  setSettingsStatus('director-save-status', 'Đang lưu…')
+  try {
+    const { settings } = await apiJson('/api/settings', { method: 'POST', body: JSON.stringify({ directorName: clean }) })
+    if (name.value === submitted) name.value = settings.directorName
+    name.defaultValue = settings.directorName
+    if (state) state.settings = { ...state.settings, directorName: settings.directorName }
+    updateDirectorDisplays(settings.directorName)
+    setSettingsStatus('director-save-status', `Đã lưu tên “${settings.directorName}” trên máy.`)
+    refresh(true)
+  } catch (err) {
+    setSettingsStatus('director-save-status', err.status ? err.message : 'Không lưu được tên. Kiểm tra kết nối và thử lại.', true)
+  } finally {
+    button.removeAttribute('aria-disabled')
+  }
 })
-$('settings-quality').addEventListener('change', async e => {
-  const q = e.target.value
-  office?.setQuality(q)
-  await apiJson('/api/settings', { method: 'POST', body: JSON.stringify({ qualityPreset: q }) })
-  await refresh(true)
+$('settings-graphics-form').addEventListener('change', e => {
+  const patch = Object.fromEntries([...new FormData(e.currentTarget)].map(([key, value]) =>
+    [key, key === 'qualityPreset' ? value : JSON.parse(value)],
+  ))
+  graphicsDraft = patch
+  office?.setGraphics(patch)
+  renderGraphicsSettings(patch)
+  setSettingsStatus('settings-graphics-status', 'Đang lưu…')
+  graphicsSave = graphicsSave.then(async () => {
+    try {
+      const { settings } = await apiJson('/api/settings', { method: 'POST', body: JSON.stringify(patch) })
+      if (state) state.settings = { ...state.settings, ...patch }
+      if (graphicsDraft !== patch) return
+      setSettingsStatus('settings-graphics-status', 'Đã lưu cấu hình đồ họa.')
+      await refresh(true)
+      if (graphicsDraft === patch) {
+        graphicsDraft = null
+        office?.setGraphics(state?.settings ?? settings)
+      }
+    } catch (err) {
+      if (graphicsDraft !== patch) return
+      graphicsDraft = null
+      office?.setGraphics(state?.settings ?? {})
+      renderGraphicsSettings(state?.settings ?? {})
+      setSettingsStatus('settings-graphics-status', err.status ? err.message : 'Không lưu được đồ họa. Kiểm tra kết nối và thử lại.', true)
+    }
+  })
 })
 
 // Target selection & inspector tabs
@@ -1339,9 +1473,7 @@ document.addEventListener('keydown', e => {
   }
   if ((e.ctrlKey || e.metaKey) && e.key === ',') {
     e.preventDefault()
-    $('director-save-status').textContent = ''
-    $('settings-dialog').showModal()
-    if (state) renderSettingsModal(state)
+    openSettings(document.activeElement === document.body ? $('settings-open') : document.activeElement)
     return
   }
   const openDialog = document.querySelector('dialog[open]')
@@ -1540,6 +1672,7 @@ async function loadOffice() {
   try {
     const { mountOffice } = await import('./office.js')
     office = await mountOffice($('office'), {
+      graphicsSettings: graphicsDraft ?? state?.settings,
       onLoadStage: setSceneProgress,
       onBoardClick: () => showInspector(true, 'git', document.querySelector('[data-rail="git"]')),
       onAgentClick: async agentId => {
@@ -1575,7 +1708,7 @@ async function loadOffice() {
     $('daylight-toggle').disabled = false
     if (state) {
       updateDirectorDisplays(state.settings?.directorName)
-      if (state.settings?.qualityPreset) office.setQuality(state.settings.qualityPreset)
+      office.setGraphics(graphicsDraft ?? state.settings ?? {})
       if (state.settings?.nightMode) applyNightMode(true, false)
       office.update(state)
     }

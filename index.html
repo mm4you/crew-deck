@@ -318,7 +318,7 @@
         <button type="button" data-settings-section="connections" aria-pressed="false" aria-controls="settings-connections">Kết nối agent</button>
         <button type="button" data-settings-section="storage" aria-pressed="false" aria-controls="settings-storage">Dữ liệu</button>
       </nav>
-      <div class="settings-pages">
+      <div class="settings-pages" tabindex="0" role="region" aria-label="Nội dung cài đặt">
       <section class="settings-page" id="settings-controls" aria-labelledby="shortcuts-title" hidden>
         <h3 id="shortcuts-title">Phím &amp; điều khiển</h3>
         <dl class="shortcuts">
@@ -335,26 +335,68 @@
       </section>
       <section class="settings-page" id="settings-general" aria-labelledby="settings-general-title">
         <h3 id="settings-general-title">Chung</h3>
-        <div class="settings-row">
+        <form class="settings-row" id="settings-director-form">
           <label for="settings-director-name">Tên nhân vật giám đốc</label>
           <div class="inline-row">
             <input type="text" id="settings-director-name" maxlength="32" placeholder="Nhập tên giám đốc">
-            <button type="button" class="primary" id="save-director-name">Lưu tên</button>
+            <button type="submit" class="primary" id="save-director-name">Lưu tên</button>
           </div>
           <p class="form-status" id="director-save-status" role="status"></p>
-        </div>
+        </form>
       </section>
 
       <section class="settings-page" id="settings-graphics" aria-labelledby="settings-graphics-title" hidden>
         <h3 id="settings-graphics-title">Đồ họa 3D</h3>
-        <div class="settings-row">
-          <label for="settings-quality">Chất lượng đồ họa 3D</label>
-          <select id="settings-quality">
-            <option value="high">Cao (chi tiết sắc nét)</option>
-            <option value="balanced">Cân bằng (khuyên dùng)</option>
-            <option value="performance">Tối ưu FPS (giảm bóng đổ)</option>
-          </select>
-        </div>
+        <form id="settings-graphics-form">
+          <div class="settings-row settings-graphics-row">
+            <label for="settings-quality">Chất lượng đồ họa</label>
+            <select id="settings-quality" name="qualityPreset" aria-describedby="settings-quality-description">
+              <option value="auto">Tự động</option>
+              <option value="performance">Thấp</option>
+              <option value="balanced">Trung bình</option>
+              <option value="high">Cao</option>
+            </select>
+          </div>
+          <p class="muted-meta" id="settings-quality-description"></p>
+          <details class="settings-advanced">
+            <summary>Tuỳ chọn nâng cao</summary>
+            <div class="settings-row settings-graphics-row">
+              <label for="settings-fps">Giới hạn khung hình</label>
+              <select id="settings-fps" name="graphicsFps">
+                <option value="null">Theo mức đồ họa</option>
+                <option value="30">30 FPS</option>
+                <option value="45">45 FPS</option>
+                <option value="60">60 FPS</option>
+              </select>
+            </div>
+            <div class="settings-row settings-graphics-row">
+              <label for="settings-shadows">Bóng đổ</label>
+              <select id="settings-shadows" name="graphicsShadows">
+                <option value="null">Theo mức đồ họa</option>
+                <option value="true">Bật</option>
+                <option value="false">Tắt</option>
+              </select>
+            </div>
+            <div class="settings-row settings-graphics-row">
+              <label for="settings-reflections">Phản chiếu mặt nước</label>
+              <select id="settings-reflections" name="graphicsReflections">
+                <option value="null">Theo mức đồ họa</option>
+                <option value="true">Bật</option>
+                <option value="false">Tắt</option>
+              </select>
+            </div>
+            <div class="settings-row settings-graphics-row">
+              <label for="settings-scale">Độ phân giải dựng hình</label>
+              <select id="settings-scale" name="graphicsScale">
+                <option value="null">Theo mức đồ họa</option>
+                <option value="50">50%</option>
+                <option value="75">75%</option>
+                <option value="100">100%</option>
+              </select>
+            </div>
+          </details>
+          <p class="form-status" id="settings-graphics-status" role="status"></p>
+        </form>
       </section>
 
       <section class="settings-page" id="settings-targets" aria-labelledby="settings-targets-title" hidden>
@@ -362,20 +404,19 @@
           <h3 id="settings-targets-title">Mục tiêu theo dõi</h3>
           <button type="button" class="secondary small-btn" id="settings-add-target">+ Thêm mục tiêu</button>
         </div>
+        <p class="form-status" id="settings-targets-status" role="status" hidden></p>
         <div id="settings-targets-list" class="settings-targets-list"></div>
       </section>
 
       <section class="settings-page" id="settings-connections" aria-labelledby="settings-connections-title" hidden>
-        <h3 id="settings-connections-title">Kết nối agent</h3>
+        <h3 id="settings-connections-title">Theo dõi agent</h3>
         <div class="table-wrap">
           <table class="cap-table">
             <thead>
               <tr>
                 <th>Agent</th>
                 <th>Nguồn dữ liệu cục bộ</th>
-                <th>Model</th>
-                <th>Trạng thái &amp; Repo</th>
-                <th>API key</th>
+                <th>Dữ liệu theo dõi</th>
               </tr>
             </thead>
             <tbody id="capabilities-tbody"></tbody>

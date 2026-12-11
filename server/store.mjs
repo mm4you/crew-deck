@@ -15,7 +15,11 @@ const DEFAULT_SETTINGS = {
   onboardingCompleted: false,
   activeTargetId: 'overview',
   nightMode: false,
-  qualityPreset: 'balanced',
+  qualityPreset: 'auto',
+  graphicsFps: null,
+  graphicsShadows: null,
+  graphicsReflections: null,
+  graphicsScale: null,
 }
 
 function historyMatches(query, title, detail, filePath) {
@@ -110,14 +114,18 @@ class SqliteStore {
   }
 
   updateSettings(patch) {
-    const current = this.getSettings()
-    const next = { ...current }
-    for (const [key, value] of Object.entries(patch)) {
-      if (!(key in DEFAULT_SETTINGS)) continue
-      next[key] = value
-      this.stmts.upsertSetting.run(key, JSON.stringify(value))
+    const changes = Object.entries(patch).filter(([key]) => Object.hasOwn(DEFAULT_SETTINGS, key))
+    if (changes.length) {
+      this.db.exec('BEGIN')
+      try {
+        for (const [key, value] of changes) this.stmts.upsertSetting.run(key, JSON.stringify(value))
+        this.db.exec('COMMIT')
+      } catch (err) {
+        this.db.exec('ROLLBACK')
+        throw err
+      }
     }
-    return next
+    return this.getSettings()
   }
 
   mapTarget(row) {

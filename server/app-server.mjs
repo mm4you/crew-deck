@@ -9,6 +9,7 @@ import { isPrivatePath, normalizeRepoPath, readRepoDiff, readRepoState, validate
 import { createStore, resolveDataDir } from './store.mjs'
 import { createLiveWatch } from './live-watch.mjs'
 import { createAgentChat } from './agent-chat.mjs'
+import { graphicsOptions, qualityLabels } from '../graphics-settings.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const rootDir = resolve(here, '..')
@@ -58,6 +59,7 @@ const STATIC_ASSETS = new Map([
   ['/favicon.svg', ['assets/favicon.svg', 'image/svg+xml']],
   ['/favicon.ico', ['assets/crewdeck.ico', 'image/vnd.microsoft.icon']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+  ['/graphics-settings.mjs', ['graphics-settings.mjs', 'text/javascript; charset=utf-8']],
   ['/office.js', ['office.js', 'text/javascript; charset=utf-8']],
   ['/office-layout.js', ['office-layout.js', 'text/javascript; charset=utf-8']],
   ['/office-characters.js', ['office-characters.js', 'text/javascript; charset=utf-8']],
@@ -690,7 +692,19 @@ export async function createCrewDeckServer({
       if (typeof body.onboardingCompleted === 'boolean') patch.onboardingCompleted = body.onboardingCompleted
       if (typeof body.activeTargetId === 'string') patch.activeTargetId = body.activeTargetId
       if (typeof body.nightMode === 'boolean') patch.nightMode = body.nightMode
-      if (['high', 'balanced', 'performance'].includes(body.qualityPreset)) patch.qualityPreset = body.qualityPreset
+      if (Object.hasOwn(body, 'qualityPreset')) {
+        if (typeof body.qualityPreset !== 'string' || !Object.hasOwn(qualityLabels, body.qualityPreset)) {
+          return send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ error: 'Mức đồ họa không hợp lệ.' }))
+        }
+        patch.qualityPreset = body.qualityPreset
+      }
+      for (const [key, values] of Object.entries(graphicsOptions)) {
+        if (!Object.hasOwn(body, key)) continue
+        if (!values.includes(body[key])) {
+          return send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ error: 'Tuỳ chọn đồ họa không hợp lệ.' }))
+        }
+        patch[key] = body[key]
+      }
       const updated = store.updateSettings(patch)
       return send(response, 200, 'application/json; charset=utf-8', JSON.stringify({ settings: updated }))
     }

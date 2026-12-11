@@ -134,21 +134,66 @@ function waterNormals() {
 }
 
 function makeRiver(city) {
-  const river = new Water(new THREE.PlaneGeometry(2100, 1500), {
-    textureWidth: 384,
-    textureHeight: 256,
-    waterNormals: waterNormals(),
-    sunDirection: point(0.48, 0.68, -0.36).normalize(),
-    sunColor: 0xc8dde6,
-    waterColor: 0x456568,
-    distortionScale: 2.5,
-    fog: true,
-  })
-  river.rotation.x = -Math.PI / 2
-  river.position.set(0, RIVER, -340)
-  river.material.uniforms.size.value = 0.42
-  city.add(river)
-  return river.material.uniforms
+  const geometry = new THREE.PlaneGeometry(2100, 1500)
+  const surface = new THREE.MeshBasicMaterial({ color: 0x4f7174 })
+  const waves = surface.clone()
+  const time = { value: 0 }
+  waves.onBeforeCompile = shader => {
+    shader.uniforms.crewWaterTime = time
+    shader.vertexShader = 'varying vec2 riverPoint;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nriverPoint = position.xy;',
+    )
+    shader.fragmentShader = 'uniform float crewWaterTime;\nvarying vec2 riverPoint;\n' + shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      float ripple = sin(riverPoint.y * 2.8 + sin(riverPoint.x * 0.8) - crewWaterTime * 3.0);
+      diffuseColor.rgb *= 1.0 + 0.08 * ripple;`,
+    )
+  }
+  const flat = new THREE.Mesh(geometry, surface)
+  flat.rotation.x = -Math.PI / 2
+  flat.position.set(0, RIVER, -340)
+  city.add(flat)
+  let reflective
+  let night = false
+
+  function setNight(value) {
+    night = value
+    surface.color.setHex(night ? 0x112737 : 0x4f7174)
+    waves.color.copy(surface.color)
+    if (reflective) {
+      reflective.material.uniforms.waterColor.value.copy(surface.color)
+      reflective.material.uniforms.sunColor.value.setHex(night ? 0x264480 : 0xc8dde6)
+    }
+  }
+
+  return {
+    frame(seconds) {
+      time.value = seconds * 0.42
+      if (reflective?.visible) reflective.material.uniforms.time.value = time.value
+    },
+    setNight,
+    setMode(mode) {
+      if (mode === 'reflections' && !reflective) {
+        reflective = new Water(geometry, {
+          textureWidth: 384,
+          textureHeight: 256,
+          waterNormals: waterNormals(),
+          sunDirection: point(0.48, 0.68, -0.36).normalize(),
+          distortionScale: 2.5,
+          fog: true,
+        })
+        reflective.position.copy(flat.position)
+        reflective.rotation.copy(flat.rotation)
+        reflective.material.uniforms.size.value = 0.42
+        city.add(reflective)
+        setNight(night)
+      }
+      if (reflective) reflective.visible = mode === 'reflections'
+      flat.visible = mode !== 'reflections'
+      flat.material = mode === 'waves' ? waves : surface
+    },
+  }
 }
 
 function land(parent, material, polygon, height) {
@@ -625,7 +670,7 @@ export function buildSaigon(scene) {
   })
 
   function frame(seconds) {
-    river.time.value = seconds * 0.42
+    river.frame(seconds)
     const maxIdx = roadLut.length - 1
     for (const { moving, lane, offset } of traffic) {
       const moment = (offset + seconds * 0.013) % 1
@@ -654,11 +699,11 @@ export function buildSaigon(scene) {
   frame(0)
   return {
     frame,
+    setWaterMode: river.setMode,
     setNight(night) {
       skyMode.value = Number(night)
       scene.fog.color.copy(night ? nightfall : daylight)
-      river.waterColor.value.set(night ? 0x112737 : 0x4f7174)
-      river.sunColor.value.set(night ? 0x264480 : 0xc8dde6)
+      river.setNight(night)
       for (const [surface, color] of surfaces) surface.color.copy(color).multiplyScalar(night ? 0.2 : 0.88)
       lamps.emissiveIntensity = night ? 3.5 : 0
       tailLampMat.emissiveIntensity = night ? 2.4 : 0

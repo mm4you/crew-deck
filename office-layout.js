@@ -1436,5 +1436,13 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     toggleDoor,
     updateDoors,
     setNight,
+    setGraphics(quality, shadowSize) {
+      windowArea.visible = quality !== 'performance'
+      directorArea.visible = pantryArea.visible = quality === 'high'
+      if (sun.shadow.mapSize.x === shadowSize) return
+      sun.shadow.map?.dispose()
+      sun.shadow.map = null
+      if (shadowSize) sun.shadow.mapSize.setScalar(shadowSize)
+    },
   }
 }

@@ -40,6 +40,7 @@ const rootAppFiles = [
   'index.html',
   'style.css',
   'app.js',
+  'graphics-settings.mjs',
   'office.js',
   'office-layout.js',
   'office-characters.js',

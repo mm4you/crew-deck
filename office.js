@@ -4,6 +4,7 @@ import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUnifo
 import { buildSaigon } from './saigon.js'
 import { buildOfficeLayout, createSurfaces, loadOfficeAssets, OFFICE_BOUNDS } from './office-layout.js'
 import { createAgentManager, createDirectorController } from './office-characters.js'
+import { resolveGraphics } from './graphics-settings.mjs'
 
 RectAreaLightUniformsLib.init()
 
@@ -69,13 +70,13 @@ export async function mountOffice(container, callbacks) {
     onDeskReach,
     onNotice,
     onLoadStage,
+    graphicsSettings,
     directorTag,
     agentPinsContainer,
     movePad,
   } = callbacks
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.4))
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' })
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.1
@@ -134,7 +135,7 @@ export async function mountOffice(container, callbacks) {
   let current = poseFromView(VIEWPOINTS.entrance)
   let aim = poseFromView(VIEWPOINTS.entrance)
   let followDistance = 2.35
-  let quality = 'balanced'
+  let graphics
   let nightMode = false
   let canvasWidth = 0
   let canvasHeight = 0
@@ -142,7 +143,7 @@ export async function mountOffice(container, callbacks) {
   let rafId = null
   let prevTime = 0
   let lastActiveAt = performance.now()
-  let lastRenderAt = 0
+  let nextRenderAt = 0
   let idleThrottled = false
   let drag = null
   let lastPromptKey = ''
@@ -341,9 +342,11 @@ export async function mountOffice(container, callbacks) {
     const activeInteraction = movement.size > 0 || director.state.moving || director.state.walkQueue.length > 0 || drag !== null || camMoving || agentsWalking
     if (activeInteraction) markActive()
 
-    idleThrottled = quality !== 'high' && (now - lastActiveAt > 2500)
-    if (idleThrottled && now - lastRenderAt < 48) return
-    lastRenderAt = now
+    idleThrottled = now - lastActiveAt > 2500
+    const interval = 1000 / (idleThrottled ? Math.min(graphics.fps, 20) : graphics.fps)
+    // Carry a fraction of a vsync forward so a 60 FPS limit can run at 60 Hz.
+    if (now + 0.5 < nextRenderAt) return
+    nextRenderAt = Math.max(nextRenderAt + interval, now + interval * 0.5)
 
     const dt = Math.min((now - (prevTime || now - 16)) / 1000, 0.065)
     prevTime = now
@@ -602,22 +605,17 @@ export async function mountOffice(container, callbacks) {
     renderer.shadowMap.needsUpdate = true
   }
 
-  function setQuality(preset) {
-    if (quality === preset) return
-    quality = preset
-    if (preset === 'performance') {
-      renderer.setPixelRatio(1)
-      renderer.shadowMap.enabled = false
-    } else if (preset === 'high') {
-      renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.75))
-      renderer.shadowMap.enabled = true
-      renderer.shadowMap.needsUpdate = true
-    } else {
-      renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.4))
-      renderer.shadowMap.enabled = true
-      renderer.shadowMap.needsUpdate = true
-    }
-    resize()
+  function setGraphics(settings) {
+    const next = resolveGraphics(settings, navigator)
+    if (graphics && Object.keys(next).every(key => next[key] === graphics[key])) return
+    graphics = next
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, graphics.pixelRatio) * graphics.scale)
+    renderer.shadowMap.enabled = Boolean(graphics.shadowSize)
+    renderer.shadowMap.needsUpdate = renderer.shadowMap.enabled
+    layout.setGraphics(graphics.quality, graphics.shadowSize)
+    saigon.setWaterMode(graphics.water)
+    nextRenderAt = 0
+    markActive()
   }
 
   function setDirectorName(name) {
@@ -646,20 +644,23 @@ export async function mountOffice(container, callbacks) {
     agentsCount: agentManager.getAgentStates().length,
     directorFloor: director.state.floor,
     cameraPosition: camera.position.toArray(),
-    quality,
+    ...graphics,
+    renderPixelRatio: renderer.getPixelRatio(),
+    fpsLimit: graphics.fps,
     nightMode,
     idleThrottled,
     fps: measuredFps,
   })
 
   setNight(false)
+  setGraphics(graphicsSettings ?? {})
   rafId = requestAnimationFrame(renderFrame)
 
   return {
     update,
     setView,
     setNight,
-    setQuality,
+    setGraphics,
     setDirectorName,
     interact,
     setSuspendedWater(flag) {
