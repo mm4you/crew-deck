@@ -33,6 +33,12 @@ const VIEWPOINTS = {
     fov: 40,
     directorPos: new THREE.Vector3(-2.2, 0, -5.6),
   },
+  lounge: {
+    pos: new THREE.Vector3(5.45, 1.72, 10.42),
+    target: new THREE.Vector3(5.1, 1.29, 6.35),
+    fov: 50,
+    directorPos: new THREE.Vector3(3.7, 0, 8.3),
+  },
   river: {
     pos: new THREE.Vector3(-3.6, OFFICE_BOUNDS.upperY + 1.8, -1.5),
     target: new THREE.Vector3(14.0, OFFICE_BOUNDS.upperY + 0.3, -7.2),
@@ -65,6 +71,7 @@ function poseFromView(view) {
 export async function mountOffice(container, callbacks) {
   const {
     onBoardClick,
+    onTvClick,
     onAgentClick,
     onPromptChange,
     onDeskReach,
@@ -304,6 +311,7 @@ export async function mountOffice(container, callbacks) {
     // The dedicated Director view never shows ground-floor pins through the mezzanine.
     const hideLowerAgents = (viewName === 'director' && !followMode)
       || (director.state.floor === 1 && camera.position.y > 3.2 && current.pitch > -0.45)
+    const watchingTv = viewName === 'lounge' && !followMode
 
     const visiblePins = []
     for (const ag of states) {
@@ -328,7 +336,7 @@ export async function mountOffice(container, callbacks) {
       projVec.copy(ag.labelPos).project(camera)
       const distCam = camera.position.distanceTo(ag.labelPos)
       const px = (projVec.x + 1) * w * 0.5
-      const hidden = hideLowerAgents || projVec.z > 1 || projVec.z < -1 || Math.abs(projVec.x) > 0.96
+      const hidden = hideLowerAgents || watchingTv || projVec.z > 1 || projVec.z < -1 || Math.abs(projVec.x) > 0.96
         || Math.abs(projVec.y) > 0.86 || distCam > 22 || px > labelWidth
       if (hidden) {
         item.badge.hidden = true
@@ -503,6 +511,10 @@ export async function mountOffice(container, callbacks) {
       onBoardClick?.()
       return true
     }
+    if (nearest.kind === 'tv') {
+      onTvClick?.()
+      return true
+    }
     if (nearest.kind === 'door') {
       const opened = layout.toggleDoor(nearest.item.door)
       renderer.shadowMap.needsUpdate = true
@@ -588,9 +600,10 @@ export async function mountOffice(container, callbacks) {
       1 - ((event.clientY - bounds.top) / bounds.height) * 2,
     )
     raycaster.setFromCamera(pt, camera)
-    if (raycaster.intersectObjects([layout.ledBoardTarget, layout.ledScreenMesh], false).length > 0) {
-      return { kind: 'board' }
-    }
+    const ledHit = raycaster.intersectObjects([layout.ledBoardTarget, layout.ledScreenMesh], false)[0]
+    const tvHit = director.state.floor === 0 ? raycaster.intersectObject(layout.tvScreenMesh, false)[0] : null
+    if (tvHit && tvHit.distance < 12 && tvHit.distance < (ledHit?.distance ?? Infinity)) return { kind: 'tv' }
+    if (ledHit) return { kind: 'board' }
     if (includeFloor && layout.walkSurfaces?.length) {
       const hits = raycaster.intersectObjects(layout.walkSurfaces, false)
       if (hits.length > 0) {
@@ -629,6 +642,8 @@ export async function mountOffice(container, callbacks) {
       const hit = pickAt(e, true)
       if (hit?.kind === 'board') {
         onBoardClick?.()
+      } else if (hit?.kind === 'tv') {
+        onTvClick?.()
       } else if (hit?.kind === 'floor') {
         followMode = true
         director.walkTo(hit.point)
@@ -736,6 +751,12 @@ export async function mountOffice(container, callbacks) {
     setNight,
     setGraphics,
     setDirectorName,
+    setTvVideo(video) {
+      if (video && graphics.quality === 'performance') return false
+      layout.setTvVideo(video)
+      markActive()
+      return true
+    },
     interact,
     setSuspendedWater(flag) {
       suspendedWater = Boolean(flag)
@@ -744,6 +765,7 @@ export async function mountOffice(container, callbacks) {
     dispose() {
       if (rafId) cancelAnimationFrame(rafId)
       resizeObserver.disconnect()
+      layout.setTvVideo(null)
       renderer.dispose()
     },
   }

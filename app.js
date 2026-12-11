@@ -782,6 +782,13 @@ let chatSession = null
 let chatGeneration = 0
 let chatPending = false
 let chatPolling = false
+let musicLoading = null
+let clearDeviceMusic = null
+const musicHint = $('device-music-status').textContent
+const tvVideo = $('tv-video')
+let tvObjectUrl = null
+let tvKeepPlaying = false
+let tvLoad = 0
 
 function chatStatus(message, error = false) {
   const field = $('chat-status')
@@ -849,11 +856,19 @@ function updateChatSetup({ keepSessionOptions = false } = {}) {
 function syncChatDeviceChrome(device = $('agent-chat').dataset.device || 'panel') {
   const dialog = $('agent-chat')
   dialog.dataset.device = device
-  $('agent-chat-title').textContent = device === 'phone' ? 'Điện thoại · Trò chuyện' : device === 'computer' ? 'Máy tính giám đốc · Trò chuyện' : 'Trò chuyện với trợ lý'
+  const appName = device === 'panel' ? '' : dialog.dataset.deviceApp
+  const appTitle = { home: 'Điện thoại', messages: 'Nhắn tin', music: 'Nghe nhạc' }
+  $('agent-chat-title').textContent = device === 'panel' ? 'Trò chuyện với trợ lý'
+    : device === 'computer' ? `Máy tính giám đốc · ${appTitle[appName]}` : appTitle[appName]
+  $('chat-close').setAttribute('aria-label', device === 'phone' ? 'Đóng điện thoại' : device === 'computer' ? 'Đóng máy tính' : 'Đóng trò chuyện')
+  $('phone-apps').hidden = device !== 'phone' || appName !== 'home'
+  $('device-music').hidden = appName !== 'music'
+  $('phone-home').disabled = device !== 'phone' || appName === 'home'
+  for (const name of ['messages', 'music']) $('computer-' + name + '-open').setAttribute('aria-pressed', String(appName === name))
   const clock = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false })
   $('phone-clock').textContent = clock
   $('computer-clock').textContent = clock
-  const canSwitch = !$('office-computer').hidden && (device === 'phone' || device === 'computer')
+  const canSwitch = !$('office-computer').hidden && appName === 'messages'
   const switchBtn = $('chat-switch-device')
   switchBtn.hidden = !canSwitch
   if (canSwitch) {
@@ -864,15 +879,52 @@ function syncChatDeviceChrome(device = $('agent-chat').dataset.device || 'panel'
   }
 }
 
+async function openDeviceMusic() {
+  $('device-music-link').focus()
+  if (clearDeviceMusic || musicLoading) return
+  const form = $('device-music-form')
+  const submit = form.querySelector('button[type="submit"]')
+  const status = $('device-music-status')
+  submit.disabled = true
+  status.textContent = 'Đang mở trình phát…'
+  status.dataset.error = 'false'
+  try {
+    musicLoading = import('./device-media.mjs')
+    const { mountPhoneMusic } = await musicLoading
+    status.textContent = musicHint
+    clearDeviceMusic = mountPhoneMusic(form, status, $('device-music-player'), $('device-music-source'))
+    submit.disabled = false
+  } catch {
+    status.textContent = 'Không mở được trình phát. Khởi động lại CrewDeck rồi thử lại.'
+    status.dataset.error = 'true'
+  } finally {
+    musicLoading = null
+  }
+}
+
+function showDeviceApp(device, appName) {
+  const dialog = $('agent-chat')
+  if (dialog.dataset.deviceApp === 'music' && appName !== 'music') clearDeviceMusic?.()
+  dialog.dataset.deviceApp = appName
+  syncChatDeviceChrome(device)
+  if (!dialog.open) dialog.showModal()
+  if (appName === 'home') $('phone-messages-open').focus()
+  if (appName === 'music') void openDeviceMusic()
+}
+
 async function openAgentChat(targetId = null, device = 'panel') {
   const dialog = $('agent-chat')
   const openDialog = document.querySelector('dialog[open]')
   const switchingDevice = openDialog === dialog && device !== 'panel' && dialog.dataset.device !== device
-  if (openDialog && !switchingDevice) return
+  const fromOtherApp = dialog.dataset.device !== 'panel' && dialog.dataset.deviceApp !== 'messages'
+  const openingDeviceMessages = openDialog === dialog && device !== 'panel' && fromOtherApp
+  if (openDialog && !switchingDevice && !openingDeviceMessages) return
   const generation = ++chatGeneration
+  if (dialog.dataset.deviceApp === 'music') clearDeviceMusic?.()
+  dialog.dataset.deviceApp = 'messages'
   syncChatDeviceChrome(device)
   office?.stopWalking()
-  if (switchingDevice) {
+  if (switchingDevice && !fromOtherApp) {
     if (chatSession) {
       if (!$('chat-input').disabled) $('chat-input').focus()
       if (!chatPending) {
@@ -889,7 +941,7 @@ async function openAgentChat(targetId = null, device = 'panel') {
     $('chat-setup').hidden = true
     $('chat-messages').hidden = false
     $('chat-compose').hidden = false
-    dialog.showModal()
+    if (!dialog.open) dialog.showModal()
     renderChat(session)
     try {
       const latest = await apiJson(`/api/chat/${session.id}`)
@@ -920,7 +972,7 @@ async function openAgentChat(targetId = null, device = 'panel') {
   $('chat-connect').disabled = true
   $('chat-input').value = ''
   chatStatus('Đang kiểm tra kết nối trò chuyện…')
-  dialog.showModal()
+  if (!dialog.open) dialog.showModal()
   try {
     const info = await apiJson('/api/chat/providers')
     if (generation !== chatGeneration) return
@@ -981,14 +1033,158 @@ function renderChat(session) {
 }
 
 $('chat-open').addEventListener('click', () => openAgentChat())
-$('office-phone').addEventListener('click', () => openAgentChat(null, 'phone'))
+$('office-phone').addEventListener('click', () => {
+  const openDialog = document.querySelector('dialog[open]')
+  if (openDialog && openDialog !== $('agent-chat')) return
+  office?.stopWalking()
+  showDeviceApp('phone', 'home')
+})
+$('phone-home').addEventListener('click', () => showDeviceApp('phone', 'home'))
+$('phone-messages-open').addEventListener('click', () => openAgentChat(null, 'phone'))
+$('phone-music-open').addEventListener('click', () => showDeviceApp('phone', 'music'))
+$('computer-messages-open').addEventListener('click', () => openAgentChat(null, 'computer'))
+$('computer-music-open').addEventListener('click', () => showDeviceApp('computer', 'music'))
 $('office-computer').addEventListener('click', () => openAgentChat(null, 'computer'))
 $('chat-switch-device').addEventListener('click', () => {
   const next = $('chat-switch-device').dataset.target
   if (next) openAgentChat(null, next)
 })
 $('chat-close').addEventListener('click', () => $('agent-chat').close())
-$('agent-chat').addEventListener('close', () => { chatGeneration++ })
+$('agent-chat').addEventListener('close', () => {
+  chatGeneration++
+  clearDeviceMusic?.()
+})
+
+function tvStatus(message, error = false) {
+  $('tv-status').textContent = message
+  $('tv-status').dataset.error = String(error)
+}
+
+function resetTv() {
+  office?.setTvVideo(null)
+  tvVideo.pause()
+  tvVideo.removeAttribute('src')
+  tvVideo.load()
+  if (tvObjectUrl) URL.revokeObjectURL(tvObjectUrl)
+  tvObjectUrl = null
+  tvVideo.hidden = $('tv-sound').hidden = $('tv-embed').hidden = true
+  $('tv-embed').replaceChildren()
+  $('tv-standby').hidden = false
+  $('tv-watch').disabled = true
+}
+
+function loadTvVideo(src, title) {
+  tvVideo.src = src
+  tvVideo.volume = Number($('tv-volume').value) / 100
+  tvVideo.muted = $('tv-mute').getAttribute('aria-pressed') === 'true'
+  $('tv-standby').hidden = true
+  tvVideo.hidden = $('tv-sound').hidden = false
+  tvStatus(title)
+}
+
+function openTv() {
+  if (document.querySelector('dialog[open]')) return
+  office?.stopWalking()
+  $('tv-dialog').showModal()
+}
+
+$('office-tv').addEventListener('click', () => {
+  if (document.querySelector('dialog[open]')) return
+  selectOfficeView('lounge')
+  openTv()
+})
+$('tv-close').addEventListener('click', () => $('tv-dialog').close())
+$('tv-dialog').addEventListener('close', () => {
+  tvLoad++
+  if (!tvKeepPlaying) {
+    tvVideo.pause()
+    if (!$('tv-embed').hidden) {
+      resetTv()
+      tvStatus('Chọn tệp trên máy hoặc dán liên kết YouTube.')
+    }
+  }
+  tvKeepPlaying = false
+})
+$('tv-file').addEventListener('change', () => {
+  const file = $('tv-file').files[0]
+  if (!file) return
+  $('tv-file').value = ''
+  if (!/\.(mp4|webm)$/i.test(file.name)) {
+    tvStatus('Hãy chọn tệp MP4 hoặc WebM.', true)
+    return
+  }
+  tvLoad++
+  resetTv()
+  tvObjectUrl = URL.createObjectURL(file)
+  loadTvVideo(tvObjectUrl, file.name)
+})
+$('tv-link-form').addEventListener('submit', async event => {
+  event.preventDefault()
+  const request = ++tvLoad
+  const url = new URL($('tv-link').value)
+  if (url.protocol !== 'https:' || url.username || url.password) {
+    tvStatus('Hãy dùng liên kết video HTTPS.', true)
+    return
+  }
+  if (/\.(mp4|webm)$/i.test(url.pathname)) {
+    resetTv()
+    loadTvVideo(url.href, 'Phát video từ liên kết. Tệp trên máy có thể chiếu lên TV trong phòng.')
+    return
+  }
+  try {
+    const { parseMusicLink, createMediaFrame } = await import('./device-media.mjs')
+    if (request !== tvLoad) return
+    const media = parseMusicLink(url.href)
+    if (media?.name !== 'YouTube') {
+      tvStatus('Hãy dùng liên kết YouTube, MP4 hoặc WebM.', true)
+      return
+    }
+    resetTv()
+    $('tv-standby').hidden = true
+    $('tv-embed').hidden = false
+    $('tv-embed').append(createMediaFrame(media))
+    tvStatus('Dùng nút phát và chỉnh tiếng trong trình phát YouTube.')
+  } catch {
+    if (request === tvLoad) tvStatus('Không mở được trình phát. Khởi động lại CrewDeck rồi thử lại.', true)
+  }
+})
+tvVideo.addEventListener('loadedmetadata', () => { $('tv-watch').disabled = !tvObjectUrl })
+tvVideo.addEventListener('error', () => {
+  if (!tvVideo.hasAttribute('src')) return
+  $('tv-watch').disabled = true
+  tvStatus('Không phát được video. Thử tệp MP4 hoặc WebM khác.', true)
+})
+tvVideo.addEventListener('volumechange', () => {
+  $('tv-volume').value = Math.round(tvVideo.volume * 100)
+  $('tv-mute').setAttribute('aria-pressed', String(tvVideo.muted))
+  $('tv-mute').textContent = tvVideo.muted ? 'Bật tiếng' : 'Tắt tiếng'
+})
+$('tv-volume').addEventListener('input', () => { tvVideo.volume = Number($('tv-volume').value) / 100 })
+$('tv-mute').addEventListener('click', () => { tvVideo.muted = !tvVideo.muted })
+$('tv-watch').addEventListener('click', async () => {
+  if (!office?.setTvVideo(tvVideo)) {
+    tvStatus('Chọn đồ họa Trung bình hoặc Cao để chiếu lên TV trong phòng.', true)
+    return
+  }
+  try {
+    await tvVideo.play()
+    if (!$('tv-dialog').open) { tvVideo.pause(); return }
+    tvKeepPlaying = true
+    $('tv-dialog').close()
+  } catch {
+    office.setTvVideo(null)
+    tvStatus('Chưa phát được video trên TV.', true)
+  }
+})
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return
+  tvVideo.pause()
+  if (!$('tv-embed').hidden) {
+    resetTv()
+    tvStatus('TV đã dừng. Mở lại liên kết để xem tiếp.')
+  }
+})
+
 for (const id of ['chat-provider', 'chat-transport', 'chat-repo']) $(id).addEventListener('change', () => updateChatSetup())
 $('chat-mode').addEventListener('change', () => updateChatSetup({ keepSessionOptions: true }))
 $('chat-connect').addEventListener('click', async () => {
@@ -1686,20 +1882,22 @@ const viewTitles = {
   agents: ['Khu làm việc của trợ lý', 'Tầng dưới · 3 cụm làm việc mở'],
   director: ['Phòng giám đốc', 'Tầng trên · Thông tầng nhìn xuống khu làm việc'],
   board: ['Bảng LED điều hành', 'Trục lối đi chung · Dữ liệu theo mục tiêu'],
+  lounge: ['Khu thư giãn', 'Tầng dưới · TV và góc trò chơi'],
   river: ['Cầu Ba Son & Sông Sài Gòn', 'Tầm nhìn từ Saigon Marina IFC'],
 }
 
-for (const btn of document.querySelectorAll('[data-view]')) {
-  btn.addEventListener('click', () => {
-    const v = btn.dataset.view
-    currentView = v
-    office?.setView(v)
-    const [t, f] = viewTitles[v]
-    $('title').textContent = v === 'director' && state?.settings?.directorName ? `Phòng ${state.settings.directorName}` : t
-    $('floor-label').textContent = f
-    $('board-action').hidden = v !== 'board'
-    for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String(b === btn))
-  })
+function selectOfficeView(view) {
+  currentView = view
+  office?.setView(view)
+  const [title, floor] = viewTitles[view]
+  $('title').textContent = view === 'director' && state?.settings?.directorName ? `Phòng ${state.settings.directorName}` : title
+  $('floor-label').textContent = floor
+  $('board-action').hidden = view !== 'board'
+  for (const button of document.querySelectorAll('[data-view]')) button.setAttribute('aria-pressed', String(button.dataset.view === view))
+}
+
+for (const button of document.querySelectorAll('[data-view]')) {
+  button.addEventListener('click', () => selectOfficeView(button.dataset.view))
 }
 
 function applyNightMode(nextNight, persist = true) {
@@ -1808,6 +2006,7 @@ async function loadOffice() {
       graphicsSettings: graphicsDraft ?? state?.settings,
       onLoadStage: setSceneProgress,
       onBoardClick: () => showInspector(true, 'git', document.querySelector('[data-rail="git"]')),
+      onTvClick: openTv,
       onAgentClick: async agentId => {
         if (state?.targets?.some(t => t.id === agentId)) {
           await selectTarget(agentId)

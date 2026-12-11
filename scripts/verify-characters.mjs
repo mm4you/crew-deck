@@ -840,7 +840,9 @@ try {
     if (!await evaluate(`document.querySelector('#office-computer').hidden`)) throw new Error('Desk computer is accessible from the ground floor')
     await key('keyDown', 'p', 'KeyP')
     await key('keyUp', 'p', 'KeyP')
-    await waitFor(`document.querySelector('#agent-chat[open][data-device="phone"]') && !document.querySelector('#chat-connect').disabled`, 'phone through keyboard')
+    await waitFor(`document.querySelector('#agent-chat[open][data-device="phone"][data-device-app="home"]')`, 'phone home through keyboard')
+    await evaluate(`document.querySelector('#phone-messages-open').click()`)
+    await waitFor(`!document.querySelector('#chat-connect').disabled`, 'message app is ready')
     await evaluate(`document.querySelector('#chat-connect').click()`)
     const measureDevice = () => evaluate(`(() => {
       const r = sel => {
@@ -889,6 +891,9 @@ try {
     inside(phoneBox.messages, phoneBox.screen, 'phone messages')
     inside(phoneBox.compose, phoneBox.screen, 'phone compose')
     await capture('final-chat-phone')
+    await evaluate(`document.querySelector('#phone-home').click(); document.querySelector('#phone-messages-open').click()`)
+    await waitFor(`!document.querySelector('#chat-compose').hidden && !document.querySelector('#chat-send').disabled`, 'phone home preserves chat')
+    if (await evaluate(`document.querySelector('#chat-session-meta').textContent`) !== session) throw new Error('Returning home lost the chat session')
     await evaluate(`document.querySelector('#chat-close').click(); document.querySelector('[data-view="director"]').click()`)
     await key('keyDown', 'a', 'KeyA')
     await new Promise(resolve => setTimeout(resolve, 1950))
@@ -913,6 +918,12 @@ try {
     inside(computerBox.compose, computerBox.screen, 'computer compose')
     if (computerBox.switchHidden) throw new Error('Device switch button hidden while near desk computer')
     await capture('final-chat-computer')
+    await evaluate(`document.querySelector('#computer-music-open').click()`)
+    await waitFor(`document.querySelector('#agent-chat[data-device-app="music"]') && !document.querySelector('#device-music-form button').disabled`, 'computer music opens')
+    await capture('final-computer-music')
+    await evaluate(`document.querySelector('#computer-messages-open').click()`)
+    await waitFor(`document.querySelector('#agent-chat[data-device-app="messages"]') && !document.querySelector('#chat-send').disabled`, 'computer returns to messages')
+    if (await evaluate(`document.querySelector('#chat-session-meta').textContent`) !== session) throw new Error('Computer music lost the chat session')
 
     await evaluate(`document.querySelector('#chat-switch-device').click()`)
     await waitFor(`document.querySelector('#agent-chat[open][data-device="phone"]')`, 'in-place switch back to phone')

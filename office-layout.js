@@ -913,8 +913,24 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   addBox(root, surfaces.walnut, 5.1, 0.28, 6.35, 2.8, 0.52, 0.5, 0.02)
   blockWalk(3.7, 6.5, 6.1, 6.6, 0)
   addBox(root, surfaces.graphite, 5.1, 1.32, 6.28, 2.25, 1.24, 0.07, 0.02)
+  addBox(root, surfaces.graphite, 5.1, 0.6, 6.51, 1.58, 0.11, 0.13, 0.018)
+  for (const x of [4.26, 5.94]) {
+    addBox(root, surfaces.graphite, x, 0.63, 6.29, 0.05, 0.19, 0.06, 0.006)
+    addBox(root, surfaces.graphite, x, 0.555, 6.29, 0.19, 0.025, 0.18, 0.006)
+  }
   const tvCanvas = canvasTexture(480, 270)
-  const tvPlane = addPlane(root, new THREE.MeshBasicMaterial({ map: tvCanvas.texture, toneMapped: false }), 5.1, 1.32, 6.322, 2.14, 1.14)
+  const tvPlane = addPlane(root, new THREE.MeshBasicMaterial({ map: tvCanvas.texture, toneMapped: false }), 5.1, 1.32, 6.322, 2.14, 1.2)
+  let tvTexture = null
+  interactables.push({ id: 'lounge-tv', type: 'tv', label: 'Mở TV khu thư giãn', pos: vec(5.1, 0, 7.12), floor: 0, radius: 1.95 })
+
+  function setTvVideo(video) {
+    if (tvTexture?.image === video || (!tvTexture && !video)) return
+    tvTexture?.dispose()
+    tvTexture = video ? new THREE.VideoTexture(video) : null
+    if (tvTexture) tvTexture.colorSpace = THREE.SRGBColorSpace
+    tvPlane.material.map = tvTexture || tvCanvas.texture
+    tvPlane.material.needsUpdate = true
+  }
 
   // Lounge Sofa facing North (-Z) + decorative cushions & floor lamp
   addBox(root, surfaces.sofaFabric, 5.1, 0.24, 9.25, 2.85, 0.44, 0.96, 0.06)
@@ -1316,7 +1332,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     lastTvFrame = frame
 
     // Lounge Movie TV canvas
-    {
+    if (!tvTexture) {
       const { context: ctx, texture } = tvCanvas
       const { width, height } = ctx.canvas
       ctx.fillStyle = movieActive ? '#121824' : '#131a17'
@@ -1337,16 +1353,16 @@ export function buildOfficeLayout(scene, assets, surfaces) {
         ctx.fillRect(xOff, 24, 90, 8)
         ctx.fillStyle = '#eef4f0'
         ctx.font = '600 20px Manrope'
-        ctx.fillText('Đang phát phim · Khu thư giãn', 28, height - 34)
+        ctx.fillText('Hình chờ · TV khu thư giãn', 28, height - 34)
       } else {
         ctx.fillStyle = '#24302b'
         ctx.fillRect(22, 22, width - 44, height - 44)
         ctx.fillStyle = '#9fb6aa'
         ctx.font = '600 24px Manrope'
-        ctx.fillText('Khu thư giãn', 42, height / 2 - 8)
+        ctx.fillText('TV khu thư giãn', 42, height / 2 - 8)
         ctx.font = '500 17px Manrope'
         ctx.fillStyle = '#73897d'
-        ctx.fillText('Trợ lý có thể xem phim khi rảnh', 42, height / 2 + 24)
+        ctx.fillText('Bấm TV để chọn video', 42, height / 2 + 24)
       }
       texture.needsUpdate = true
     }
@@ -1467,6 +1483,8 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     gameSeat,
     ledBoardTarget: ledBezel,
     ledScreenMesh: ledScreen,
+    tvScreenMesh: tvPlane,
+    setTvVideo,
     updateBoard,
     updateDirectorName,
     updateAmbientScreens,
@@ -1474,6 +1492,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     updateDoors,
     setNight,
     setGraphics(quality, shadowSize) {
+      if (quality === 'performance') tvTexture?.image.pause()
       windowArea.visible = quality !== 'performance'
       directorArea.visible = pantryArea.visible = quality === 'high'
       if (sun.shadow.mapSize.x === shadowSize) return

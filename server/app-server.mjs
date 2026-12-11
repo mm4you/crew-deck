@@ -10,6 +10,7 @@ import { createStore, resolveDataDir } from './store.mjs'
 import { createLiveWatch } from './live-watch.mjs'
 import { createAgentChat } from './agent-chat.mjs'
 import { graphicsOptions, qualityLabels } from '../graphics-settings.mjs'
+import { musicFrameOrigins } from '../device-media.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const rootDir = resolve(here, '..')
@@ -60,6 +61,7 @@ const STATIC_ASSETS = new Map([
   ['/favicon.ico', ['assets/crewdeck.ico', 'image/vnd.microsoft.icon']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/graphics-settings.mjs', ['graphics-settings.mjs', 'text/javascript; charset=utf-8']],
+  ['/device-media.mjs', ['device-media.mjs', 'text/javascript; charset=utf-8']],
   ['/office.js', ['office.js', 'text/javascript; charset=utf-8']],
   ['/office-layout.js', ['office-layout.js', 'text/javascript; charset=utf-8']],
   ['/office-characters.js', ['office-characters.js', 'text/javascript; charset=utf-8']],
@@ -122,7 +124,7 @@ function send(response, status, mime, body) {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'Content-Security-Policy':
-      `default-src 'none'; script-src 'self' 'sha256-${IMPORT_MAP_HASH}'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self' blob: ipc: http://ipc.localhost; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
+      `default-src 'none'; script-src 'self' 'sha256-${IMPORT_MAP_HASH}'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src 'self' blob: https:; frame-src ${musicFrameOrigins.join(' ')}; connect-src 'self' blob: ipc: http://ipc.localhost; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
   })
   response.end(body)
 }

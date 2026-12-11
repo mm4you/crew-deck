@@ -41,6 +41,7 @@ const rootAppFiles = [
   'style.css',
   'app.js',
   'graphics-settings.mjs',
+  'device-media.mjs',
   'office.js',
   'office-layout.js',
   'office-characters.js',

@@ -133,6 +133,10 @@
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/></svg>
               <span>Máy tính</span>
             </button>
+            <button class="tb-btn" id="office-tv" type="button" aria-label="Mở TV khu thư giãn" title="TV khu thư giãn">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m9 2 3 3 3-3M8 22l2-3m6 3-2-3"/></svg>
+              <span>TV</span>
+            </button>
             <button class="tb-btn" id="daylight-toggle" type="button" aria-label="Chế độ ban đêm" aria-pressed="false" disabled>
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path id="daylight-icon" d="M20 15.2A8.5 8.5 0 0 1 8.8 4 8.5 8.5 0 1 0 20 15.2Z"/></svg>
               <span id="daylight-label">Ban đêm</span>
@@ -474,6 +478,31 @@
               </button>
             </div>
           </div>
+          <nav id="phone-apps" class="phone-apps" aria-label="Ứng dụng trên điện thoại" hidden>
+            <button type="button" class="phone-app" id="phone-messages-open">
+              <span class="phone-app-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M20 11.6a7.6 7.6 0 0 1-7.6 7.6H5l1.5-3.3A7.6 7.6 0 1 1 20 11.6Z"/><path d="M9 10.5h6m-6 3h4"/></svg></span>
+              Nhắn tin
+            </button>
+            <button type="button" class="phone-app" id="phone-music-open">
+              <span class="phone-app-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M10 18V6l9-2v12M10 9l9-2"/><ellipse cx="7" cy="18" rx="3" ry="2"/><ellipse cx="16" cy="16" rx="3" ry="2"/></svg></span>
+              Nghe nhạc
+            </button>
+          </nav>
+          <section id="device-music" class="device-music" aria-labelledby="agent-chat-title" hidden>
+            <div class="music-controls">
+              <form id="device-music-form" class="device-music-form">
+                <label for="device-music-link">Liên kết bài nhạc</label>
+                <div class="inline-row">
+                  <input id="device-music-link" type="url" placeholder="Dán liên kết từ dịch vụ nhạc" required>
+                  <button class="primary" type="submit" disabled>Mở</button>
+                </div>
+              </form>
+              <p id="device-music-status" class="muted-meta" role="status">YouTube, Apple Music, Spotify, SoundCloud hoặc liên kết âm thanh HTTPS.</p>
+              <a id="device-music-source" hidden target="_blank" rel="noopener noreferrer">Mở tại nguồn</a>
+            </div>
+            <div class="music-empty" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none"><circle cx="32" cy="32" r="27"/><circle cx="32" cy="32" r="16"/><circle cx="32" cy="32" r="4"/><path d="M32 40 51 21v-8"/></svg></div>
+            <div id="device-music-player" hidden></div>
+          </section>
           <div id="chat-setup" class="chat-setup">
             <label>Trợ lý<select id="chat-provider"></select></label>
             <label>Kênh<select id="chat-transport"></select></label>
@@ -493,11 +522,14 @@
               <button type="submit" class="primary" id="chat-send">Gửi tin nhắn</button>
             </div>
           </form>
-          <div class="computer-taskbar" aria-hidden="true">
-            <span class="computer-taskbar-app">CrewDeck · Bàn giám đốc</span>
+          <div class="computer-taskbar">
+            <nav class="computer-apps" aria-label="Ứng dụng trên máy tính">
+              <button type="button" id="computer-messages-open" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11.6a7.6 7.6 0 0 1-7.6 7.6H5l1.5-3.3A7.6 7.6 0 1 1 20 11.6Z"/><path d="M9 10.5h6m-6 3h4"/></svg>Nhắn tin</button>
+              <button type="button" id="computer-music-open" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10 18V6l9-2v12M10 9l9-2"/><ellipse cx="7" cy="18" rx="3" ry="2"/><ellipse cx="16" cy="16" rx="3" ry="2"/></svg>Nghe nhạc</button>
+            </nav>
             <span class="computer-clock" id="computer-clock">09:41</span>
           </div>
-          <div class="phone-home-bar" aria-hidden="true"><span></span></div>
+          <div class="phone-home-bar"><button type="button" id="phone-home" aria-label="Về màn hình chính" title="Về màn hình chính" disabled><span></span></button></div>
         </div>
         <div class="monitor-chin" aria-hidden="true">
           <span class="monitor-brand">CREWDECK</span>
@@ -508,6 +540,42 @@
         <div class="monitor-neck"></div>
         <div class="monitor-base"></div>
       </div>
+    </div>
+  </dialog>
+  <dialog id="tv-dialog" aria-labelledby="tv-title">
+    <div class="tv-header">
+      <h2 id="tv-title">TV khu thư giãn</h2>
+      <button type="button" class="secondary icon-button" id="tv-close" aria-label="Đóng TV"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="tv-layout">
+      <div class="tv-picture">
+        <div class="tv-standby" id="tv-standby">
+          <svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><rect x="6" y="13" width="52" height="35" rx="4"/><path d="m27 23 13 8-13 8zM20 54l4-6m20 6-4-6"/></svg>
+          <p>Chưa chọn video</p>
+        </div>
+        <video id="tv-video" controls playsinline preload="metadata" hidden></video>
+        <div id="tv-embed" hidden></div>
+      </div>
+      <aside class="tv-controls" aria-label="Nguồn video và âm lượng">
+        <form id="tv-link-form">
+          <label for="tv-link">Liên kết video</label>
+          <input id="tv-link" type="url" required placeholder="YouTube hoặc MP4, WebM">
+          <button class="primary" type="submit">Mở liên kết</button>
+        </form>
+        <div class="tv-file-row">
+          <label for="tv-file" class="secondary tv-picker">Chọn tệp video</label>
+          <input id="tv-file" class="sr-only" type="file" accept=".mp4,.webm,video/mp4,video/webm" aria-describedby="tv-status">
+        </div>
+        <p id="tv-status" class="muted-meta" role="status">Chọn tệp trên máy hoặc dán liên kết YouTube.</p>
+        <div class="tv-sound" id="tv-sound" hidden>
+          <label for="tv-volume">Âm lượng</label>
+          <div class="inline-row">
+            <input id="tv-volume" type="range" min="0" max="100" value="50">
+            <button type="button" class="secondary small-btn" id="tv-mute" aria-pressed="false">Tắt tiếng</button>
+          </div>
+          <button type="button" class="secondary" id="tv-watch" disabled>Xem trên TV trong phòng</button>
+        </div>
+      </aside>
     </div>
   </dialog>
   <template id="agent-card-template">
