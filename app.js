@@ -1,4 +1,5 @@
 import { qualityLabels, resolveGraphics } from './graphics-settings.mjs'
+import { resolveAgentAppearances } from './agent-appearance.mjs'
 
 const $ = id => document.getElementById(id)
 const timeFmt = new Intl.DateTimeFormat('vi-VN', {
@@ -204,6 +205,7 @@ const agentCards = new Map()
 
 function createAgentCard(targetId) {
   const root = $('agent-card-template').content.firstElementChild.cloneNode(true)
+  root.dataset.targetId = targetId
   const fields = Object.fromEntries([...root.querySelectorAll('[data-field]')].map(node => [node.dataset.field, node]))
   const repoSelect = root.querySelector('.agent-repo-select')
   const testButton = root.querySelector('.agent-test')
@@ -268,6 +270,7 @@ function createAgentCard(targetId) {
 
 function renderAgentCards(next, connectionError = '') {
   const list = next.filtered?.agents ?? next.targets.filter(t => t.kind === 'agent' || t.kind === 'session')
+  const appearances = resolveAgentAppearances(next.targets.filter(t => (t.kind === 'agent' || t.kind === 'session') && !t.paused))
   const repos = next.targets.filter(t => t.kind === 'repo').map(repo => [repo.id, repo.name])
   const providers = new Map((next.providers || []).map(provider => [provider.provider, provider]))
   const container = $('agent-cards')
@@ -288,6 +291,8 @@ function renderAgentCards(next, connectionError = '') {
       card = createAgentCard(target.id)
       agentCards.set(target.id, card)
     }
+    const accentColor = target.paused ? '' : (appearances.get(target.id)?.accent?.hex || '')
+    card.root.style.setProperty('--agent-accent', accentColor)
     if (container.children[index] !== card.root) container.insertBefore(card.root, container.children[index] ?? null)
 
     const live = target.live || {}

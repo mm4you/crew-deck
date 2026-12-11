@@ -492,6 +492,93 @@ try {
   await mkdir(output, { recursive: true })
   await send('Page.enable')
   await send('Emulation.setDeviceMetricsOverride', { width: 1120, height: 720, deviceScaleFactor: 1, mobile: false })
+  if (prefix === 'b2-appearances') {
+    const { createCrewDeckServer } = await import('../server/app-server.mjs')
+    const dataDir = await mkdtemp(fileURLToPath(new URL('../test-install/b2-appearances-', import.meta.url)))
+    isolatedServer = await createCrewDeckServer({ port: 0, dataDir })
+    isolatedServer.store.updateSettings({ directorName: 'Minh', onboardingCompleted: true })
+    const specAgents = [
+      { kind: 'agent', name: 'Codex Alpha', provider: 'codex', config: { rootPath: join(dataDir, 'codex-1') } },
+      { kind: 'agent', name: 'Antigravity', provider: 'antigravity', config: { rootPath: join(dataDir, 'agy') } },
+      { kind: 'agent', name: 'Claude Code', provider: 'claude-code', config: { rootPath: join(dataDir, 'claude') } },
+      { kind: 'agent', name: 'OpenCode', provider: 'opencode', config: { rootPath: join(dataDir, 'opencode') } },
+      { kind: 'agent', name: 'Codex Beta', provider: 'codex', config: { rootPath: join(dataDir, 'codex-2') } },
+    ]
+    for (const item of specAgents) isolatedServer.store.createTarget(item)
+
+    const url = isolatedServer.url + '/'
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+    await send('Page.navigate', { url })
+    await waitFor(`(window.__crewdeckPerf?.()?.agents?.length || 0) === 5 && window.__crewdeckPerf().agents.every(a => a.appearance && a.accentColor)`, '5 distinct agent rigs loaded')
+    await evaluate(`document.querySelector('[data-view="agents"]').click()`)
+    await new Promise(r => setTimeout(r, 900))
+    await capture('final-b2-agents-lineup')
+
+    const readAgents = () => evaluate(`(() => {
+      const perf = window.__crewdeckPerf();
+      const pins = Object.fromEntries([...document.querySelectorAll('.agent-pin')].map(el => [
+        el.dataset.agentId,
+        { accent: el.style.getPropertyValue('--agent-accent').trim(), borderLeftColor: getComputedStyle(el).borderLeftColor },
+      ]));
+      const cards = Object.fromEntries([...document.querySelectorAll('.agent-card')].map(el => [
+        el.dataset.targetId,
+        { accent: el.style.getPropertyValue('--agent-accent').trim(), borderLeftColor: getComputedStyle(el).borderLeftColor },
+      ]));
+      return { agents: perf.agents, pins, cards };
+    })()`)
+
+    const firstPass = await readAgents()
+    await evaluate(`document.querySelector('[data-rail="agents"]').click()`)
+    await waitFor(`document.querySelectorAll('.agent-card').length === 5`, '5 agent cards rendered in dock')
+    await new Promise(r => setTimeout(r, 350))
+    const dockCheck = await readAgents()
+    await capture('final-b2-dock')
+    await evaluate(`document.querySelector('#inspect-close').click()`)
+
+    const accents = new Set(firstPass.agents.map(a => a.accentColor))
+    const combos = new Set(firstPass.agents.map(a => [a.appearance.skin, a.appearance.hair, a.appearance.accent, a.appearance.accessory].join(':')))
+    if (accents.size !== 5) throw new Error(`Expected 5 unique agent accents, got ${accents.size}: ${JSON.stringify(firstPass.agents)}`)
+    if (combos.size !== 5) throw new Error(`Expected 5 unique appearance combos, got ${combos.size}`)
+    for (const agent of dockCheck.agents) {
+      const pin = dockCheck.pins[agent.id]
+      const card = dockCheck.cards[agent.id]
+      if (!card || card.accent !== agent.accentColor) {
+        throw new Error(`Dock card accent mismatch for ${agent.name}: expected ${agent.accentColor}, got ${JSON.stringify(card)}`)
+      }
+      if (pin && pin.accent !== agent.accentColor) {
+        throw new Error(`3D pin accent mismatch for ${agent.name}: expected ${agent.accentColor}, got ${JSON.stringify(pin)}`)
+      }
+    }
+
+    // Close-up shots framed at front-3/4 of every agent using rotY
+    for (let i = 0; i < Math.min(dockCheck.agents.length, 5); i++) {
+      const a = dockCheck.agents[i]
+      const angle = (a.rotY ?? 0) + 0.35
+      const camPos = [a.pos[0] + Math.sin(angle) * 1.15, 1.34, a.pos[2] + Math.cos(angle) * 1.15]
+      const target = [a.pos[0], 1.18, a.pos[2]]
+      await evaluate(`window.__crewdeckFocusPose(${JSON.stringify({ pos: camPos, target, fov: 38 })})`)
+      await new Promise(r => setTimeout(r, 350))
+      await capture(`final-b2-closeup-${i + 1}`)
+    }
+
+    // Reload page and confirm appearances persist 100% identically
+    await send('Page.navigate', { url })
+    await waitFor(`(window.__crewdeckPerf?.()?.agents?.length || 0) === 5 && window.__crewdeckPerf().agents.every(a => a.appearance && a.accentColor)`, '5 agent rigs reloaded')
+    const afterReload = await readAgents()
+    for (const agent of firstPass.agents) {
+      const match = afterReload.agents.find(x => x.id === agent.id)
+      if (!match || JSON.stringify(match.appearance) !== JSON.stringify(agent.appearance)) {
+        throw new Error(`Appearance changed across reload for ${agent.name}: before=${JSON.stringify(agent.appearance)} after=${JSON.stringify(match?.appearance)}`)
+      }
+    }
+    await writeFile(new URL('verify-b2-appearances.json', output), JSON.stringify({
+      agents: dockCheck.agents,
+      pins: dockCheck.pins,
+      cards: dockCheck.cards,
+      persistedIdentically: true,
+    }, null, 2) + '\n')
+    return
+  }
   if (prefix === 'realtime') {
     await verifyRealtime()
     return

@@ -105,7 +105,9 @@ Giám đốc là robot đen-vàng bóng · agent là người xanh ngọc trơn 
   - Giám đốc mặc đồ công sở vừa vặn, tay không cầm cặp táp. Dùng nhân vật có bộ xương và trọng số da được thiết kế cho chuyển động. Kiểm cận vai, khuỷu, bàn tay và gối lúc đi, ngồi và đứng dậy.
   - Kết quả: avatar low-poly có rig sẵn, mặc vest, tay trống, hình dáng ổn định trong ảnh đi. Kiểm chuyển động đi, ngồi và đứng đầy đủ ở B3/B5/B20.
   - Bằng chứng: `renders/final-walk.png`, `renders/final-walk-side.png`, `renders/verify-office-director.png`.
-- [ ] **B2. Mỗi agent một ngoại hình** (tóc, màu da, màu áo, phụ kiện) ổn định giữa các lần mở app, khớp với màu nhận diện agent trên nhãn.
+- [x] **B2. Mỗi agent một ngoại hình** (tóc, màu da, màu áo, phụ kiện) ổn định giữa các lần mở app, khớp với màu nhận diện agent trên nhãn.
+  - Kết quả: Tạo bộ chọn ngoại hình tất định theo ID/nguồn trong `agent-appearance.mjs` (8 màu nhận diện riêng biệt, 5 tông da, 6 màu tóc, 4 màu quần và phụ kiện gắn xương: kính, tai nghe chụp đầu, đồng hồ, tai nghe vòng cổ; tự tránh đeo trùng phụ kiện có sẵn trên mesh). Áp dụng đồng nhất màu áo/cà vạt trên mô hình 3D (`CanvasTexture` riêng theo từng thực thể), viền trái nhãn nổi 3D (`.agent-pin`), dải màu đầu màn hình bàn làm việc và thẻ trợ lý ở dock phải (`.agent-card`). Thử nghiệm 5 agent (gồm cả 2 agent cùng nguồn Codex) xác nhận cả 5 có ngoại hình và màu nhận diện khác nhau, giữ nguyên 100% sau khi tải lại (`persistedIdentically: true`), đã mở xem toàn bộ ảnh toàn cảnh, dock và cận cảnh chính diện cả 5 nhân vật.
+  - Bằng chứng: `renders/final-b2-agents-lineup.png`, `renders/final-b2-dock.png`, `renders/final-b2-closeup-1.png`..`final-b2-closeup-5.png`, `renders/verify-b2-appearances.json`.
 - [ ] **B3. Đi bộ tự nhiên.** Xoay thân mượt theo hướng đi, tăng/giảm tốc, tốc độ clip khớp tốc độ di chuyển (không trượt chân), dừng không giật.
 - [ ] **B4. Tư thế ngồi đúng**, chụp cận `final-pose-*.png`:
   - làm việc: hông trên mặt ghế, lưng thẳng nhẹ, tay trên bàn phím, mắt nhìn màn hình, gõ phím;

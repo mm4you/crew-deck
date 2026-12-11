@@ -357,9 +357,11 @@ export async function mountOffice(container, callbacks) {
       }
       const fullName = ag.model ? `${ag.name} · ${ag.model}` : ag.name
       const status = ag.status === 'idle' ? ag.sceneActivityLabel : ag.statusText
-      const metricsKey = JSON.stringify([fullName, status, ag.status, labelWidth])
+      const accentColor = ag.accentColor || ''
+      const metricsKey = JSON.stringify([fullName, status, ag.status, accentColor, labelWidth])
       if (metricsKey !== item.metricsKey) {
         badge.dataset.status = ag.status
+        badge.style.setProperty('--agent-accent', accentColor)
         badge.title = fullName
         badge.setAttribute('aria-label', `${fullName}. ${status}`)
         heading.textContent = ag.name
@@ -722,6 +724,24 @@ export async function mountOffice(container, callbacks) {
     if (data.settings?.directorName) setDirectorName(data.settings.directorName)
   }
 
+  window.__crewdeckFocusPose = ({ pos, target, fov = 42 }) => {
+    markActive()
+    followMode = false
+    stopWalking()
+    const nextPose = poseFromView({
+      pos: new THREE.Vector3(...pos),
+      target: new THREE.Vector3(...target),
+      fov,
+    })
+    aim = nextPose
+    current = poseFromView({
+      pos: new THREE.Vector3(...pos),
+      target: new THREE.Vector3(...target),
+      fov,
+    })
+    nextRenderAt = 0
+  }
+
   window.__crewdeckPerf = () => ({
     drawCalls: renderer.info.render.calls,
     triangles: renderer.info.render.triangles,
@@ -729,6 +749,15 @@ export async function mountOffice(container, callbacks) {
     textures: renderer.info.memory.textures,
     programs: renderer.info.programs?.length || 0,
     agentsCount: agentManager.getAgentStates().length,
+    agents: agentManager.getAgentStates().map(a => ({
+      id: a.id,
+      name: a.name,
+      provider: a.provider,
+      accentColor: a.accentColor,
+      appearance: a.appearance,
+      pos: a.pos.toArray(),
+      rotY: a.rotY,
+    })),
     directorFloor: director.state.floor,
     directorPosition: director.state.pos.toArray(),
     cameraPosition: camera.position.toArray(),

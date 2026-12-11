@@ -242,7 +242,7 @@ svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.75; strok
   position: absolute; pointer-events: auto; width: max-content; max-width: min(228px, calc(100% - 16px));
   display: inline-flex; align-items: flex-start; gap: var(--space-sm); padding: var(--space-xs) var(--space-md);
   text-align: left; color: var(--ink); background: var(--scene-surface);
-  border: 1px solid var(--line-strong); border-radius: var(--radius-panel);
+  border: 1px solid var(--line-strong); border-left: 3px solid var(--agent-accent, var(--line-strong)); border-radius: var(--radius-panel);
   transform: translate(-50%, -100%); white-space: nowrap;
   box-shadow: var(--shadow-label);
 }
@@ -384,7 +384,7 @@ svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.75; strok
 
 .agent-count { margin: 0; }
 .agent-cards { gap: 0; border-top: 1px solid var(--line); }
-.agent-card { min-width: 0; padding: 10px 3px var(--space-lg); border-bottom: 1px solid var(--line); }
+.agent-card { min-width: 0; padding: 10px 3px var(--space-lg) 10px; border-bottom: 1px solid var(--line); border-left: 3px solid var(--agent-accent, transparent); }
 .agent-card .card-top { align-items: baseline; }
 .agent-card .card-top h3 { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .agent-card .card-top .pill { flex: none; }

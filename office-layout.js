@@ -677,7 +677,8 @@ export function buildOfficeLayout(scene, assets, surfaces) {
         const model = agent?.model || ''
         const statusText = agent?.statusText || 'Có thể bố trí trợ lý mới'
         const repoName = agent?.repoName || ''
-        const key = `${name}|${status}|${model}|${statusText}|${repoName}`
+        const accentColor = agent?.accentColor || ''
+        const key = `${name}|${status}|${model}|${statusText}|${repoName}|${accentColor}`
         if (key === lastDrawKey) return
         lastDrawKey = key
 
@@ -693,6 +694,10 @@ export function buildOfficeLayout(scene, assets, surfaces) {
         const accent = colorMap[status] || '#8f9893'
         ctx.fillStyle = '#141e1b'
         ctx.fillRect(0, 0, width, height)
+        if (accentColor) {
+          ctx.fillStyle = accentColor
+          ctx.fillRect(0, 0, width, 6)
+        }
         ctx.fillStyle = '#1c2a25'
         ctx.fillRect(0, height - 48, width, 48)
         ctx.textBaseline = 'middle'

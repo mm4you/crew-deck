@@ -40,6 +40,20 @@
       "license": "https://polymolly.dev/license"
     },
     {
+      "id": "opencode",
+      "base": "codex",
+      "providers": [
+        "opencode"
+      ]
+    },
+    {
+      "id": "hermes",
+      "base": "antigravity",
+      "providers": [
+        "hermes"
+      ]
+    },
+    {
       "id": "deepseek",
       "base": "codex",
       "providers": [

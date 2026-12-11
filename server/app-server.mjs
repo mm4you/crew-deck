@@ -62,6 +62,7 @@ const STATIC_ASSETS = new Map([
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/graphics-settings.mjs', ['graphics-settings.mjs', 'text/javascript; charset=utf-8']],
   ['/device-media.mjs', ['device-media.mjs', 'text/javascript; charset=utf-8']],
+  ['/agent-appearance.mjs', ['agent-appearance.mjs', 'text/javascript; charset=utf-8']],
   ['/office.js', ['office.js', 'text/javascript; charset=utf-8']],
   ['/office-layout.js', ['office-layout.js', 'text/javascript; charset=utf-8']],
   ['/office-characters.js', ['office-characters.js', 'text/javascript; charset=utf-8']],

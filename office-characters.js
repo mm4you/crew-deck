@@ -2,12 +2,228 @@ import * as THREE from 'three'
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { OFFICE_BOUNDS } from './office-layout.js'
+import { resolveAgentAppearances } from './agent-appearance.mjs'
 
 const UP = new THREE.Vector3(0, 1, 0)
 
 const sharedGeos = {
   cup: new THREE.LatheGeometry([new THREE.Vector2(0, -3.5), new THREE.Vector2(3.1, -3.5), new THREE.Vector2(4, 3.8), new THREE.Vector2(3.55, 3.8), new THREE.Vector2(2.65, -2.7), new THREE.Vector2(0, -2.7)], 16),
   shadow: new THREE.CircleGeometry(0.27, 20),
+  glassesRim: new THREE.TorusGeometry(0.036, 0.0045, 6, 16),
+  glassesBridge: new THREE.BoxGeometry(0.028, 0.006, 0.006),
+  glassesTemple: new THREE.BoxGeometry(0.005, 0.006, 0.125),
+  headband: new THREE.TorusGeometry(0.162, 0.009, 6, 20, Math.PI),
+  earcup: new THREE.CylinderGeometry(0.038, 0.038, 0.022, 16),
+  earcupRing: new THREE.TorusGeometry(0.034, 0.004, 6, 16),
+  watchBand: new THREE.CylinderGeometry(0.049, 0.049, 0.024, 16),
+  watchCase: new THREE.CylinderGeometry(0.017, 0.017, 0.008, 16),
+  watchDial: new THREE.CircleGeometry(0.013, 14),
+  neckBand: new THREE.TorusGeometry(0.092, 0.0085, 6, 18, Math.PI * 1.25),
+}
+
+const AVATAR_SWATCHES = {
+  'crewdeck-it-tech.glb': {
+    skin: [16, 18],
+    lip: [21],
+    hair: [23, 25],
+    hairDark: [26],
+    shirtLight: [1],
+    shirtMid: [0, 9, 17],
+    shirtDark: [],
+    accentLight: [],
+    accentMid: [10],
+    accentDark: [11],
+    pants: [2],
+  },
+  'crewdeck-it-tech-f.glb': {
+    skin: [11],
+    lip: [12],
+    hair: [14, 16],
+    hairDark: [18],
+    shirtLight: [0],
+    shirtMid: [5],
+    shirtDark: [],
+    accentLight: [17],
+    accentMid: [6],
+    accentDark: [7],
+    pants: [1],
+  },
+  'crewdeck-office-clerk.glb': {
+    skin: [22],
+    lip: [23],
+    hair: [25, 27],
+    hairDark: [],
+    shirtLight: [7],
+    shirtMid: [4, 5],
+    shirtDark: [6, 8, 9],
+    accentLight: [],
+    accentMid: [11, 16],
+    accentDark: [12, 17, 18],
+    pants: [2],
+  },
+}
+
+const AVATAR_ACCESSORY_FIT = {
+  'crewdeck-it-tech.glb': { headY: 0.138, eyeZ: 0.172, earX: 0.162, headScale: 1, chestZ: 0.136, forearmX: 0.145, wristScale: 1.0 },
+  'crewdeck-it-tech-f.glb': { headY: 0.128, eyeZ: 0.156, earX: 0.150, headScale: 0.93, chestZ: 0.128, forearmX: 0.136, wristScale: 0.86 },
+  'crewdeck-office-clerk.glb': { headY: 0.134, eyeZ: 0.170, earX: 0.160, headScale: 0.98, chestZ: 0.163, forearmX: 0.144, wristScale: 1.24 },
+}
+
+function paintSwatches(ctx, indices, color) {
+  if (!indices?.length || !color) return
+  ctx.fillStyle = color
+  for (const idx of indices) ctx.fillRect(idx * 16, 0, 16, 16)
+}
+
+function recolorAvatarMaterials(body, file, appearance) {
+  const layout = AVATAR_SWATCHES[file]
+  if (!layout || !appearance) return () => {}
+  const clones = []
+  const textures = []
+  const clonedBySource = new Map()
+
+  body.traverse(node => {
+    if (!node.isSkinnedMesh || !node.material) return
+    const mats = Array.isArray(node.material) ? node.material : [node.material]
+    const nextMats = mats.map(srcMat => {
+      if (clonedBySource.has(srcMat)) return clonedBySource.get(srcMat)
+      const img = srcMat.map?.image
+      if (!img?.width || !img?.height) return srcMat
+      const canvas = document.createElement('canvas')
+      canvas.width = img.width
+      canvas.height = img.height
+      const ctx = canvas.getContext('2d')
+      ctx.drawImage(img, 0, 0)
+      paintSwatches(ctx, layout.skin, appearance.skin.hex)
+      paintSwatches(ctx, layout.lip, appearance.skin.lip)
+      paintSwatches(ctx, layout.hair, appearance.hair.hex)
+      paintSwatches(ctx, layout.hairDark, appearance.hair.dark)
+      paintSwatches(ctx, layout.shirtLight, appearance.accent.light)
+      paintSwatches(ctx, layout.shirtMid, appearance.accent.mid)
+      paintSwatches(ctx, layout.shirtDark, appearance.accent.dark)
+      paintSwatches(ctx, layout.accentLight, appearance.accent.light)
+      paintSwatches(ctx, layout.accentMid, appearance.accent.dark)
+      paintSwatches(ctx, layout.accentDark, appearance.accent.dark)
+      paintSwatches(ctx, layout.pants, appearance.pants.hex)
+
+      const tex = new THREE.CanvasTexture(canvas)
+      tex.colorSpace = THREE.SRGBColorSpace
+      tex.flipY = srcMat.map.flipY
+      tex.minFilter = srcMat.map.minFilter
+      tex.magFilter = srcMat.map.magFilter
+      tex.wrapS = srcMat.map.wrapS
+      tex.wrapT = srcMat.map.wrapT
+      tex.needsUpdate = true
+      textures.push(tex)
+
+      const mat = srcMat.clone()
+      mat.map = tex
+      mat.needsUpdate = true
+      clones.push(mat)
+      clonedBySource.set(srcMat, mat)
+      return mat
+    })
+    node.material = Array.isArray(node.material) ? nextMats : nextMats[0]
+  })
+
+  return () => {
+    for (const mat of clones) mat.dispose()
+    for (const tex of textures) tex.dispose()
+  }
+}
+
+function attachAccessory(bones, file, appearance) {
+  if (!appearance) return () => {}
+  const fit = AVATAR_ACCESSORY_FIT[file] || AVATAR_ACCESSORY_FIT['crewdeck-it-tech.glb']
+  const mats = []
+  const attached = []
+  const mkMat = (color, roughness = 0.45, metalness = 0.15) => {
+    const m = new THREE.MeshStandardMaterial({ color, roughness, metalness })
+    mats.push(m)
+    return m
+  }
+  const addPart = (bone, obj) => {
+    bone.add(obj)
+    attached.push([bone, obj])
+  }
+
+  const kind = appearance.accessory === 'glasses' && file === 'crewdeck-it-tech.glb' ? 'watch' : appearance.accessory
+
+  if (kind === 'glasses') {
+    const group = new THREE.Group()
+    const frameMat = mkMat(0x1b2024, 0.35, 0.55)
+    for (const side of [-1, 1]) {
+      const rim = new THREE.Mesh(sharedGeos.glassesRim, frameMat)
+      rim.position.set(side * 0.048, fit.headY, fit.eyeZ)
+      group.add(rim)
+      const temple = new THREE.Mesh(sharedGeos.glassesTemple, frameMat)
+      temple.position.set(side * 0.088, fit.headY + 0.003, fit.eyeZ - 0.062)
+      group.add(temple)
+    }
+    const bridge = new THREE.Mesh(sharedGeos.glassesBridge, frameMat)
+    bridge.position.set(0, fit.headY + 0.004, fit.eyeZ)
+    group.add(bridge)
+    group.scale.setScalar(fit.headScale)
+    addPart(bones.Head, group)
+  } else if (kind === 'headphones') {
+    const group = new THREE.Group()
+    const bandMat = mkMat(0x23282c, 0.55, 0.2)
+    const accentMat = mkMat(appearance.accent.hex, 0.42, 0.25)
+    const band = new THREE.Mesh(sharedGeos.headband, bandMat)
+    band.position.set(0, fit.headY + 0.005, 0.004)
+    group.add(band)
+    for (const side of [-1, 1]) {
+      const cup = new THREE.Mesh(sharedGeos.earcup, bandMat)
+      cup.rotation.z = Math.PI / 2
+      cup.position.set(side * fit.earX, fit.headY - 0.005, 0.005)
+      group.add(cup)
+      const ring = new THREE.Mesh(sharedGeos.earcupRing, accentMat)
+      ring.rotation.y = side * (Math.PI / 2)
+      ring.position.set(side * (fit.earX + 0.011), fit.headY - 0.005, 0.005)
+      group.add(ring)
+    }
+    addPart(bones.Head, group)
+  } else if (kind === 'watch' && bones.LeftForeArm) {
+    const group = new THREE.Group()
+    const strapMat = mkMat(0x202528, 0.65, 0.1)
+    const bezelMat = mkMat(appearance.accent.hex, 0.32, 0.55)
+    const dialMat = mkMat(0xf4f2ec, 0.4, 0.05)
+    const band = new THREE.Mesh(sharedGeos.watchBand, strapMat)
+    band.rotation.z = Math.PI / 2
+    band.scale.set(fit.wristScale, 1, fit.wristScale)
+    const watchCase = new THREE.Mesh(sharedGeos.watchCase, bezelMat)
+    watchCase.position.set(0, 0.050 * fit.wristScale, 0)
+    const dial = new THREE.Mesh(sharedGeos.watchDial, dialMat)
+    dial.rotation.x = -Math.PI / 2
+    dial.position.set(0, 0.0545 * fit.wristScale, 0)
+    group.add(band, watchCase, dial)
+    group.position.set(fit.forearmX, 0, 0)
+    addPart(bones.LeftForeArm, group)
+  } else if (kind === 'neck_headphones' && bones.Spine2) {
+    const group = new THREE.Group()
+    const bandMat = mkMat(0x23282c, 0.55, 0.2)
+    const accentMat = mkMat(appearance.accent.hex, 0.42, 0.25)
+    const band = new THREE.Mesh(sharedGeos.neckBand, bandMat)
+    band.position.set(0, 0.155, -0.005)
+    band.rotation.set(Math.PI * 0.46, 0, -Math.PI * 0.125)
+    group.add(band)
+    for (const side of [-1, 1]) {
+      const cup = new THREE.Mesh(sharedGeos.earcup, bandMat)
+      cup.rotation.set(0.25, side * 0.32, Math.PI / 2)
+      cup.position.set(side * 0.082, 0.125, fit.chestZ - 0.022)
+      group.add(cup)
+      const ring = new THREE.Mesh(sharedGeos.earcupRing, accentMat)
+      ring.rotation.set(0.25, side * (Math.PI / 2 + 0.32), 0)
+      ring.position.set(side * 0.091, 0.125, fit.chestZ - 0.020)
+      group.add(ring)
+    }
+    addPart(bones.Spine2, group)
+  }
+
+  return () => {
+    for (const [bone, obj] of attached) bone.remove(obj)
+    for (const m of mats) m.dispose()
+  }
 }
 
 function ellipsoid(x, y, z, rx, ry, rz) {
@@ -73,7 +289,7 @@ const poseClips = {
   coffee: 'drink',
 }
 
-function createSkinnedAvatar(root, { asset, profile }) {
+function createSkinnedAvatar(root, { asset, profile }, appearance = null) {
   const body = SkeletonUtils.clone(asset.scene)
   body.scale.setScalar(profile.scale ?? 1)
   const bones = {}
@@ -91,6 +307,9 @@ function createSkinnedAvatar(root, { asset, profile }) {
   const idle = actions.get(profile.clips?.stand ?? poseClips.stand)
   const requiredBones = ['Hips', 'Head', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand']
   if (!idle || requiredBones.some(name => !bones[name])) throw new Error(`Avatar ${profile.id} is missing idle or required bones`)
+
+  const disposeRecolor = recolorAvatarMaterials(body, profile.file, appearance)
+  const disposeAccessory = attachAccessory(bones, profile.file, appearance)
 
   root.add(body)
   const cupMaterial = new THREE.MeshStandardMaterial({ color: 0xf2e8d9, roughness: 0.3 })
@@ -179,10 +398,13 @@ function createSkinnedAvatar(root, { asset, profile }) {
 
   return {
     id: profile.id,
+    appearanceKey: appearance?.key || '',
     update,
     dispose() {
       mixer.stopAllAction()
       mixer.uncacheRoot(body)
+      disposeAccessory()
+      disposeRecolor()
       cupMaterial.dispose()
       gamepad.material.dispose()
       gamepad.children[0].material.dispose()
@@ -191,7 +413,7 @@ function createSkinnedAvatar(root, { asset, profile }) {
   }
 }
 
-export function createCharacterRig(role, getAvatar, initialModel) {
+export function createCharacterRig(role, getAvatar, initialModel, initialAppearance = null) {
   const root = new THREE.Group()
   const shadowMaterial = new THREE.MeshBasicMaterial({ color: 0x211d19, transparent: true, opacity: 0.22, depthWrite: false })
   const shadow = new THREE.Mesh(sharedGeos.shadow, shadowMaterial)
@@ -201,24 +423,27 @@ export function createCharacterRig(role, getAvatar, initialModel) {
   root.add(shadow)
 
   let body = null
-  let requestedModel
+  let requestedKey
   let requestVersion = 0
   let pending
-  function setModel(name = '') {
-    if (name === requestedModel) return pending
-    requestedModel = name
+  function setModel(name = '', appearance = null) {
+    const appKey = appearance?.key || ''
+    const nextKey = `${name || ''}|${appKey}`
+    if (nextKey === requestedKey) return pending
+    requestedKey = nextKey
     const version = ++requestVersion
     const request = getAvatar({ role, model: name })
     pending = Promise.resolve(request).then(avatar => {
-      if (!avatar || version !== requestVersion || body?.id === avatar.profile.id) return
-      const next = createSkinnedAvatar(root, avatar)
+      if (!avatar || version !== requestVersion) return
+      if (body?.id === avatar.profile.id && body?.appearanceKey === appKey) return
+      const next = createSkinnedAvatar(root, avatar, appearance)
       body?.dispose()
       body = next
       shadow.visible = true
     }).catch(error => console.warn('CrewDeck avatar:', error.message))
     return pending
   }
-  setModel(initialModel)
+  setModel(initialModel, initialAppearance)
 
   return {
     root,
@@ -565,21 +790,24 @@ export function createAgentManager(scene, layout, getAvatar) {
 
     const usedSeats = new Set()
     for (const item of agents.values()) usedSeats.add(item.stationIdx)
+    const appearances = resolveAgentAppearances(agentList)
 
     agentList.forEach((info, orderIdx) => {
+      const appearance = appearances.get(info.id) || null
       let entry = agents.get(info.id)
       if (!entry) {
         let stationIdx = layout.stations.findIndex((_, idx) => !usedSeats.has(idx))
         if (stationIdx < 0) stationIdx = orderIdx % layout.stations.length
         usedSeats.add(stationIdx)
         const station = layout.stations[stationIdx]
-        const rig = createCharacterRig(info.provider || 'custom', getAvatar, info.model)
+        const rig = createCharacterRig(info.provider || 'custom', getAvatar, info.model, appearance)
         rig.root.position.copy(station.seatPos)
         rig.root.rotation.y = station.seatRotY
         scene.add(rig.root)
         entry = {
           id: info.id,
           info,
+          appearance,
           stationIdx,
           station,
           rig,
@@ -595,8 +823,9 @@ export function createAgentManager(scene, layout, getAvatar) {
 
       const prevStatus = entry.info.status
       entry.info = info
-      entry.rig.setModel(info.model)
-      entry.station.updateScreen(info)
+      entry.appearance = appearance
+      entry.rig.setModel(info.model, appearance)
+      entry.station.updateScreen({ ...info, accentColor: appearance?.accent?.hex || '' })
 
       if (info.status === 'working' && (prevStatus !== 'working' || entry.activity !== 'work')) {
         releaseClaims(info.id)
@@ -740,8 +969,20 @@ export function createAgentManager(scene, layout, getAvatar) {
       status: a.info.status,
       statusText: a.info.statusText,
       selected: a.info.selected,
+      accentColor: a.appearance?.accent?.hex || null,
+      appearance: a.appearance
+        ? {
+            accent: a.appearance.accent.id,
+            accentHex: a.appearance.accent.hex,
+            skin: a.appearance.skin.id,
+            hair: a.appearance.hair.id,
+            pants: a.appearance.pants.id,
+            accessory: a.appearance.accessory,
+          }
+        : null,
       sceneActivityLabel: a.sceneActivityLabel,
       pos: a.pos.clone(),
+      rotY: a.rig.root.rotation.y,
       walking: a.path.length > 0,
       labelPos: new THREE.Vector3(a.pos.x, 2.04, a.pos.z),
     }))
