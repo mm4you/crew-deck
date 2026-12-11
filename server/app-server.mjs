@@ -469,6 +469,20 @@ export async function createCrewDeckServer({
         selected: selectedTarget ? t.id === selectedTarget.id : false,
       }))
 
+    const seenSessions = new Map()
+    for (let i = 0; i < sceneAgents.length; i++) {
+      const agent = sceneAgents[i]
+      if (!agent.sessionId) continue
+      const key = `${agent.provider}:${agent.sessionId}`
+      const previous = seenSessions.get(key)
+      if (previous === undefined) {
+        seenSessions.set(key, i)
+      } else {
+        if (agent.selected) sceneAgents[previous] = agent
+        sceneAgents.splice(i--, 1)
+      }
+    }
+
     for (const extra of snapshot.customSignals || []) {
       if (!extra?.id || !extra?.name || sceneAgents.some(a => a.id === extra.id)) continue
       const validAt = typeof extra.at === 'string' && Number.isFinite(Date.parse(extra.at)) ? extra.at : null

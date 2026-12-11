@@ -2,14 +2,20 @@ import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { cleanPath, readHeadAndTail, shortFile, walkFiles } from './common.mjs'
+import { codexPath, readCodexIndex } from './codex-index.mjs'
 
 export const CODEX_DEFAULT_ROOT = join(homedir(), '.codex', 'sessions')
+const loggedTurnStates = new Map([
+  ['task_started', 'inProgress'],
+  ['task_complete', 'completed'],
+  ['turn_aborted', 'interrupted'],
+])
 
 export function describeCodex() {
   return {
     provider: 'codex',
     label: 'Codex',
-    source: 'Tệp nhật ký phiên chính thức Codex (~/.codex/sessions/**/rollout-*.jsonl)',
+    source: 'Nhật ký phiên và lịch sử lượt chạy cục bộ của Codex (~/.codex)',
     configRequired: 'Không cần API key. Chỉ cần thư mục phiên cục bộ (mặc định ~/.codex/sessions).',
     eventsTracked: [
       'Trạng thái lượt chạy (task_started / task_complete)',
@@ -31,27 +37,39 @@ function extractPatchFiles(text) {
   return files
 }
 
-function parseCodexFile(filePath, parsed) {
-  const { headRows, tailRows, mtimeIso, mtimeMs } = parsed
+function describeTurn(state, lastAt) {
+  if (state === 'inProgress' && Date.now() - lastAt < 90_000) return { status: 'working', statusText: 'Đang xử lý tác vụ' }
+  if (state === 'completed') return { status: 'idle', statusText: 'Đang rảnh · đã xong lượt' }
+  return { status: 'last_seen', statusText: 'Hoạt động gần nhất' }
+}
+
+function parseCodexFile(filePath, parsed, indexed) {
+  const { headRows, tailRows, mtimeIso, size } = parsed
+  const fileName = basename(filePath, '.jsonl')
   const meta = headRows.find(r => r.type === 'session_meta')?.payload || {}
-  const sessionId = meta.session_id || meta.id || basename(filePath, '.jsonl')
-  let cwd = cleanPath(meta.cwd)
-  let model = null
-  let title = ''
-  let lastTaskState = null
-  let lastEventAt = mtimeIso
+  const sessionId = meta.session_id || meta.id || indexed?.id
+    || fileName.match(/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i)?.[0] || fileName
+  let cwd = cleanPath(codexPath(meta.cwd || indexed?.cwd))
+  let model = indexed?.model || null
+  let title = indexed?.title || ''
+  let lastTaskState = indexed?.turnStatus
+  let lastTaskAt = indexed?.turnAt || 0
+  let lastEventMs = 0
+  let lastEventAt = null
   const events = []
   const editedFiles = []
 
-  const scan = headRows.length && tailRows.length && headRows[0]?.ordinal === tailRows[0]?.ordinal
-    ? tailRows
-    : [...headRows, ...tailRows]
+  const scan = size <= 1_500_000 ? tailRows : [...headRows, ...tailRows]
 
   const seenEventIds = new Set()
   for (const row of scan) {
-    if (row.timestamp) lastEventAt = row.timestamp
+    const at = Date.parse(row.timestamp)
+    if (at > lastEventMs) {
+      lastEventMs = at
+      lastEventAt = row.timestamp
+    }
     if (row.type === 'turn_context' && row.payload) {
-      if (row.payload.cwd) cwd = cleanPath(row.payload.cwd)
+      if (row.payload.cwd) cwd = cleanPath(codexPath(row.payload.cwd))
       if (row.payload.model) model = row.payload.model
     }
     if (row.type === 'token_usage_record' && row.payload?.model) {
@@ -62,11 +80,12 @@ function parseCodexFile(filePath, parsed) {
       if (p.type === 'thread_settings_applied' && p.thread_settings?.model) {
         model = p.thread_settings.model
       }
-      if (p.type === 'task_started') {
-        lastTaskState = 'started'
-      } else if (p.type === 'task_complete') {
-        lastTaskState = 'complete'
-      } else if (p.type === 'item_completed' && p.item?.type === 'UserMessage' && !title) {
+      const turnState = loggedTurnStates.get(p.type)
+      if (turnState && at >= lastTaskAt) {
+        lastTaskState = turnState
+        lastTaskAt = at
+      }
+      if (p.type === 'item_completed' && p.item?.type === 'UserMessage' && !title) {
         const text = p.item.content?.find(c => typeof c.text === 'string')?.text?.trim()
         if (text) title = text.replace(/\s+/g, ' ').slice(0, 72)
       }
@@ -137,33 +156,38 @@ function parseCodexFile(filePath, parsed) {
     }
   }
 
-  const ageMs = Date.now() - (Date.parse(lastEventAt) || mtimeMs)
-  let status = 'last_seen'
-  let statusText = 'Hoạt động gần nhất'
-  if (lastTaskState === 'started' && ageMs < 90_000) {
-    status = 'working'
-    statusText = 'Đang xử lý tác vụ'
-  } else if (lastTaskState === 'complete') {
-    status = 'idle'
-    statusText = 'Đang rảnh · đã xong lượt'
-  }
-
   return {
     sessionId,
     title: title || `Phiên Codex ${sessionId.slice(0, 8)}`,
     filePath,
     cwd,
     model,
-    status,
-    statusText,
-    lastEventAt,
+    ...describeTurn(lastTaskState, Math.max(lastTaskAt, lastEventMs)),
+    lastEventAt: lastEventAt || (indexed?.lastAt ? new Date(indexed.lastAt).toISOString() : mtimeIso),
     events: events.slice(-80).reverse(),
     editedFiles,
   }
 }
 
+function activeFirst(a, b) {
+  return Number(b.status === 'working') - Number(a.status === 'working')
+}
+
 export async function listCodexSessions(config = {}) {
   const root = resolve(config.rootPath || CODEX_DEFAULT_ROOT)
+  const indexed = await readCodexIndex(root)
+  if (indexed.length) {
+    return indexed.map(item => ({
+      id: item.id,
+      provider: 'codex',
+      title: item.title || `Phiên Codex ${item.id.slice(0, 8)}`,
+      cwd: cleanPath(item.cwd),
+      model: item.model,
+      ...describeTurn(item.turnStatus, item.lastAt),
+      lastEventAt: item.lastAt ? new Date(item.lastAt).toISOString() : null,
+      filePath: item.filePath,
+    })).sort(activeFirst)
+  }
   const files = await walkFiles(root, name => name.startsWith('rollout-') && name.endsWith('.jsonl'), 4)
   files.sort((a, b) => b.mtimeMs - a.mtimeMs)
   const sessions = []
@@ -217,12 +241,21 @@ export async function testCodexConnection(config = {}) {
     model: latest.model,
     lastEventAt: latest.lastEventAt,
     cwd: latest.cwd,
-    message: `Kết nối thành công · Tìm thấy ${sessions.length} phiên gần đây.`,
+    message: `Đọc được nguồn Codex · Tìm thấy ${sessions.length} phiên gần đây.`,
   }
 }
 
 export async function readCodexState(config = {}, sessionId = null) {
   const root = resolve(config.rootPath || CODEX_DEFAULT_ROOT)
+  const indexed = (await readCodexIndex(root, sessionId)).sort((a, b) =>
+    activeFirst(describeTurn(a.turnStatus, a.lastAt), describeTurn(b.turnStatus, b.lastAt)),
+  )
+  for (const entry of indexed) {
+    const parsed = await readHeadAndTail(entry.filePath)
+    if (!parsed) continue
+    const chosen = parseCodexFile(entry.filePath, parsed, entry)
+    if (chosen.sessionId === entry.id) return { ok: true, provider: 'codex', name: 'Codex', ...chosen }
+  }
   const files = await walkFiles(root, name => name.startsWith('rollout-') && name.endsWith('.jsonl'), 4)
   if (!files.length) {
     return {

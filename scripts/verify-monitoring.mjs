@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, unlink, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, unlink, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { DatabaseSync } from 'node:sqlite'
 import { createCrewDeckServer } from '../server/app-server.mjs'
 import { getProvider } from '../server/connectors/index.mjs'
 
@@ -40,6 +41,40 @@ await fixture('codex', codexRoot, codexLog, [
   ['working', [codexMeta, codexModel, codexEvent('task_started')]],
   ['idle', [codexMeta, codexModel, codexEvent('task_started'), codexEvent('task_complete')]],
 ])
+
+const indexedHome = join(fixtures, 'codex-desktop')
+const indexedRoot = join(indexedHome, 'sessions')
+await mkdir(indexedRoot, { recursive: true })
+const activeId = 'indexed-active'
+const idleId = 'indexed-idle'
+const activeLog = join(indexedRoot, 'rollout-active.jsonl')
+const idleLog = join(indexedRoot, 'rollout-idle.jsonl')
+const now = Date.parse(timestamp)
+const old = new Date(now - 3_600_000)
+await writeFile(activeLog, JSON.stringify({ ...codexModel, timestamp }) + '\n')
+await utimes(activeLog, old, old)
+await writeFile(idleLog, [
+  { ...codexMeta, payload: { ...codexMeta.payload, id: idleId } },
+  codexEvent('task_complete'),
+].map(row => JSON.stringify(row)).join('\n') + '\n')
+const stateIndex = new DatabaseSync(join(indexedHome, 'state_5.sqlite'))
+stateIndex.exec('CREATE TABLE threads(id TEXT, rollout_path TEXT, cwd TEXT, title TEXT, model TEXT, updated_at_ms INT, archived INT)')
+const insertThread = stateIndex.prepare('INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?, 0)')
+insertThread.run(activeId, activeLog, sandbox, 'Phiên Desktop đang chạy', 'fixture-codex-model', now - 1000)
+insertThread.run(idleId, idleLog, sandbox, 'Phiên Desktop đã xong', 'fixture-codex-model', now)
+stateIndex.close()
+const turnIndex = new DatabaseSync(join(indexedHome, 'thread_history_1.sqlite'))
+turnIndex.exec('CREATE TABLE thread_turns(thread_id TEXT, status TEXT, rollout_ordinal INT, started_at INT, completed_at INT)')
+const insertTurn = turnIndex.prepare('INSERT INTO thread_turns VALUES (?, ?, 1, ?, ?)')
+insertTurn.run(activeId, 'inProgress', Math.floor(now / 1000) - 10, null)
+insertTurn.run(idleId, 'completed', Math.floor(now / 1000) - 10, Math.floor(now / 1000))
+turnIndex.close()
+const codex = getProvider('codex')
+const indexed = await codex.readState({ rootPath: indexedRoot })
+assert.equal(indexed.sessionId, activeId)
+assert.equal(indexed.status, 'working')
+assert.equal((await codex.testConnection({ rootPath: indexedRoot })).latestSessionId, activeId)
+assert.equal((await codex.readState({ rootPath: indexedRoot }, idleId)).status, 'idle')
 
 const antigravityRoot = join(fixtures, 'antigravity')
 const antigravityLogs = join(antigravityRoot, '3d9f50c9-291a-4e2a-99f6-c9ca5d75a08d', '.system_generated', 'logs')
@@ -132,10 +167,20 @@ try {
   }
   await assertAttribution(timestamp, 'agent')
   await assertAttribution(new Date(Date.now() - 3_600_000).toISOString(), 'git')
+  app.store.createTarget({ kind: 'agent', name: 'Nguồn Codex', provider: 'codex', config: { rootPath: indexedRoot } })
+  const pinned = app.store.createTarget({
+    kind: 'session', name: 'Phiên Codex', provider: 'codex', config: { rootPath: indexedRoot, sessionId: activeId },
+  })
+  const { payload: sameSession } = await api(`/api/state?force=1&targetId=${pinned.id}`)
+  const avatars = sameSession.sceneAgents.filter(agent => agent.sessionId === activeId)
+  assert.deepEqual(avatars.map(avatar => avatar.id), [pinned.id])
+  await appendFile(activeLog, JSON.stringify(codexEvent('task_complete')) + '\n')
+  assert.equal((await codex.readState({ rootPath: indexedRoot }, activeId)).status, 'idle')
   const report = {
     fixtureStatuses: statusEvidence,
     actualLogPaths: true,
     claudeMetadataOnly: true,
+    codexDesktopIndex: { activeDespiteOldFileTimestamp: true, pinnedSession: true, newerCompletion: true, uniqueAvatar: true },
     liveSources,
     fileActions: { read: true, edit: true, commandContainingWriteKeyword: true },
     git: { detected: true, attribution: file.attribution, untrackedDiff: true, protectedFileBlocked: true, currentAgentReportMatched: true, staleReportExcluded: true },
