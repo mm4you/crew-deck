@@ -216,7 +216,7 @@ svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.75; strok
 
 .agent-pins { inset: 0; pointer-events: none; z-index: 2; }
 .agent-pin {
-  position: absolute; pointer-events: auto; max-width: 200px;
+  position: absolute; pointer-events: auto; width: max-content; max-width: min(228px, calc(100% - 16px));
   display: inline-flex; align-items: flex-start; gap: 6px; padding: 5px 8px;
   text-align: left; color: var(--ink); background: rgba(16, 21, 19, 0.92);
   border: 1px solid rgba(243, 240, 232, 0.22); border-radius: 7px;
@@ -224,13 +224,17 @@ svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.75; strok
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
 }
 .agent-pin > div { min-width: 0; overflow: hidden; }
-.agent-pin:hover { border-color: var(--accent); background: rgba(24, 33, 29, 0.98); z-index: 6; }
+.agent-pin:is(:hover, :focus-visible, [data-selected="true"]) { border-color: var(--accent); background: rgba(24, 33, 29, 0.98); z-index: 6; }
 .agent-pin i { width: 7px; height: 7px; border-radius: 50%; margin-top: 4px; background: #8f9893; flex: none; }
-.agent-pin[data-status="working"] i { background: var(--accent); box-shadow: 0 0 8px rgba(73, 214, 183, 0.7); }
+.agent-pin[data-status="working"] i { background: var(--accent); }
 .agent-pin[data-status="idle"] i { background: var(--warm); }
 .agent-pin[data-status="last_seen"] i { background: #a8bdb4; }
-.agent-pin strong { display: block; font-size: 11px; font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; }
-.agent-pin span { display: block; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
+.agent-pin strong, .agent-pin span { display: block; font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
+.agent-pin strong { font-weight: 700; line-height: 1.25; }
+.agent-pin span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.agent-pin .agent-model:empty { display: none; }
+.agent-pin.compact { max-width: min(142px, calc(100% - 16px)); }
+.agent-pin.compact strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .agent-pin.compact span { display: none; }
 
 .board-action {
@@ -729,6 +733,7 @@ button[aria-disabled="true"] { cursor: wait; }
 .cap-table th { color: var(--muted); font-weight: 650; }
 
 @media (max-width: 1180px) {
+  .app-workspace:has(.inspector:not([hidden])) .agent-pins { right: min(360px, calc(100vw - 46px)); }
   .inspector {
     position: absolute; z-index: 14; inset: 0 0 var(--camera-bar-height) auto;
     width: min(360px, calc(100% - 46px));

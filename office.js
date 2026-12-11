@@ -240,24 +240,54 @@ export async function mountOffice(container, callbacks) {
     const h = container.clientHeight
     if (!w || !h) return
 
+    const labelWidth = agentPinsContainer?.clientWidth || w
     const placed = []
-    function positionBadge(element, x, y, width, height) {
+    const gap = 7
+    function badgePosition(px, py, width, height) {
+      const half = width / 2
+      const minX = half + gap
+      const maxX = labelWidth - minX
+      const minY = height + gap
+      const maxY = h - 66
+      if (minX > maxX || minY > maxY) return null
+
+      const x = THREE.MathUtils.clamp(px, minX, maxX)
+      const y = THREE.MathUtils.clamp(py, minY, maxY)
+      const rise = height + gap
+      const slide = Math.min(35, width / 3)
+      const candidates = [
+        [x, y], [x, y - rise], [x, y + rise],
+        [x - slide, y], [x + slide, y],
+        [x - slide, y - rise], [x + slide, y - rise],
+      ]
+      for (const [left, bottom] of candidates) {
+        if (left < minX || left > maxX || bottom < minY || bottom > maxY) continue
+        const rect = { left: left - half, right: left + half, top: bottom - height, bottom }
+        if (placed.some(other =>
+          rect.left < other.right + gap && rect.right > other.left - gap
+          && rect.top < other.bottom + gap && rect.bottom > other.top - gap,
+        )) continue
+        return { x: left, y: bottom, rect }
+      }
+      return null
+    }
+
+    function positionBadge(element, { x, y, rect }) {
       element.style.left = `${x.toFixed(1)}px`
       element.style.top = `${y.toFixed(1)}px`
-      placed.push({ left: x - width / 2, right: x + width / 2, top: y - height, bottom: y })
+      placed.push(rect)
     }
 
     if (directorTag) {
       director.getLabelPosition(projVec).project(camera)
-      const offscreen = projVec.z > 1 || projVec.z < -1 || Math.abs(projVec.x) > 0.96 || Math.abs(projVec.y) > 0.88
+      const px = (projVec.x + 1) * w * 0.5
+      const offscreen = projVec.z > 1 || projVec.z < -1 || Math.abs(projVec.x) > 0.96 || Math.abs(projVec.y) > 0.88 || px > labelWidth
       directorTag.hidden = offscreen
       if (!offscreen) {
-        const width = directorTag.offsetWidth
-        const height = directorTag.offsetHeight
-        const margin = width / 2 + 8
-        const px = THREE.MathUtils.clamp((projVec.x + 1) * w * 0.5, margin, w - margin)
-        const py = THREE.MathUtils.clamp((1 - projVec.y) * h * 0.5, height + 8, h - 66)
-        positionBadge(directorTag, px, py, width, height)
+        const py = (1 - projVec.y) * h * 0.5
+        const position = badgePosition(px, py, directorTag.offsetWidth, directorTag.offsetHeight)
+        directorTag.hidden = !position
+        if (position) positionBadge(directorTag, position)
       }
     }
 
@@ -271,8 +301,9 @@ export async function mountOffice(container, callbacks) {
       }
     }
 
-    // Hide lower-floor agent pins when inside Director's Suite unless looking steeply down over the mezzanine railing
-    const hideLowerAgents = director.state.floor === 1 && camera.position.y > 3.2 && current.pitch > -0.45
+    // The dedicated Director view never shows ground-floor pins through the mezzanine.
+    const hideLowerAgents = (viewName === 'director' && !followMode)
+      || (director.state.floor === 1 && camera.position.y > 3.2 && current.pitch > -0.45)
 
     const visiblePins = []
     for (const ag of states) {
@@ -281,57 +312,73 @@ export async function mountOffice(container, callbacks) {
         const badge = document.createElement('button')
         badge.type = 'button'
         badge.className = 'agent-pin'
-        badge.innerHTML = '<i aria-hidden="true"></i><div><strong></strong><span></span></div>'
+        badge.dataset.agentId = ag.id
+        badge.innerHTML = '<i aria-hidden="true"></i><div><strong></strong><span class="agent-model"></span><span class="agent-status"></span></div>'
         badge.addEventListener('click', () => onAgentClick?.(ag.id))
         agentPinsContainer.append(badge)
-        item = { badge, heading: badge.querySelector('strong'), caption: badge.querySelector('span'), metricsKey: '' }
+        item = {
+          badge,
+          heading: badge.querySelector('strong'),
+          model: badge.querySelector('.agent-model'),
+          caption: badge.querySelector('.agent-status'),
+          metricsKey: '',
+        }
         agentBadgeMap.set(ag.id, item)
       }
       projVec.copy(ag.labelPos).project(camera)
       const distCam = camera.position.distanceTo(ag.labelPos)
-      const hidden = hideLowerAgents || projVec.z > 1 || projVec.z < -1 || Math.abs(projVec.x) > 0.96 || Math.abs(projVec.y) > 0.86 || distCam > 22
+      const px = (projVec.x + 1) * w * 0.5
+      const hidden = hideLowerAgents || projVec.z > 1 || projVec.z < -1 || Math.abs(projVec.x) > 0.96
+        || Math.abs(projVec.y) > 0.86 || distCam > 22 || px > labelWidth
       if (hidden) {
         item.badge.hidden = true
         continue
       }
-      const px = (projVec.x + 1) * w * 0.5
       const py = (1 - projVec.y) * h * 0.5
-      visiblePins.push({ item, ag, px, py, distCam, priority: Number(ag.selected || item.badge === document.activeElement) })
+      const priority = item.badge === document.activeElement ? 2 : Number(ag.selected)
+      visiblePins.push({ item, ag, px, py, distCam, priority })
     }
 
     visiblePins.sort((a, b) => b.priority - a.priority || a.distCam - b.distCam)
-    const maxPins = w < 850 ? 4 : 6
+    const maxPins = labelWidth < 850 ? 4 : 6
     for (const { item, ag, px, py, distCam, priority } of visiblePins) {
-      const { badge, heading, caption } = item
+      const { badge, heading, model, caption } = item
       if (placed.length >= maxPins) {
         badge.hidden = true
         continue
       }
-      const compact = !priority && distCam > 10
       const fullName = ag.model ? `${ag.name} · ${ag.model}` : ag.name
       const status = ag.status === 'idle' ? ag.sceneActivityLabel : ag.statusText
-      const metricsKey = JSON.stringify([fullName, status, compact])
-      badge.hidden = false
-      badge.dataset.status = ag.status
+      const metricsKey = JSON.stringify([fullName, status, ag.status, labelWidth])
       if (metricsKey !== item.metricsKey) {
-        badge.classList.toggle('compact', compact)
+        badge.dataset.status = ag.status
         badge.title = fullName
         badge.setAttribute('aria-label', `${fullName}. ${status}`)
-        heading.textContent = compact ? ag.name : fullName
+        heading.textContent = ag.name
+        model.textContent = ag.model || ''
         caption.textContent = status
-        item.width = badge.offsetWidth
-        item.height = badge.offsetHeight
         item.metricsKey = metricsKey
+        item.sizes = {}
       }
-      const margin = item.width / 2 + 8
-      const x = THREE.MathUtils.clamp(px, margin, w - margin)
-      const firstY = THREE.MathUtils.clamp(py, item.height + 8, h - 65)
-      const y = [firstY, firstY - item.height - 7, firstY + item.height + 7].find(candidate =>
-        candidate >= item.height + 8 && candidate <= h - 65 && !placed.some(rect =>
-          x - margin < rect.right && x + margin > rect.left && candidate - item.height - 6 < rect.bottom && candidate + 6 > rect.top),
-      )
-      badge.hidden = y === undefined
-      if (y !== undefined) positionBadge(badge, x, y, item.width, item.height)
+
+      const variants = priority ? ['full'] : distCam > 10 ? ['compact'] : ['full', 'compact']
+      let position
+      for (const variant of variants) {
+        const compact = variant === 'compact'
+        if (!item.sizes[variant]) {
+          badge.hidden = false
+          badge.classList.toggle('compact', compact)
+          item.sizes[variant] = { width: badge.offsetWidth, height: badge.offsetHeight }
+        }
+        const { width, height } = item.sizes[variant]
+        position = badgePosition(px, py, width, height)
+        if (!position) continue
+        badge.classList.toggle('compact', compact)
+        badge.dataset.selected = String(ag.selected)
+        positionBadge(badge, position)
+        break
+      }
+      badge.hidden = !position
     }
   }
 
