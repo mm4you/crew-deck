@@ -735,6 +735,7 @@ button[aria-disabled="true"] { cursor: wait; }
 .chat-setup label { display: grid; gap: 4px; color: var(--muted); font-size: 12px; min-width: 0; }
 .chat-setup select { color: var(--ink); min-width: 0; }
 .chat-meta { margin: 0; padding: 7px 14px; overflow-wrap: anywhere; }
+#chat-setup[hidden] + #chat-capabilities { display: none; }
 #chat-status[data-error="true"] { color: var(--danger); }
 .chat-messages { min-height: 190px; max-height: min(45dvh, 400px); overflow: auto; list-style: none; margin: 0; padding: 0 14px; background: var(--bg); }
 .chat-messages li { padding: 9px 0; border-bottom: 1px solid var(--line); }

@@ -568,29 +568,31 @@ export async function createCrewDeckServer({
     }
     if (pathname === '/api/chat/open' && request.method === 'POST') {
       const body = await readJsonBody(request)
-      const { targets } = await computeLiveTargets()
+      const mode = body.mode === 'observed' ? 'observed' : 'managed'
+      const { targets } = await computeLiveTargets(mode === 'observed')
       const repo = targets.find(target => target.id === body.repoId && target.kind === 'repo' && !target.paused)
       const agent = body.agentId ? targets.find(target => target.id === body.agentId && (target.kind === 'agent' || target.kind === 'session')
         && target.provider === body.provider && target.resolvedBoundRepoId === body.repoId && !target.paused) : null
-      const mode = body.mode === 'observed' ? 'observed' : 'managed'
-      const matchingLiveAgent = mode === 'observed' && !agent
+      const requestedSessionId = typeof body.observedSessionId === 'string' ? body.observedSessionId.trim() : ''
+      const matchingLiveAgent = mode === 'observed' && !body.agentId && requestedSessionId
         ? targets.find(target => (target.kind === 'agent' || target.kind === 'session') && !target.paused
-          && target.provider === body.provider && target.live?.sessionId
-          && (!body.observedSessionId || target.live.sessionId === body.observedSessionId))
+          && target.provider === body.provider && target.resolvedBoundRepoId === body.repoId
+          && target.live?.sessionId === requestedSessionId)
         : null
-      const observedThreadId = agent?.live?.sessionId
-        || matchingLiveAgent?.live?.sessionId
-        || (body.provider === 'hermes' && typeof body.observedSessionId === 'string' ? body.observedSessionId.trim() : undefined)
       if (!repo?.config?.repoPath || (body.agentId && !agent)) {
         return send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ error: 'Chọn kho mã đã liên kết với trợ lý này.' }))
+      }
+      const trackedAgent = agent || matchingLiveAgent
+      if (mode === 'observed' && (!requestedSessionId || trackedAgent?.live?.sessionId !== requestedSessionId)) {
+        return send(response, 409, 'application/json; charset=utf-8', JSON.stringify({ error: 'Phiên đã chọn không còn được theo dõi trong kho mã này. Mở lại Trò chuyện để chọn phiên hiện tại.' }))
       }
       const session = await chat.open({
         provider: body.provider,
         transport: body.transport || null,
         repoId: repo.id,
-        agentId: agent?.id || matchingLiveAgent?.id,
+        agentId: trackedAgent?.id,
         cwd: repo.config.repoPath,
-        observedThreadId,
+        observedThreadId: mode === 'observed' ? requestedSessionId : undefined,
         mode,
       })
       return send(response, 200, 'application/json; charset=utf-8', JSON.stringify({ session }))

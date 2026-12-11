@@ -789,14 +789,14 @@ function chatStatus(message, error = false) {
   field.dataset.error = String(error)
 }
 
-function observedTargetFor(providerId, repoId = '') {
-  if (chatTarget && chatTarget.provider === providerId && chatTarget.live?.sessionId) return chatTarget
-  const candidates = (state?.targets || []).filter(target => (target.kind === 'agent' || target.kind === 'session')
-    && !target.paused && target.provider === providerId && target.live?.sessionId)
-  return candidates.find(target => !repoId || target.resolvedBoundRepoId === repoId) || candidates[0] || null
+function observedTargetFor(providerId, repoId) {
+  if (!repoId) return null
+  return (state?.targets || []).find(target => (target.kind === 'agent' || target.kind === 'session')
+    && !target.paused && target.provider === providerId && target.live?.sessionId
+    && target.resolvedBoundRepoId === repoId && (!chatTarget || target.id === chatTarget.id)) || null
 }
 
-function updateChatSetup() {
+function updateChatSetup({ keepSessionOptions = false } = {}) {
   const provider = chatProviders.find(item => item.id === $('chat-provider').value)
   const transportSelect = $('chat-transport')
   const transports = provider?.transports || []
@@ -811,18 +811,37 @@ function updateChatSetup() {
     if (preferred) transportSelect.value = preferred.id
   }
   const selectedTransport = transports.find(item => item.id === transportSelect.value) || transports[0]
-  const repoId = $('chat-repo').value
+  const repoSelect = $('chat-repo')
+  const repoId = repoSelect.value
   const observedMatch = provider ? observedTargetFor(provider.id, repoId) : null
   const observed = Boolean(selectedTransport?.supportsObserved && observedMatch?.live?.sessionId)
   const select = $('chat-mode')
-  const mode = select.value || 'managed'
-  select.replaceChildren(new Option('Phiên mới trong CrewDeck', 'managed'))
-  if (observed) select.add(new Option(`Tiếp tục phiên đang theo dõi (${observedMatch.name || provider.label})`, 'observed'))
-  select.value = observed && mode === 'observed' ? 'observed' : 'managed'
+  if (!keepSessionOptions) {
+    const mode = select.value
+    select.replaceChildren(new Option('Phiên mới trong CrewDeck', 'managed'))
+    if (observed) {
+      const option = new Option(`Tiếp tục phiên đang theo dõi (${observedMatch.name || provider.label})`, 'observed')
+      option.dataset.agentId = observedMatch.id
+      option.dataset.sessionId = observedMatch.live.sessionId
+      select.add(option)
+    }
+    select.value = observed && mode === 'observed' ? 'observed' : 'managed'
+  }
+  const selectedSession = select.selectedOptions[0]
+  select.title = selectedSession?.textContent || ''
+  repoSelect.title = repoSelect.selectedOptions[0]?.textContent || ''
   $('chat-connect').disabled = chatPending || !selectedTransport?.available || !repoId
+  const capabilities = $('chat-capabilities')
+  capabilities.hidden = !selectedTransport?.available
+  if (selectedTransport?.available) {
+    const isAntigravityApp = provider.id === 'antigravity' && selectedTransport.id === 'app-server'
+    capabilities.textContent = isAntigravityApp
+      ? select.value === 'observed' ? 'Chỉ đọc trạng thái phiên' : 'Có thể gửi chỉ dẫn khi tạo phiên'
+      : ['Gửi tin nhắn', selectedTransport.supportsSteer && 'Chen chỉ dẫn', selectedTransport.supportsStop && 'Dừng lượt'].filter(Boolean).join(' · ')
+  }
   if (!repoId) chatStatus('Gắn kho mã cho trợ lý để chọn thư mục làm việc.')
   else if (selectedTransport && !selectedTransport.available) chatStatus(selectedTransport.requirement, true)
-  else if (select.value === 'observed') chatStatus(`Nối trực tiếp phiên đang theo dõi qua ${selectedTransport.label} (${observedMatch.live.sessionId}).`)
+  else if (select.value === 'observed') chatStatus(`Nối trực tiếp phiên đang theo dõi qua ${selectedTransport.label} (${selectedSession.dataset.sessionId}).`)
   else if (observedMatch?.live?.sessionId) chatStatus(`Tạo phiên riêng qua ${selectedTransport.label}. Phiên đang theo dõi vẫn giữ nguyên trong Nhật ký.`)
   else chatStatus(`Chọn kênh (${selectedTransport?.label || 'CLI'}) và kho mã để bắt đầu trò chuyện.`)
 }
@@ -897,6 +916,7 @@ async function openAgentChat(targetId = null, device = 'panel') {
   $('chat-messages').replaceChildren()
   $('chat-provider').replaceChildren()
   $('chat-repo').replaceChildren()
+  $('chat-capabilities').hidden = true
   $('chat-connect').disabled = true
   $('chat-input').value = ''
   chatStatus('Đang kiểm tra kết nối trò chuyện…')
@@ -969,7 +989,8 @@ $('chat-switch-device').addEventListener('click', () => {
 })
 $('chat-close').addEventListener('click', () => $('agent-chat').close())
 $('agent-chat').addEventListener('close', () => { chatGeneration++ })
-for (const id of ['chat-provider', 'chat-transport', 'chat-repo', 'chat-mode']) $(id).addEventListener('change', updateChatSetup)
+for (const id of ['chat-provider', 'chat-transport', 'chat-repo']) $(id).addEventListener('change', () => updateChatSetup())
+$('chat-mode').addEventListener('change', () => updateChatSetup({ keepSessionOptions: true }))
 $('chat-connect').addEventListener('click', async () => {
   const generation = chatGeneration
   chatPending = true
@@ -977,16 +998,17 @@ $('chat-connect').addEventListener('click', async () => {
   try {
     const providerId = $('chat-provider').value
     const repoId = $('chat-repo').value
-    const mode = $('chat-mode').value
-    const matchedObserved = mode === 'observed' ? observedTargetFor(providerId, repoId) : null
+    const modeSelect = $('chat-mode')
+    const mode = modeSelect.value
+    const observed = mode === 'observed' ? modeSelect.selectedOptions[0]?.dataset : null
     const { session } = await apiJson('/api/chat/open', {
       method: 'POST',
       body: JSON.stringify({
         provider: providerId,
         transport: $('chat-transport').value,
         repoId,
-        agentId: matchedObserved?.id || chatTarget?.id,
-        observedSessionId: matchedObserved?.live?.sessionId,
+        agentId: observed?.agentId || chatTarget?.id,
+        observedSessionId: observed?.sessionId,
         mode,
       }),
     })

@@ -281,6 +281,22 @@ try {
   await wait(session.id, state => state.canStop)
   assert.equal((await post(`/api/chat/${session.id}/stop`, {}, server.url)).status, 200)
   await wait(session.id, state => state.status === 'interrupted')
+
+  const observedRepoPath = await mkdtemp(join(dataDir, 'observed-repo-'))
+  const observedLogPath = await mkdtemp(join(dataDir, 'observed-log-'))
+  const observedRepo = server.store.createTarget({ kind: 'repo', name: 'Kho mã theo dõi', config: { repoPath: observedRepoPath } })
+  const observedAgent = server.store.createTarget({ kind: 'agent', provider: 'codex', name: 'Phiên đã chọn',
+    config: { rootPath: observedLogPath }, boundRepoId: observedRepo.id })
+  await writeFile(join(observedLogPath, 'rollout-exact-session.jsonl'), JSON.stringify({
+    type: 'session_meta', timestamp: new Date().toISOString(), payload: { id: 'active-codex', cwd: observedRepoPath },
+  }) + '\n')
+  const exact = { provider: 'codex', transport: 'cli', mode: 'observed', repoId: observedRepo.id, observedSessionId: 'active-codex' }
+  const found = await post('/api/chat/open', exact, server.url)
+  assert.equal(found.status, 200)
+  assert.equal((await found.json()).session.observedThreadId, 'active-codex')
+  assert.equal((await post('/api/chat/open', { ...exact, repoId: repo.id }, server.url)).status, 409)
+  assert.equal((await post('/api/chat/open', { ...exact, agentId: observedAgent.id, observedSessionId: 'replaced-codex' }, server.url)).status, 409)
+  assert.equal((await post('/api/chat/open', { ...exact, agentId: observedAgent.id, observedSessionId: '' }, server.url)).status, 409)
 } finally {
   await server.close()
 }
