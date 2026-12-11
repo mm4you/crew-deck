@@ -139,6 +139,7 @@ export async function mountOffice(container, callbacks) {
   let nightMode = false
   let canvasWidth = 0
   let canvasHeight = 0
+  let displayPixelRatio = 0
   let suspendedWater = false
   let rafId = null
   let prevTime = 0
@@ -337,6 +338,7 @@ export async function mountOffice(container, callbacks) {
   function renderFrame(now) {
     rafId = requestAnimationFrame(renderFrame)
     if (document.hidden) return
+    if (displayPixelRatio !== devicePixelRatio) resize()
 
     const agentsWalking = agentManager.hasWalkingAgents()
     const camMoving = current.pos.distanceToSquared(aim.pos) > 0.0005 || Math.abs(current.yaw - aim.yaw) > 0.001 || Math.abs(current.pitch - aim.pitch) > 0.001
@@ -517,13 +519,19 @@ export async function mountOffice(container, callbacks) {
 
   function resize() {
     const { clientWidth, clientHeight } = container
-    if (!clientWidth || !clientHeight || (clientWidth === canvasWidth && clientHeight === canvasHeight)) return
+    if (!clientWidth || !clientHeight) return
+    displayPixelRatio = devicePixelRatio
+    const ratio = Math.min(displayPixelRatio || 1, graphics?.pixelRatio ?? 1) * (graphics?.scale ?? 1)
+    if (clientWidth === canvasWidth && clientHeight === canvasHeight && ratio === renderer.getPixelRatio()) return
     canvasWidth = clientWidth
     canvasHeight = clientHeight
     camera.aspect = clientWidth / clientHeight
-    renderer.setSize(clientWidth, clientHeight, false)
+    renderer.setDrawingBufferSize(clientWidth, clientHeight, ratio)
+    nextRenderAt = 0
+    markActive()
   }
-  new ResizeObserver(resize).observe(container)
+  const resizeObserver = new ResizeObserver(resize)
+  resizeObserver.observe(container)
   resize()
 
   function pickAt(event, includeFloor = false) {
@@ -626,7 +634,7 @@ export async function mountOffice(container, callbacks) {
     const next = resolveGraphics(settings, navigator)
     if (graphics && Object.keys(next).every(key => next[key] === graphics[key])) return
     graphics = next
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, graphics.pixelRatio) * graphics.scale)
+    resize()
     renderer.shadowMap.enabled = Boolean(graphics.shadowSize)
     renderer.shadowMap.needsUpdate = renderer.shadowMap.enabled
     layout.setGraphics(graphics.quality, graphics.shadowSize)
@@ -688,6 +696,7 @@ export async function mountOffice(container, callbacks) {
     stopWalking,
     dispose() {
       if (rafId) cancelAnimationFrame(rafId)
+      resizeObserver.disconnect()
       renderer.dispose()
     },
   }

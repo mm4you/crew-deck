@@ -100,6 +100,7 @@ svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.75; strok
 .tb-btn:hover:not(:disabled) { background: var(--surface-3); }
 .viewport-tools {
   display: flex; flex: none; justify-content: space-between; align-items: center; gap: 4px;
+  min-height: var(--camera-bar-height);
   padding: 0 6px; background: var(--bg); border-top: 1px solid var(--line);
 }
 .viewport-tools:has(#views[hidden]) { display: none; }
@@ -126,7 +127,8 @@ svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.75; strok
 
 /* 2. MAIN WORKSPACE */
 .app-workspace {
-  flex: 1; min-height: 0;
+  --camera-bar-height: 34px;
+  flex: 1; min-height: 0; position: relative;
   display: flex; flex-direction: row;
 }
 
@@ -726,8 +728,12 @@ button[aria-disabled="true"] { cursor: wait; }
 .cap-table th, .cap-table td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .cap-table th { color: var(--muted); font-weight: 650; }
 
-@media (max-width: 960px) {
-  .inspector { position: absolute; z-index: 14; right: 0; top: 36px; bottom: 0; width: min(440px, calc(100% - 46px)); }
+@media (max-width: 1180px) {
+  .inspector {
+    position: absolute; z-index: 14; inset: 0 0 var(--camera-bar-height) auto;
+    width: min(360px, calc(100% - 46px));
+    box-shadow: -14px 0 28px rgba(0, 0, 0, 0.28);
+  }
 }
 @media (max-width: 640px) {
   #quick-add-btn span, #daylight-label { display: none; }

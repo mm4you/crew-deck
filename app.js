@@ -1537,19 +1537,26 @@ for (const rb of document.querySelectorAll('[data-rail]')) {
   })
 }
 
-function showInspector(open, panel, trigger) {
+function showInspector(open, panel, trigger, restoreFocus = true) {
   if (open && ($('inspector').hidden || trigger)) returnFocusEl = trigger ?? document.activeElement
   if (open) office?.stopWalking()
   $('inspector').hidden = !open
   selectPanel(panel || activePanel)
   scheduleHistorySearch()
   if (open) $('inspect-close').focus()
-  else {
+  else if (restoreFocus) {
     const railButton = document.querySelector(`[data-rail="${activePanel}"]`)
     const focusTarget = returnFocusEl?.getClientRects().length ? returnFocusEl : railButton
     focusTarget?.focus()
   }
 }
+
+matchMedia('(max-width: 1180px)').addEventListener('change', event => {
+  const inspector = $('inspector')
+  if (event.matches && !inspector.hidden) {
+    showInspector(false, activePanel, null, inspector.contains(document.activeElement))
+  }
+})
 
 $('inspect-close').addEventListener('click', () => showInspector(false))
 $('board-action').addEventListener('click', () => showInspector(true, 'git', $('board-action')))
