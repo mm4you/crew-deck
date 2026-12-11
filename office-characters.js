@@ -123,13 +123,21 @@ function createSkinnedAvatar(root, { asset, profile }) {
   let poseWeight = 0
   let elapsedInPose = 0
   let priorMode = null
-  function update(mode, elapsed, dt) {
+  let wasStatic = false
+  function update(mode, elapsed, dt, still) {
+    if (still && wasStatic && priorMode === mode) return
     const clipName = profile.clips?.[mode] ?? poseClips[mode]
     const next = actions.get(clipName) ?? idle
-    if (next !== active) {
+    if (still) {
+      mixer.stopAllAction()
+      next.reset().setEffectiveWeight(1).play()
+      active = next
+      elapsed = dt = 0
+    } else if (next !== active) {
       next.reset().setEffectiveWeight(1).play().crossFadeFrom(active, 0.22, false)
       active = next
     }
+    wasStatic = Boolean(still)
     if (priorMode !== mode) {
       elapsedInPose = 0
       priorMode = mode
@@ -138,13 +146,13 @@ function createSkinnedAvatar(root, { asset, profile }) {
     mixer.update(dt)
 
     const seated = mode.startsWith('sit_')
-    poseWeight = THREE.MathUtils.lerp(poseWeight, Number(seated), 1 - Math.exp(-dt * 9))
+    poseWeight = THREE.MathUtils.lerp(poseWeight, Number(seated), still ? 1 : 1 - Math.exp(-dt * 9))
     cup.visible = mode === 'coffee'
     gamepad.visible = mode === 'sit_game'
     const couch = mode === 'sit_movie'
     const chairTop = couch ? 0.46 : 0.45
     const thighHeight = (bones.Hips.position.y + thighOffset) * body.scale.y
-    body.position.y += (poseWeight * (chairTop + 0.062 - thighHeight) - body.position.y) * (1 - Math.exp(-dt * 14))
+    body.position.y += (poseWeight * (chairTop + 0.062 - thighHeight) - body.position.y) * (still ? 1 : 1 - Math.exp(-dt * 14))
     if (mode === 'sit_nap') {
       bones.Head.rotation.x += (0.52 + Math.sin(elapsed * 1.6) * 0.025) * poseWeight
     }
@@ -152,7 +160,7 @@ function createSkinnedAvatar(root, { asset, profile }) {
     const handsOnProp = mode === 'sit_work' || mode === 'sit_game'
     if (!handsOnProp && poseWeight < 0.003) return
     root.updateWorldMatrix(true, false)
-    const weight = Math.min(1, elapsedInPose * 5)
+    const weight = still ? 1 : Math.min(1, elapsedInPose * 5)
     for (let i = 0; i < legs.length; i++) {
       const side = i * 2 - 1
       legs[i]?.(side * 0.104, 0.086, couch ? 0.36 : 0.29, 0, 0, 1, -side * 0.04, poseWeight)
@@ -215,7 +223,7 @@ export function createCharacterRig(role, getAvatar, initialModel) {
   return {
     root,
     setModel,
-    applyPose: (mode, t, dt) => body?.update(mode, t, dt),
+    applyPose: (mode, t, dt, still) => body?.update(mode, t, dt, still),
     dispose() {
       requestVersion++
       body?.dispose()
@@ -329,14 +337,14 @@ export function createDirectorController(scene, layout, getAvatar) {
     return curY > 1.85 ? OFFICE_BOUNDS.upperY : 0
   }
 
-  function step(dt, forward, strafe, cameraYaw, elapsed) {
+  function step(dt, forward, strafe, cameraYaw, elapsed, reduceMotion) {
     state.moving = false
     if (forward !== 0 || strafe !== 0) {
       state.walkQueue.length = 0
     }
     if (state.coffeeTimer > 0) {
       state.coffeeTimer = Math.max(0, state.coffeeTimer - dt)
-      rig.applyPose('coffee', elapsed, dt)
+      rig.applyPose('coffee', elapsed, dt, reduceMotion)
       if (forward === 0 && strafe === 0 && !state.walkQueue.length) return
       state.coffeeTimer = 0
     }
@@ -346,7 +354,7 @@ export function createDirectorController(scene, layout, getAvatar) {
       if (!wantsToStand || !standUp()) {
         rig.root.position.copy(state.sitSpot.pos)
         rig.root.rotation.y = state.sitSpot.rotY
-        rig.applyPose(state.sitSpot.pose || 'sit_idle', elapsed, dt)
+        rig.applyPose(state.sitSpot.pose || 'sit_idle', elapsed, dt, reduceMotion)
         return
       }
     }
@@ -407,7 +415,7 @@ export function createDirectorController(scene, layout, getAvatar) {
     }
 
     rig.root.position.copy(state.pos)
-    rig.applyPose(state.moving ? 'walk' : 'stand', elapsed, dt)
+    rig.applyPose(state.moving ? 'walk' : 'stand', elapsed, dt, reduceMotion && !state.moving)
   }
 
   function walkTo(point) {
@@ -608,7 +616,7 @@ export function createAgentManager(scene, layout, getAvatar) {
     })
   }
 
-  function step(dt, elapsed) {
+  function step(dt, elapsed, reduceMotion) {
     let movieActive = false
     let gameActive = false
     let coffeeActive = false
@@ -616,6 +624,20 @@ export function createAgentManager(scene, layout, getAvatar) {
     for (const entry of agents.values()) {
       const { info, station, rig } = entry
       const status = info.status
+
+      if (reduceMotion) {
+        if (entry.activity !== 'still') {
+          releaseClaims(entry.id)
+          entry.activity = 'still'
+          entry.path.length = 0
+          entry.pos.copy(station.seatPos)
+          rig.root.position.copy(entry.pos)
+          rig.root.rotation.y = station.seatRotY
+        }
+        rig.applyPose(status === 'working' ? 'sit_work' : 'sit_idle', elapsed, dt, true)
+        entry.sceneActivityLabel = info.statusText || 'Chưa có tín hiệu'
+        continue
+      }
 
       if (status === 'idle') {
         entry.leisureTimer -= dt

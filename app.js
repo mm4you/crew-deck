@@ -43,6 +43,7 @@ let graphicsDraft = null
 let graphicsSave = Promise.resolve()
 let monitorStatus = { phase: 'loading' }
 let latestBoardFile = null
+let targetOptionsKey = ''
 
 const monitoredPanels = {
   overview: 'tổng quan theo dõi',
@@ -137,6 +138,12 @@ function updateDirectorDisplays(name) {
 function syncTargetSwitcher(next) {
   const select = $('target-select')
   const prev = next.activeTargetId || 'overview'
+  const key = JSON.stringify(next.targets.map(t => [t.id, t.kind, t.name, t.paused]))
+  if (key === targetOptionsKey) {
+    if (select.value !== prev) select.value = prev
+    return
+  }
+  targetOptionsKey = key
   const opts = [new Option('Tổng quan mục tiêu', 'overview')]
   for (const t of next.targets) {
     const kindPrefix = t.kind === 'repo' ? 'Repo' : t.kind === 'session' ? 'Phiên' : 'Agent'
@@ -149,6 +156,7 @@ function syncTargetSwitcher(next) {
 
 function renderOverview(next) {
   const wrap = $('overview-targets')
+  const focusedTargetId = wrap.contains(document.activeElement) ? document.activeElement.dataset.targetId : null
   $('overview-metric-targets').textContent = String(next.targets.length)
   $('overview-metric-agents').textContent = String(next.sceneAgents.filter(agent => agent.status === 'working').length)
   $('overview-metric-files').textContent = String(next.targets.reduce((count, target) =>
@@ -165,6 +173,8 @@ function renderOverview(next) {
       ...next.targets.map(t => {
         const card = el('button', '', `target-card${next.activeTargetId === t.id ? ' active' : ''}`)
         card.type = 'button'
+        card.dataset.targetId = t.id
+        card.setAttribute('aria-pressed', String(next.activeTargetId === t.id))
         const top = el('div', '', 'card-top')
         const pill = statusPillInfo(t)
         top.append(el('strong', t.name), el('span', pill.text, `pill ${pill.cls}`))
@@ -178,6 +188,11 @@ function renderOverview(next) {
         return card
       }),
     )
+  }
+  if (focusedTargetId) {
+    const sameCard = [...wrap.querySelectorAll('button')].find(button => button.dataset.targetId === focusedTargetId)
+    const focusTarget = sameCard || $('inspect-close')
+    focusTarget.focus({ preventScroll: true })
   }
 
   const recent = (next.filtered?.events || []).slice(0, 12)
@@ -1032,11 +1047,13 @@ function mountTargetWizard(container, { onAdded } = {}) {
   let providerId = 'codex'
   let sessionsCache = []
   let selectedSessionId = ''
+  let sessionRequest = 0
 
   const root = el('div', '', 'target-wizard')
   const tabs = el('div', '', 'choice-tabs')
   const body = el('div', '', 'wizard-body')
   const errLine = el('p', '', 'form-error')
+  errLine.setAttribute('role', 'status')
 
   const tabDefs = [
     ['repo', 'Repo trên máy', 'Chọn thư mục Git bất kỳ'],
@@ -1044,30 +1061,31 @@ function mountTargetWizard(container, { onAdded } = {}) {
     ['session', 'Phiên làm việc', 'Chọn phiên cụ thể từ nguồn'],
   ]
 
-  function renderTabs() {
-    tabs.replaceChildren(
-      ...tabDefs.map(([id, title, sub]) => {
-        const b = el('button', '', 'choice-tab')
-        b.type = 'button'
-        b.setAttribute('aria-pressed', String(mode === id))
-        b.append(el('strong', title), el('span', sub))
-        b.addEventListener('click', () => {
-          mode = id
-          errLine.textContent = ''
-          renderTabs()
-          renderBody()
-        })
-        return b
-      }),
-    )
+  for (const [id, title, sub] of tabDefs) {
+    const button = el('button', '', 'choice-tab')
+    button.type = 'button'
+    button.setAttribute('aria-pressed', String(mode === id))
+    button.append(el('strong', title), el('span', sub))
+    button.addEventListener('click', () => {
+      if (id === mode) return
+      mode = id
+      errLine.textContent = ''
+      for (const tab of tabs.children) tab.setAttribute('aria-pressed', String(tab === button))
+      renderBody()
+    })
+    tabs.append(button)
   }
 
   async function loadSessions(rootPath) {
     const listWrap = body.querySelector('.session-list')
     if (!listWrap) return
+    const request = ++sessionRequest
+    sessionsCache = []
+    selectedSessionId = ''
     listWrap.replaceChildren(el('p', 'Đang quét danh sách phiên cục bộ…', 'muted-meta'))
     try {
       const data = await apiJson(`/api/sessions?provider=${encodeURIComponent(providerId)}&rootPath=${encodeURIComponent(rootPath || '')}`)
+      if (request !== sessionRequest || !listWrap.isConnected) return
       sessionsCache = data.sessions || []
       if (!sessionsCache.length) {
         listWrap.replaceChildren(el('p', 'Chưa tìm thấy phiên nào ở thư mục nguồn này.', 'empty'))
@@ -1096,6 +1114,7 @@ function mountTargetWizard(container, { onAdded } = {}) {
         }),
       )
     } catch (err) {
+      if (request !== sessionRequest || !listWrap.isConnected) return
       listWrap.replaceChildren(el('p', err.message, 'form-error'))
     }
   }
@@ -1172,14 +1191,18 @@ function mountTargetWizard(container, { onAdded } = {}) {
     const pInfoBox = el('div', '', 'wizard-info')
     const rootInput = el('input')
     rootInput.type = 'text'
+    rootInput.id = `${container.id}-source-root`
     rootInput.placeholder = 'Để trống để dùng thư mục mặc định chính thức trên máy'
+    if (mode === 'session') rootInput.addEventListener('change', () => loadSessions(rootInput.value))
 
     const bindSelect = el('select')
+    bindSelect.id = `${container.id}-bound-repo`
     bindSelect.append(new Option('Tự gắn nếu nguồn xác nhận được cwd (mặc định)', ''))
     for (const r of repos) bindSelect.append(new Option(`Gắn với repo: ${r.name}`, r.id))
 
     const testOut = el('div', '', 'test-result')
     testOut.hidden = true
+    testOut.setAttribute('role', 'status')
 
     function updateProviderInfo() {
       const p = providers.find(x => x.provider === providerId) || providers[0]
@@ -1266,16 +1289,17 @@ function mountTargetWizard(container, { onAdded } = {}) {
     body.append(pPills, pInfoBox)
     if (mode === 'session') body.append(sessionContainer)
     const rootLabel = el('label', 'Thư mục nguồn tùy chỉnh (không bắt buộc)', 'field-hint')
+    rootLabel.htmlFor = rootInput.id
     rootLabel.style.display = 'block'
     rootLabel.style.marginTop = '8px'
     const bindLabel = el('label', 'Gắn với Repo (có thể để trống và gắn sau)', 'field-hint')
+    bindLabel.htmlFor = bindSelect.id
     bindLabel.style.display = 'block'
     bindLabel.style.marginTop = '8px'
     body.append(rootLabel, rootInput, bindLabel, bindSelect, actionRow, testOut)
     updateProviderInfo()
   }
 
-  renderTabs()
   renderBody()
   root.append(tabs, body, errLine)
   container.replaceChildren(root)
@@ -1331,6 +1355,10 @@ async function finishOnboarding(allowBlank) {
 
 $('onboarding-finish').addEventListener('click', () => finishOnboarding(false))
 $('onboarding-skip').addEventListener('click', () => finishOnboarding(true))
+$('onboarding-dialog').addEventListener('close', () => {
+  if (document.activeElement === document.body) $('target-select').focus({ preventScroll: true })
+})
+$('onboarding-dialog').addEventListener('cancel', () => updateDirectorDisplays(state?.settings?.directorName))
 
 function openAddTargetModal() {
   mountTargetWizard($('modal-target-form'), {
@@ -1347,6 +1375,9 @@ $('settings-add-target').addEventListener('click', () => {
   openAddTargetModal()
 })
 $('close-add-target').addEventListener('click', () => $('add-target-dialog').close())
+$('add-target-dialog').addEventListener('close', () => {
+  if (document.activeElement === document.body) $('quick-add-btn').focus({ preventScroll: true })
+})
 
 const desktopWindow = window.__TAURI__?.window?.getCurrentWindow?.()
 if (desktopWindow) {
@@ -1392,10 +1423,10 @@ $('settings-dialog').addEventListener('close', () => {
   if (document.activeElement === document.body) settingsOpener?.focus({ preventScroll: true })
   settingsOpener = null
 })
-$('settings-dialog').addEventListener('keydown', e => {
-  if (e.key !== 'Tab') return
-  const controls = [...e.currentTarget.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, [tabindex="0"]')]
-    .filter(control => control.getClientRects().length && getComputedStyle(control).visibility === 'visible')
+function cycleDialogFocus(e, dialog) {
+  const controls = [...dialog.querySelectorAll('button, input, select, textarea, summary, a[href], [tabindex]')]
+    .filter(control => control.tabIndex >= 0 && !control.matches(':disabled')
+      && control.getClientRects().length && getComputedStyle(control).visibility === 'visible')
   const first = controls[0]
   const last = controls.at(-1)
   const edge = e.shiftKey ? first : last
@@ -1404,7 +1435,7 @@ $('settings-dialog').addEventListener('keydown', e => {
     const destination = e.shiftKey ? last : first
     destination?.focus()
   }
-})
+}
 $('settings-dialog').querySelectorAll('[data-settings-section]').forEach(button => {
   button.addEventListener('click', () => {
     for (const item of $('settings-dialog').querySelectorAll('[data-settings-section]')) {
@@ -1507,7 +1538,7 @@ for (const rb of document.querySelectorAll('[data-rail]')) {
 }
 
 function showInspector(open, panel, trigger) {
-  if (open && $('inspector').hidden) returnFocusEl = trigger ?? document.activeElement
+  if (open && ($('inspector').hidden || trigger)) returnFocusEl = trigger ?? document.activeElement
   if (open) office?.stopWalking()
   $('inspector').hidden = !open
   selectPanel(panel || activePanel)
@@ -1525,17 +1556,22 @@ $('board-action').addEventListener('click', () => showInspector(true, 'git', $('
 $('interact-prompt').addEventListener('click', () => office?.interact())
 
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && !$('inspector').hidden && !document.querySelector('dialog[open]')) {
+  if (e.defaultPrevented || e.isComposing) return
+  const openDialog = document.querySelector('dialog[open]')
+  if (e.key === 'Tab' && openDialog) {
+    cycleDialogFocus(e, openDialog)
+    return
+  }
+  if (e.key === 'Escape' && !$('inspector').hidden && !openDialog) {
     showInspector(false)
     return
   }
-  if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === ',') {
     e.preventDefault()
     openSettings(document.activeElement === document.body ? $('settings-open') : document.activeElement)
     return
   }
-  const openDialog = document.querySelector('dialog[open]')
-  if (!e.ctrlKey && !e.altKey && !e.metaKey && !e.target.closest?.('input,textarea,select')) {
+  if (!e.ctrlKey && !e.altKey && !e.metaKey && !e.target.closest?.('input,textarea,select,[contenteditable]')) {
     if (office && !e.repeat && (!openDialog || openDialog === $('agent-chat'))
       && (e.code === 'KeyP' || (e.code === 'KeyM' && !$('office-computer').hidden))) {
       e.preventDefault()

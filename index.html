@@ -267,9 +267,9 @@
     </div>
     <div class="onboarding-body">
       <section class="onboarding-section">
-        <h3>Đặt tên nhân vật giám đốc</h3>
+        <h3 id="onboarding-name-label">Đặt tên nhân vật giám đốc</h3>
         <p class="field-hint">Tên hiển thị trên nhân vật bạn điều khiển và bảng tên phòng tầng trên.</p>
-        <input type="text" id="onboarding-director-name" maxlength="32" placeholder="Ví dụ: Khang, Minh, Lan…">
+        <input type="text" id="onboarding-director-name" maxlength="32" placeholder="Ví dụ: Khang, Minh, Lan…" aria-labelledby="onboarding-name-label" autofocus>
         <dl class="director-preview" aria-live="polite">
           <div><dt>Thẻ nhân vật</dt><dd id="director-tag-preview">Giám đốc</dd></div>
           <div><dt>Bảng tên phòng</dt><dd id="nameplate-preview">Phòng Giám đốc</dd></div>

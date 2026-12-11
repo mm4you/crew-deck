@@ -1290,11 +1290,14 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     texture.needsUpdate = true
   }
 
-  let lastTvTick = -1
-  function updateAmbientScreens(seconds, movieActive, gameActive, coffeeActive) {
+  let lastTvFrame = ''
+  function updateAmbientScreens(seconds, movieActive, gameActive, coffeeActive, reduceMotion = false) {
+    if (reduceMotion) seconds = 0
     // Steam animation at coffee machine
     for (let i = 0; i < steamPuffs.length; i++) {
       const p = steamPuffs[i]
+      p.visible = !reduceMotion
+      if (reduceMotion) continue
       const phase = ((seconds * (coffeeActive ? 1.4 : 0.5) + i * 0.25) % 1)
       p.position.y = phase * 0.34
       p.position.x = Math.sin(seconds * 2 + i) * 0.02
@@ -1303,9 +1306,9 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     steamMat.opacity = coffeeActive ? 0.55 : 0.16
     coffeeLed.color.setHex(coffeeActive ? 0x5be3bd : 0xffb95e)
 
-    const tick = Math.floor(seconds * 4)
-    if (tick === lastTvTick) return
-    lastTvTick = tick
+    const frame = `${Math.floor(seconds * 4)}:${movieActive}:${gameActive}`
+    if (frame === lastTvFrame) return
+    lastTvFrame = frame
 
     // Lounge Movie TV canvas
     {
@@ -1387,10 +1390,10 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     return doorEntry.open
   }
 
-  function updateDoors(dt) {
+  function updateDoors(dt, immediate = false) {
     for (const d of doors) {
       const target = d.open ? d.openAngle : d.closedAngle
-      d.pivot.rotation.y = THREE.MathUtils.lerp(d.pivot.rotation.y, target, Math.min(1, dt * 8))
+      d.pivot.rotation.y = immediate ? target : THREE.MathUtils.lerp(d.pivot.rotation.y, target, Math.min(1, dt * 8))
     }
   }
 

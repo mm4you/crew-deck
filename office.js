@@ -154,6 +154,7 @@ export async function mountOffice(container, callbacks) {
   let fpsFrames = 0
   let fpsLastCheck = performance.now()
   const movement = new Map()
+  let buttonStep = null
   const camera = new THREE.PerspectiveCamera(current.fov, 1, 0.08, 2200)
   const raycaster = new THREE.Raycaster()
   const projVec = new THREE.Vector3()
@@ -339,7 +340,7 @@ export async function mountOffice(container, callbacks) {
 
     const agentsWalking = agentManager.hasWalkingAgents()
     const camMoving = current.pos.distanceToSquared(aim.pos) > 0.0005 || Math.abs(current.yaw - aim.yaw) > 0.001 || Math.abs(current.pitch - aim.pitch) > 0.001
-    const activeInteraction = movement.size > 0 || director.state.moving || director.state.walkQueue.length > 0 || drag !== null || camMoving || agentsWalking
+    const activeInteraction = movement.size > 0 || buttonStep || director.state.moving || director.state.walkQueue.length > 0 || drag !== null || camMoving || agentsWalking
     if (activeInteraction) markActive()
 
     idleThrottled = now - lastActiveAt > 2500
@@ -351,6 +352,7 @@ export async function mountOffice(container, callbacks) {
     const dt = Math.min((now - (prevTime || now - 16)) / 1000, 0.065)
     prevTime = now
     const elapsed = now / 1000
+    const reduce = reducedMotion.matches
     frameCounter++
     fpsFrames++
     if (now - fpsLastCheck >= 1000) {
@@ -361,24 +363,29 @@ export async function mountOffice(container, callbacks) {
 
     // Movement input
     const dirs = new Set(movement.values())
+    if (buttonStep) {
+      dirs.add(buttonStep.direction)
+      buttonStep.remaining -= dt
+      if (buttonStep.remaining <= 0) buttonStep = null
+    }
     const forward = Number(dirs.has('forward')) - Number(dirs.has('back'))
     const strafe = Number(dirs.has('right')) - Number(dirs.has('left'))
     if (forward !== 0 || strafe !== 0) {
       followMode = true
     }
 
-    director.step(dt, forward, strafe, aim.yaw, elapsed)
+    director.step(dt, forward, strafe, aim.yaw, elapsed, reduce)
     if (director.state.walkQueue.length) {
       const targetPt = director.state.walkQueue[director.state.walkQueue.length - 1]
       walkRing.position.set(targetPt.x, targetPt.y + 0.025, targetPt.z)
-      walkRing.scale.setScalar(1 + Math.sin(elapsed * 6) * 0.1)
+      walkRing.scale.setScalar(reduce ? 1 : 1 + Math.sin(elapsed * 6) * 0.1)
       walkRing.visible = true
     } else {
       walkRing.visible = false
     }
-    const ambient = agentManager.step(dt, elapsed)
-    layout.updateDoors(dt)
-    layout.updateAmbientScreens(elapsed, ambient.movieActive, ambient.gameActive, ambient.coffeeActive || director.state.coffeeTimer > 0)
+    const ambient = agentManager.step(dt, elapsed, reduce)
+    layout.updateDoors(dt, reduce)
+    layout.updateAmbientScreens(elapsed, ambient.movieActive, ambient.gameActive, ambient.coffeeActive || director.state.coffeeTimer > 0, reduce)
 
     if (followMode) {
       const headPos = director.state.pos.clone().add(new THREE.Vector3(0, 1.56, 0))
@@ -387,7 +394,7 @@ export async function mountOffice(container, callbacks) {
       aim.pos.copy(desiredCam)
     }
 
-    const blend = reducedMotion.matches ? 1 : 1 - Math.exp(-dt * 12)
+    const blend = reduce ? 1 : 1 - Math.exp(-dt * 12)
     current.pos.lerp(aim.pos, blend)
     current.yaw = THREE.MathUtils.lerp(current.yaw, aim.yaw, blend)
     current.pitch = THREE.MathUtils.lerp(current.pitch, aim.pitch, blend)
@@ -399,7 +406,7 @@ export async function mountOffice(container, callbacks) {
     camera.fov = current.fov + (narrow ? (viewName === 'board' ? 18 : 12) : 0)
     camera.updateProjectionMatrix()
 
-    if (!reducedMotion.matches && !suspendedWater && (!idleThrottled || frameCounter % 2 === 0)) {
+    if (!reduce && !suspendedWater && (!idleThrottled || frameCounter % 2 === 0)) {
       saigon.frame(elapsed)
     }
 
@@ -424,6 +431,11 @@ export async function mountOffice(container, callbacks) {
   function startWalking(key, direction) {
     markActive()
     movement.set(key, direction)
+  }
+
+  function stopWalking() {
+    movement.clear()
+    buttonStep = null
   }
 
   function interact() {
@@ -463,10 +475,10 @@ export async function mountOffice(container, callbacks) {
   }
 
   document.addEventListener('keydown', event => {
-    if (event.target.closest?.('textarea,input,select,[contenteditable]') || document.querySelector('dialog[open]')) {
+    if (event.defaultPrevented || event.isComposing || event.target.closest?.('textarea,input,select,[contenteditable]') || document.querySelector('dialog[open]')) {
       return
     }
-    if ((event.code === 'KeyE' || event.key === 'e' || event.key === 'E') && !event.ctrlKey && !event.metaKey) {
+    if ((event.code === 'KeyE' || event.key === 'e' || event.key === 'E') && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey) {
       if (currentNearest) {
         event.preventDefault()
         interact()
@@ -474,15 +486,15 @@ export async function mountOffice(container, callbacks) {
       return
     }
     const dir = KEY_DIRS[event.code]
-    if (!dir || event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented) return
+    if (!dir || event.ctrlKey || event.altKey || event.metaKey) return
     if (document.querySelector('#inspector:not([hidden])')) return
     event.preventDefault()
     startWalking(event.code, dir)
   })
   document.addEventListener('keyup', event => movement.delete(event.code))
-  window.addEventListener('blur', () => movement.clear())
+  window.addEventListener('blur', stopWalking)
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) movement.clear()
+    if (document.hidden) stopWalking()
   })
 
   if (movePad) {
@@ -495,6 +507,11 @@ export async function mountOffice(container, callbacks) {
       for (const evt of ['pointerup', 'pointercancel', 'lostpointercapture']) {
         btn.addEventListener(evt, e => movement.delete(e.pointerId))
       }
+      btn.addEventListener('click', e => {
+        if (e.detail !== 0) return
+        buttonStep = { direction: btn.dataset.move, remaining: 0.16 }
+        markActive()
+      })
     }
   }
 
@@ -589,7 +606,7 @@ export async function mountOffice(container, callbacks) {
     markActive()
     viewName = name
     followMode = false
-    movement.clear()
+    stopWalking()
     const p = poseFromView(view)
     aim = p
     if (view.directorPos) {
@@ -643,12 +660,14 @@ export async function mountOffice(container, callbacks) {
     programs: renderer.info.programs?.length || 0,
     agentsCount: agentManager.getAgentStates().length,
     directorFloor: director.state.floor,
+    directorPosition: director.state.pos.toArray(),
     cameraPosition: camera.position.toArray(),
     ...graphics,
     renderPixelRatio: renderer.getPixelRatio(),
     fpsLimit: graphics.fps,
     nightMode,
     idleThrottled,
+    reducedMotion: reducedMotion.matches,
     fps: measuredFps,
   })
 
@@ -666,7 +685,7 @@ export async function mountOffice(container, callbacks) {
     setSuspendedWater(flag) {
       suspendedWater = Boolean(flag)
     },
-    stopWalking: () => movement.clear(),
+    stopWalking,
     dispose() {
       if (rafId) cancelAnimationFrame(rafId)
       renderer.dispose()
