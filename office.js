@@ -159,6 +159,8 @@ export async function mountOffice(container, callbacks) {
   let followMode = false
   const pendingBlinds = new Set()
   let nextMeetingDisplayUpdate = 0
+  let nextCasterCheck = 0
+  let characterShadowUpdates = 0
   let current = poseFromView(VIEWPOINTS.entrance)
   let aim = poseFromView(VIEWPOINTS.entrance)
   let followDistance = 2.35
@@ -501,6 +503,15 @@ export async function mountOffice(container, callbacks) {
       walkRing.visible = false
     }
     const ambient = agentManager.step(dt, elapsed, reduce)
+    // Sample movement independently of frame rate. A final check catches the resting pose.
+    if (renderer.shadowMap.enabled && now >= nextCasterCheck) {
+      nextCasterCheck = now + 1000 / 12
+      const directorChanged = director.rig.consumeShadowChange()
+      if (agentManager.consumeShadowChange() || directorChanged) {
+        renderer.shadowMap.needsUpdate = true
+        characterShadowUpdates++
+      }
+    }
     layout.updateDoors(dt, reduce)
     if (layout.updateBlinds(dt, reduce)) renderer.shadowMap.needsUpdate = true
     if (now >= nextMeetingDisplayUpdate) {
@@ -867,6 +878,7 @@ export async function mountOffice(container, callbacks) {
 
   window.__crewdeckPerf = () => ({
     drawCalls: renderer.info.render.calls,
+    characterShadowUpdates,
     triangles: renderer.info.render.triangles,
     geometries: renderer.info.memory.geometries,
     textures: renderer.info.memory.textures,

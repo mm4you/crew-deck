@@ -332,6 +332,11 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       renderStats[name] = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }
     }
     if (roomPreview === 'meeting-sun') {
+      const rig = createCharacterRig('director', assets.getAvatar)
+      await rig.setModel()
+      rig.applyPose('stand', 0, 0, true)
+      rig.root.rotation.y = -Math.PI / 2
+      scene.add(rig.root)
       const sample = document.createElement('canvas')
       sample.width = 1120
       sample.height = 720
@@ -349,6 +354,7 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
         renderer.shadowMap.enabled = quality === 'high'
         layout.setGraphics(quality, renderer.shadowMap.enabled ? 1536 : 0)
         layout.setNight(false)
+        rig.root.visible = false
         for (const [hour, minute, level] of [[7, 0, 0], [7, 0, 1], [12, 0, 0], [16, 0, 0]]) {
           layout.updateSun(Date.UTC(2026, 2, 21, hour - 7, minute))
           layout.setBlind('meeting', level)
@@ -358,6 +364,36 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
           ctx.drawImage(renderer.domElement, 0, 0, sample.width, sample.height)
           renderStats[name].table = meanBrightness(550, 423, 130, 35)
           renderStats[name].rug = meanBrightness(675, 552, 160, 100)
+        }
+        if (quality === 'high') {
+          layout.updateSun(Date.UTC(2026, 2, 21, 0, 0))
+          rig.root.visible = true
+          for (const [label, z, level] of [['left', -4.3, 0], ['right', -5.3, 0], ['closed', -5.3, 1]]) {
+            rig.root.position.set(-7.9, 0, z)
+            layout.setBlind('meeting', level)
+            layout.updateBlinds(0, true)
+            const name = 'person-' + label
+            const casters = []
+            rig.root.traverse(node => { if (node.castShadow) casters.push(node) })
+            for (const node of casters) node.castShadow = false
+            camera.position.set(-12.96, 2.18, -2.25)
+            camera.lookAt(-8.8, 1.02, -4.95)
+            renderer.render(scene, camera)
+            ctx.drawImage(renderer.domElement, 0, 0, sample.width, sample.height)
+            const baseline = ctx.getImageData(0, 0, sample.width, sample.height).data
+            for (const node of casters) node.castShadow = true
+            capture(name, camera.position.toArray(), [-8.8, 1.02, -4.95])
+            ctx.drawImage(renderer.domElement, 0, 0, sample.width, sample.height)
+            const lit = ctx.getImageData(0, 0, sample.width, sample.height).data
+            let pixels = 0, sumX = 0
+            // Only count the foreground to exclude self-shadow on the avatar.
+            for (let i = 4 * 475 * sample.width; i < lit.length; i += 4) {
+              if (baseline[i] - lit[i] < 3) continue
+              pixels++
+              sumX += (i / 4) % sample.width
+            }
+            renderStats[name].shadow = { pixels, centerX: pixels ? Math.round(sumX / pixels) : null }
+          }
         }
       }
       return { shots, results: renderStats }
@@ -1153,11 +1189,12 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
         Math.random = () => destination.choice
         await assets.getAvatar({ role: 'codex' })
         let elapsed = 0
-        const route = { desk, destination: destination.name, walkingFrames: 0, collisions: 0 }
+        const route = { desk, destination: destination.name, walkingFrames: 0, collisions: 0, shadowUpdates: 0 }
         function runUntil(label, outbound) {
           for (let frame = 0; frame < 1800; frame++) {
             elapsed += 0.02
             manager.step(0.02, elapsed, false)
+            if (frame % 5 === 0 && manager.consumeShadowChange()) route.shadowUpdates++
             const { pos, speed, sceneActivityLabel } = manager.getAgentStates()[0]
             if (sceneActivityLabel === label) return true
             if (speed <= 0.05 || sceneActivityLabel !== 'Đang di chuyển trong văn phòng') continue
@@ -1179,7 +1216,11 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
         route.returned = route.arrived && runUntil('Đang làm việc tại bàn', false)
           && manager.getAgentStates()[0].pos.distanceTo(layout.stations[desk].seatPos) < 0.035
         results.push(route)
+        manager.consumeShadowChange()
         manager.syncAgents([])
+        if (!manager.consumeShadowChange() || manager.consumeShadowChange() || route.shadowUpdates < 2) {
+          throw Error('Agent movement or removal failed to invalidate shadows')
+        }
       }
     } finally {
       Math.random = originals
@@ -2107,6 +2148,33 @@ try {
     await writeFile(new URL('verify-titlebar.json', output), JSON.stringify({ ...metrics, calls, restoreIconVerified: true }, null, 2) + '\n')
     return
   }
+  if (prefix === 'shadow-motion') {
+    await waitFor('window.__crewdeckPerf && !document.querySelector("#views")?.hidden', 'office ready')
+    const sample = () => evaluate(`(() => {
+      const { directorPosition, characterShadowUpdates, shadowSize, quality, agentsCount } = window.__crewdeckPerf()
+      return { directorPosition, characterShadowUpdates, shadowSize, quality, agentsCount, time: performance.now() }
+    })()`)
+    const key = type => send('Input.dispatchKeyEvent', { type, key: 'w', code: 'KeyW', windowsVirtualKeyCode: 87 })
+    await evaluate('document.querySelector("#inspect-close").click(); document.activeElement.blur()')
+    await new Promise(r => setTimeout(r, 800))
+    const start = await sample()
+    try {
+      await key('keyDown')
+      await new Promise(r => setTimeout(r, 850))
+    } finally {
+      await key('keyUp')
+    }
+    await new Promise(r => setTimeout(r, 900))
+    const stop = await sample()
+    await new Promise(r => setTimeout(r, 800))
+    const idle = await sample()
+    const result = { start, stop, idle }
+    await writeFile(new URL('verify-shadow-motion.json', output), JSON.stringify(result, null, 2) + '\n')
+    if (!start.shadowSize || !(stop.characterShadowUpdates > start.characterShadowUpdates + 1)
+      || idle.characterShadowUpdates !== stop.characterShadowUpdates
+      || Math.hypot(...stop.directorPosition.map((v, i) => v - start.directorPosition[i])) < 0.1) throw Error(JSON.stringify(result))
+    return
+  }
   if (prefix === 'lighting-app') {
     await waitFor(`window.__crewdeckFocusPose && !document.querySelector('#views')?.hidden`, 'lighting scene ready')
     const { nightMode: originalNight, quality } = await evaluate(`window.__crewdeckPerf()`)
@@ -2946,6 +3014,18 @@ try {
     if (prefix === 'lobby-after') {
       const lobby = preview.results.lobby
       if (!lobby?.flushAtThreshold || !lobby.walkableFloor || !lobby.pairedLeaves || lobby.elevatorSurrounds !== 2) throw new Error(`Lobby setup is incomplete: ${JSON.stringify(lobby)}`)
+    }
+    if (prefix === 'meeting-sun-after') {
+      const stats = preview.results
+      const [left, right, closed] = ['person-left', 'person-right', 'person-closed'].map(name => stats[name].shadow)
+      if (Math.min(left.pixels, right.pixels) < 100 || Math.abs(left.centerX - right.centerX) < 20 || closed.pixels >= right.pixels) {
+        throw Error('Meeting room shadow failed to follow the director or respond to the blind')
+      }
+      for (const quality of ['high', 'performance']) {
+        for (const surface of ['table', 'rug']) {
+          if (!(stats[quality + '-7-0'][surface] > stats[quality + '-7-1'][surface])) throw Error(quality + ' blind did not shade ' + surface)
+        }
+      }
     }
     if (prefix === 'lighting-after' && !Object.values(preview.results.behavior).every(Boolean)) {
       throw new Error(`Window light mode did not follow the scene: ${JSON.stringify(preview.results.behavior)}`)

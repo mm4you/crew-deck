@@ -465,16 +465,31 @@ export function createCharacterRig(role, getAvatar, initialModel, initialAppeara
       const next = createSkinnedAvatar(root, avatar, appearance)
       body?.dispose()
       body = next
+      shadowDirty = true
       shadow.visible = true
     }).catch(error => console.warn('CrewDeck avatar:', error.message))
     return pending
   }
+  const shadowPosition = new THREE.Vector3()
+  let shadowYaw, shadowPose, pose
+  let shadowDirty = true
   setModel(initialModel, initialAppearance)
 
   return {
     root,
     setModel,
-    applyPose: (mode, t, dt, still, moveSpeed = null) => body?.update(mode, t, dt, still, moveSpeed),
+    applyPose(mode, t, dt, still, moveSpeed = null) {
+      pose = mode
+      body?.update(mode, t, dt, still, moveSpeed)
+    },
+    consumeShadowChange() {
+      if (!shadowDirty && shadowPose === pose && shadowPosition.equals(root.position) && Math.abs(shadowYaw - root.rotation.y) < 0.01) return false
+      shadowPosition.copy(root.position)
+      shadowYaw = root.rotation.y
+      shadowPose = pose
+      shadowDirty = false
+      return true
+    },
     reach: (target, weight) => body?.reach(target, weight),
     getWalkTelemetry: () => body?.getWalkTelemetry?.() ?? { walkScale: 1, walkRefSpeed: 1 },
     dispose() {
@@ -964,6 +979,7 @@ export function createDirectorController(scene, layout, getAvatar) {
 }
 
 export function createAgentManager(scene, layout, getAvatar) {
+  let removedCaster = false
   const agents = new Map()
   const walkingLayout = { colliders: [...layout.colliders, ...layout.agentFurniture] }
   const leisureClaims = {
@@ -1044,6 +1060,7 @@ export function createAgentManager(scene, layout, getAvatar) {
         item.rig.dispose()
         scene.remove(item.rig.root)
         agents.delete(id)
+        removedCaster = true
       }
     }
 
@@ -1340,5 +1357,11 @@ export function createAgentManager(scene, layout, getAvatar) {
     step,
     getAgentStates,
     hasWalkingAgents,
+    consumeShadowChange() {
+      let changed = removedCaster
+      removedCaster = false
+      for (const agent of agents.values()) if (agent.rig.consumeShadowChange()) changed = true
+      return changed
+    },
   }
 }
