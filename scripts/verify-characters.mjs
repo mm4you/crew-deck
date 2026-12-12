@@ -442,6 +442,58 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       }
       return { shots, results: renderStats }
     }
+    if (roomPreview === 'blind-perf') {
+      const { buildSaigon } = await import('/saigon.js')
+      const city = buildSaigon(scene, layout.sunlightDirection)
+      const gl = renderer.getContext()
+      const debug = gl.getExtension('WEBGL_debug_renderer_info')
+      const results = { gpu: debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL), viewport: [1120, 720] }
+      camera.far = 2200
+      camera.updateProjectionMatrix()
+      camera.position.set(-5.6, 5.42, -1.62)
+      camera.lookAt(8.75, 4.72, -4.63)
+      layout.setNight(false)
+      layout.updateSun(Date.UTC(2026, 2, 21, 0))
+      city.setNight(false)
+      renderer.shadowMap.autoUpdate = false
+      // Count the reflection pass as well as the main camera.
+      renderer.info.autoReset = false
+      const ids = Object.keys(layout.getBlindLevels()).filter(id => id !== 'meeting')
+      if (ids.length !== 10) throw Error('Missing facade blinds')
+      for (const [quality, size, water] of [['performance', 0, 'static'], ['balanced', 1024, 'waves'], ['high', 1536, 'reflections']]) {
+        layout.setGraphics(quality, size)
+        city.setWaterMode(water)
+        renderer.shadowMap.enabled = Boolean(size)
+        renderer.shadowMap.needsUpdate = true
+        const intervals = [], submit = [], warmup = []
+        let previous, calls = 0, triangles = 0
+        // Exercise both hidden and visible fabric before timing repeated movements.
+        for (let frame = -120; frame < 240; frame++) {
+          await new Promise(resolve => requestAnimationFrame(resolve))
+          if (gl.isContextLost()) throw Error('WebGL context lost during ' + quality)
+          const now = performance.now()
+          if (frame % 60 === 0) for (const id of ids) layout.setBlind(id, frame % 120 === 0 ? 1 : 0)
+          if (layout.updateBlinds(1 / 60)) renderer.shadowMap.needsUpdate = true
+          city.frame((frame + 120) / 60)
+          renderer.info.reset()
+          renderer.render(scene, camera)
+          if (frame >= 0) {
+            intervals.push(now - previous)
+            submit.push(performance.now() - now)
+            calls += renderer.info.render.calls
+            triangles += renderer.info.render.triangles
+          } else if (previous !== undefined) warmup.push(now - previous)
+          previous = now
+        }
+        const mean = values => values.reduce((a, b) => a + b, 0) / values.length
+        intervals.sort((a, b) => a - b)
+        results[quality] = {
+          frames: intervals.length, warmupMaxMs: Math.max(...warmup), fps: 1000 / mean(intervals), p95ms: intervals[Math.ceil(intervals.length * 0.95) - 1],
+          maxMs: intervals.at(-1), meanSubmitMs: mean(submit), calls: calls / intervals.length, triangles: triangles / intervals.length,
+        }
+      }
+      return { shots, results }
+    }
     if (roomPreview === 'facade-blinds') {
       const { clampCameraPos, facadeClearance } = await import('/office.js')
       const { buildSaigon } = await import('/saigon.js')
@@ -2323,6 +2375,42 @@ try {
       })()`,
     })
     tauriDocHook = hook.identifier
+  }
+  if (/^blind-perf-(before|after)$/.test(prefix)) {
+    // Run one renderer. The baseline is the last office layout before batching.
+    const baseline = prefix.endsWith('-before')
+    const source = baseline
+      ? (await promisify(execFile)('git', ['show', '685ba19:office-layout.js'], { maxBuffer: 1024 * 1024 })).stdout
+      : await readFile(new URL('../office-layout.js', import.meta.url), 'utf8')
+    const served = new Set()
+    const intercept = async event => {
+      const { method, params } = JSON.parse(event.data)
+      if (method !== 'Fetch.requestPaused') return
+      const path = new URL(params.request.url).pathname
+      served.add(path)
+      await send('Fetch.fulfillRequest', {
+        requestId: params.requestId, responseCode: 200,
+        responseHeaders: [{ name: 'Content-Type', value: 'text/javascript; charset=utf-8' }],
+        body: Buffer.from(path === '/app.js' ? 'window.benchmarkOnly = true' : source).toString('base64'),
+      })
+    }
+    socket.addEventListener('message', intercept)
+    await send('Network.setCacheDisabled', { cacheDisabled: true })
+    await send('Fetch.enable', { patterns: ['/app.js', '/office-layout.js'].map(path => ({ urlPattern: new URL(path, devUrl).href })) })
+    try {
+      await send('Page.navigate', { url: devUrl })
+      await waitFor('window.benchmarkOnly && document.readyState === "complete"', 'isolated renderer')
+      const { results } = await evaluate(`(${preparePreview})(false,false,[],false,false,false,false,false,false,false,false,'blind-perf')`)
+      if (served.size !== 2) throw Error('Missing benchmark module')
+      results.source = baseline ? '685ba19' : 'workspace'
+      await writeFile(new URL('verify-' + prefix + '.json', output), JSON.stringify(results, null, 2) + '\n')
+    } finally {
+      await send('Fetch.disable')
+      socket.removeEventListener('message', intercept)
+      await send('Network.setCacheDisabled', { cacheDisabled: false })
+      await send('Page.reload', { ignoreCache: true })
+    }
+    return
   }
   await send('Page.navigate', { url: devUrl })
   if (tauriDocHook) await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: tauriDocHook })
