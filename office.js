@@ -77,6 +77,7 @@ export async function mountOffice(container, callbacks) {
     onAgentClick,
     onPromptChange,
     onDeskReach,
+    onBlindChange,
     onNotice,
     onLoadStage,
     graphicsSettings,
@@ -155,6 +156,7 @@ export async function mountOffice(container, callbacks) {
 
   let viewName = 'entrance'
   let followMode = false
+  const pendingBlinds = new Map()
   let current = poseFromView(VIEWPOINTS.entrance)
   let aim = poseFromView(VIEWPOINTS.entrance)
   let followDistance = 2.35
@@ -253,6 +255,9 @@ export async function mountOffice(container, callbacks) {
         let label = item.label
         if (item.type === 'door') {
           label = item.door.open ? (item.altLabel || item.label) : item.label
+        } else if (item.type === 'blind') {
+          const level = layout.getBlindLevel(item.blindId)
+          label = `${level === 0 ? 'Hạ nửa' : level === 0.5 ? 'Đóng' : 'Mở'} ${item.title}`
         }
         best = { kind: item.type, label, item }
       }
@@ -450,7 +455,7 @@ export async function mountOffice(container, callbacks) {
 
     const agentsWalking = agentManager.hasWalkingAgents()
     const camMoving = current.pos.distanceToSquared(aim.pos) > 0.0005 || Math.abs(current.yaw - aim.yaw) > 0.001 || Math.abs(current.pitch - aim.pitch) > 0.001
-    const activeInteraction = movement.size > 0 || buttonStep || director.state.moving || director.state.seatMotion || director.state.walkQueue.length > 0 || drag !== null || camMoving || agentsWalking
+    const activeInteraction = movement.size > 0 || buttonStep || director.state.moving || director.state.seatMotion || director.state.walkQueue.length > 0 || drag !== null || camMoving || agentsWalking || layout.hasMovingBlinds()
     if (activeInteraction) markActive()
 
     idleThrottled = now - lastActiveAt > 2500
@@ -495,6 +500,7 @@ export async function mountOffice(container, callbacks) {
     }
     const ambient = agentManager.step(dt, elapsed, reduce)
     layout.updateDoors(dt, reduce)
+    layout.updateBlinds(dt, reduce)
     layout.updateAmbientScreens(elapsed, ambient.gameActive, ambient.coffeeActive || director.state.coffeeTimer > 0, reduce)
 
     if (followMode) {
@@ -580,6 +586,22 @@ export async function mountOffice(container, callbacks) {
       const opened = layout.toggleDoor(nearest.item.door)
       renderer.shadowMap.needsUpdate = true
       onNotice?.(opened ? 'Đã mở cửa kính.' : 'Đã đóng cửa kính.')
+      return true
+    }
+    if (nearest.kind === 'blind') {
+      const { blindId, title } = nearest.item
+      if (pendingBlinds.has(blindId)) return true
+      const previous = layout.getBlindLevel(blindId)
+      const next = previous === 1 ? 0 : previous + 0.5
+      pendingBlinds.set(blindId, next)
+      layout.setBlind(blindId, next)
+      markActive()
+      Promise.resolve(onBlindChange?.(blindId, next)).then(() => {
+        onNotice?.(`${next === 0 ? 'Đã mở' : next === 0.5 ? 'Đã hạ nửa' : 'Đã đóng'} ${title}.`)
+      }).catch(() => {
+        layout.setBlind(blindId, previous)
+        onNotice?.('Chưa lưu được vị trí rèm. Thử lại bằng phím E.')
+      }).finally(() => pendingBlinds.delete(blindId))
       return true
     }
     if (nearest.kind === 'coffee') {
@@ -779,6 +801,9 @@ export async function mountOffice(container, callbacks) {
     if (data.board) layout.updateBoard(data.board)
     if (Array.isArray(data.sceneAgents)) agentManager.syncAgents(data.sceneAgents)
     if (data.settings?.directorName) setDirectorName(data.settings.directorName)
+    for (const [id, level] of Object.entries(data.settings?.blinds ?? {})) {
+      if (!pendingBlinds.has(id)) layout.setBlind(id, level)
+    }
   }
 
   window.__crewdeckFocusPose = ({ pos, target, fov = 42 }) => {
@@ -820,6 +845,7 @@ export async function mountOffice(container, callbacks) {
       walking: a.walking,
     })),
     directorFloor: director.state.floor,
+    blinds: layout.getBlindLevels(),
     directorPosition: director.state.pos.toArray(),
     directorYaw: director.rig.root.rotation.y,
     directorSpeed: director.state.speed,

@@ -15,6 +15,7 @@ const DEFAULT_SETTINGS = {
   onboardingCompleted: false,
   activeTargetId: 'overview',
   nightMode: false,
+  blinds: {},
   qualityPreset: 'auto',
   graphicsFps: null,
   graphicsShadows: null,

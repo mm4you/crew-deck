@@ -263,6 +263,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   const colliders = []
   const interactables = []
   const doors = []
+  const blinds = new Map()
   const chairSpots = []
   const walkSurfaces = []
 
@@ -292,6 +293,58 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     const inlay = addBox(parent, surfaces.crewdeckEnamel, x, y, z, w, h, d, 0, false)
     inlay.name = 'crewdeck-enamel-accent'
     return inlay
+  }
+  const rollerWeave = canvasTexture(96, 96, (ctx, width, height) => {
+    ctx.fillStyle = '#b9b7a2'
+    ctx.fillRect(0, 0, width, height)
+    ctx.fillStyle = '#a9ad9a'
+    for (let x = 1; x < width; x += 4) ctx.fillRect(x, 0, 1, height)
+    ctx.fillStyle = 'rgba(244,237,210,0.31)'
+    for (let y = 1; y < height; y += 3) ctx.fillRect(0, y, width, 1)
+  }).texture
+  rollerWeave.wrapS = rollerWeave.wrapT = THREE.RepeatWrapping
+  rollerWeave.repeat.set(6, 7)
+  const blindFabric = new THREE.MeshStandardMaterial({ map: rollerWeave, roughness: 0.96, opacity: 0.86, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 })
+  function addRollerBlind(id, x, top, z, yaw, width, drop, pull = true) {
+    const roller = new THREE.Group()
+    roller.name = `${id}-roller`
+    roller.position.set(x, top, z)
+    roller.rotation.y = yaw
+    root.add(roller)
+    addBox(roller, surfaces.graphite, 0, 0, 0, width + 0.035, 0.102, 0.104, 0.011, false)
+    const cloth = addPlane(roller, blindFabric, 0, -0.063, 0.018, width - 0.035, 1)
+    cloth.name = 'roller-cloth'
+    cloth.renderOrder = 4
+    const rail = addBox(roller, surfaces.frame, 0, -0.069, 0.018, width - 0.025, 0.027, 0.034, 0.005, false)
+    if (pull) {
+      addBox(roller, surfaces.chrome, width / 2 - 0.037, -0.946, 0.041, 0.006, 1.80, 0.007, 0.002, false)
+      addBox(roller, surfaces.graphite, width / 2 - 0.037, -1.844, 0.041, 0.016, 0.050, 0.016, 0.004, false)
+    }
+    if (!blinds.has(id)) blinds.set(id, { target: 0, travel: 0, panels: [] })
+    blinds.get(id).panels.push({ cloth, rail, drop })
+    cloth.visible = false
+  }
+  function addBlindControl(id, title, x, z, radius = 0.95) {
+    interactables.push({ id: `${id}-blind-control`, blindId: id, type: 'blind', title, pos: vec(x, 0, z), floor: 0, radius })
+  }
+  function setBlind(id, level) {
+    const blind = blinds.get(id)
+    if (blind && [0, 0.5, 1].includes(level)) blind.target = level
+  }
+  function updateBlinds(dt, immediate = false) {
+    for (const blind of blinds.values()) {
+      const next = immediate || Math.abs(blind.travel - blind.target) < 0.004
+        ? blind.target : THREE.MathUtils.lerp(blind.travel, blind.target, 1 - Math.exp(-dt * 6.5))
+      if (next === blind.travel) continue
+      blind.travel = next
+      for (const { cloth, rail, drop } of blind.panels) {
+        const travel = drop * next
+        cloth.visible = travel > 0.003
+        cloth.scale.y = Math.max(0.003, travel)
+        cloth.position.y = -0.063 - travel / 2
+        rail.position.y = -0.069 - travel
+      }
+    }
   }
   function mountRoomSign(parent, x, y, z, yaw, width, height, section) {
     const mount = new THREE.Group()
@@ -387,6 +440,10 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     addBox(root, surfaces.frame, bx, upperY, back, neBayW, 0.14, 0.14)
     const pane = addPlane(root, surfaces.glass, bx, roofY / 2, back, neBayW - 0.06, roofY - 0.3)
     pane.renderOrder = 2
+    const id = `north-${i + 1}`
+    addRollerBlind(id, bx, upperY - 0.061, back + 0.102, 0, neBayW - 0.14, upperY - 0.24)
+    addRollerBlind(id, bx, roofY - 0.119, back + 0.102, 0, neBayW - 0.14, roofY - upperY - 0.24, false)
+    addBlindControl(id, `rèm kính bắc ${i + 1}`, bx, back + 0.66)
   }
   for (let i = 0; i <= neBayCount; i++) {
     addBox(root, surfaces.frame, 2.0 + i * neBayW, roofY / 2, back, 0.08, roofY, 0.15, 0, true)
@@ -406,6 +463,10 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     const pane = addPlane(root, surfaces.glass, right, roofY / 2, bz, eastBayW - 0.08, roofY - 0.3)
     pane.rotation.y = -Math.PI / 2
     pane.renderOrder = 2
+    const id = `east-${i + 1}`
+    addRollerBlind(id, right - 0.106, upperY - 0.061, bz, -Math.PI / 2, eastBayW - 0.18, upperY - 0.24)
+    addRollerBlind(id, right - 0.106, roofY - 0.119, bz, -Math.PI / 2, eastBayW - 0.18, roofY - upperY - 0.24, false)
+    addBlindControl(id, `rèm kính sông ${i + 1}`, right - 0.61, bz)
   }
 
   // South front wall with Main Entrance Opening (x: -1.8 .. 1.8)
@@ -1232,6 +1293,12 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   })
 
   mountRoomSign(root, -7.18, 1.73, -1.586, 0, 0.86, 0.28, 'PHÒNG HỌP')('Ba Son')
+  for (const z of [-6.25, -3.15]) addRollerBlind('meeting', -6.799, 3.255, z, Math.PI / 2, 2.96, 3.06)
+  for (const x of [-12.30, -10.10]) addRollerBlind('meeting', x, 3.255, -1.730, Math.PI, 2.08, 3.06)
+  addRollerBlind('meeting', -7.20, 3.255, -1.730, Math.PI, 0.865, 3.06)
+  addBox(root, surfaces.graphite, -6.763, 1.12, -2.70, 0.061, 0.173, 0.124, 0.014, false)
+  addEnamel(root, -6.801, 1.12, -2.70, 0.017, 0.076, 0.046)
+  addBlindControl('meeting', 'rèm phòng họp', -7.105, -2.70)
 
   const meetingTable = addBox(root, surfaces.walnut, -10.2, 0.74, -4.8, 3.2, 0.06, 1.35, 0.03)
   meetingTable.name = 'meeting-table'
@@ -2488,6 +2555,11 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     updateAmbientScreens,
     toggleDoor,
     updateDoors,
+    setBlind,
+    updateBlinds,
+    getBlindLevel: id => blinds.get(id)?.target ?? 0,
+    getBlindLevels: () => Object.fromEntries([...blinds].map(([id, blind]) => [id, { target: blind.target, travel: blind.travel }])),
+    hasMovingBlinds: () => [...blinds.values()].some(blind => blind.travel !== blind.target),
     setNight,
     setGraphics(quality, shadowSize) {
       hasShadowMap = Boolean(shadowSize)

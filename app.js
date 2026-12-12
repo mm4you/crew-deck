@@ -2157,6 +2157,11 @@ async function loadOffice() {
       onLoadStage: setSceneProgress,
       onBoardClick: () => showInspector(true, 'git', document.querySelector('[data-rail="git"]')),
       onTvClick: openLoungeTv,
+      onBlindChange: async (id, level) => {
+        const { settings } = await apiJson('/api/settings', { method: 'POST', body: JSON.stringify({ blinds: { [id]: level } }) })
+        if (settings.blinds?.[id] !== level) throw new Error('Vị trí rèm chưa được lưu.')
+        if (state) state.settings.blinds = { ...state.settings.blinds, [id]: level }
+      },
       onTvScreenTransform: showTvScreenFrame,
       onGraphicsQuality: quality => {
         tvLowGraphics = quality === 'performance'

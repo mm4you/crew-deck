@@ -712,6 +712,13 @@ export async function createCrewDeckServer({
       if (typeof body.onboardingCompleted === 'boolean') patch.onboardingCompleted = body.onboardingCompleted
       if (typeof body.activeTargetId === 'string') patch.activeTargetId = body.activeTargetId
       if (typeof body.nightMode === 'boolean') patch.nightMode = body.nightMode
+      if (Object.hasOwn(body, 'blinds')) {
+        if (!body.blinds || typeof body.blinds !== 'object' || Array.isArray(body.blinds)
+          || Object.entries(body.blinds).some(([id, level]) => !/^(meeting|north-[1-3]|east-[1-7])$/.test(id) || ![0, 0.5, 1].includes(level))) {
+          return send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ error: 'Vị trí rèm không hợp lệ.' }))
+        }
+        patch.blinds = { ...store.getSettings().blinds, ...body.blinds }
+      }
       if (Object.hasOwn(body, 'qualityPreset')) {
         if (typeof body.qualityPreset !== 'string' || !Object.hasOwn(qualityLabels, body.qualityPreset)) {
           return send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ error: 'Mức đồ họa không hợp lệ.' }))

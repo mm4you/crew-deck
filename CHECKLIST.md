@@ -199,10 +199,11 @@ Quy trình cho mỗi khu: chụp "trước" → thêm chi tiết → chụp "sau
 - [x] **C15. Ghế:** ghế công thái học có đệm lưng lưới, tay vịn, 5 chân bánh xe, màu hợp bảng màu (không xám trơ); ghế họp, ghế bar, ghế sofa đơn, ghế giám đốc da khác nhau rõ.
   - Đã kiểm đủ năm kiểu ghế trong cảnh: 12 ghế làm việc lưng lưới, sáu ghế họp bốn chân, hai ghế bar chân trụ có vòng gác, hai ghế sofa đơn bọc vải và ghế giám đốc bọc da tựa cao (`renders/c15-chair-types-review.jpg`, `renders/verify-chair-types-after.json`). Đã chạy lại kiểm thử ngồi/đứng dậy, cả hai chỗ ngồi phòng giám đốc và lối pantry.
 - [ ] **C16. Phòng họp kính:** khung kính mảnh + decal mờ ngang tầm mắt, bàn họp gỗ + ổ cắm âm bàn, ghế đều, màn hình lớn/TV treo, camera hội nghị, loa, bảng trắng có chữ/sơ đồ, đồng hồ, bảng tên phòng + màn hình đặt phòng ngoài cửa, rèm/roller blind.
-  - C3 đã dựng khung và vạch mờ, cụm ổ cắm trên mặt bàn, sáu ghế, màn hình, camera, loa, bảng trắng và biển tên. Còn đồng hồ, màn hình đặt phòng và rèm.
+  - C3 đã dựng khung và vạch mờ, cụm ổ cắm trên mặt bàn, sáu ghế, màn hình, camera, loa, bảng trắng và biển tên. Đã thêm rèm cuộn cho năm ô kính cố định, chừa khoảng quét cửa. Còn đồng hồ và màn hình đặt phòng.
 - [ ] **C16b. Rèm & nắng ở phòng họp (người dùng yêu cầu bổ sung):**
   - Rèm cuộn (roller blind) hoặc rèm vải/lá sách ở các mặt kính phòng họp, có ray/hộp rèm, dây kéo hoặc thanh kéo, vải mờ cho ánh sáng xuyên qua nhẹ.
   - **Kéo rèm được:** mở/đóng/kéo nửa chừng bằng tương tác `E` ("Kéo rèm" / "Mở rèm"), có hoạt ảnh mượt (vải cuộn lên/xuống hoặc xếp nếp), nhân vật đứng gần đưa tay kéo; rèm nhớ trạng thái. Họp thì tự kéo kín / khi không có người thì mở (tuỳ chọn).
+  - Đã xem rèm Ba Son ở bốn trạng thái ngày/đêm (`renders/c16-meeting-blinds-review.jpg`). Kiểm bằng phím `E` trong WebView2 và xác nhận ba nấc được ghi vào cài đặt. Còn cử chỉ tay, chế độ tự động và ảnh kiểm nắng theo giờ.
   - **Nắng chiếu thật:** ánh sáng mặt trời đi qua kính phòng họp tạo vệt sáng trên bàn/sàn/tường, vệt di chuyển theo giờ trong ngày; khi rèm kéo thì vệt sáng yếu đi/khuếch tán mềm, khi mở rèm thì sáng gắt hơn, có bóng đổ của khung kính và người/ghế.
   - Hạt bụi/god-ray nhẹ (chỉ ở mức Trung bình/Cao); mức Thấp dùng vệt sáng bake sẵn rẻ tiền.
   - Ban đêm: rèm mở thấy đèn thành phố/sông bên ngoài, rèm kéo thì phòng ấm, đèn phòng họp bật.
@@ -213,6 +214,7 @@ Quy trình cho mỗi khu: chụp "trước" → thêm chi tiết → chụp "sau
 - [ ] **C16e. Rèm ở mặt kính ngoài (view sông/thành phố) — toàn bộ vách kính bao quanh văn phòng (người dùng bổ sung):**
   - Mỗi ô/nhịp kính mặt ngoài (khu agent, lối vào, pantry, lounge, phòng giám đốc, ban công) có rèm riêng: roller blind lọc nắng hoặc rèm voan + rèm dày hai lớp (chọn theo khu), có hộp rèm/ray trên trần, thanh dưới, dây/xích kéo.
   - **Kéo từng ô hoặc cả dãy:** tương tác `E` ở gần ô kính ("Kéo rèm ô này" / "Kéo cả dãy"), có công tắc trung tâm ("Mở tất cả rèm" / "Đóng tất cả" / "Tự động theo nắng"); rèm cuộn lên/xuống hoặc dồn nếp mượt, kéo nửa chừng được, nhớ trạng thái (lưu SQLite).
+  - Đã có rèm riêng cho cả 10 nhịp kính ngoài hiện có phía đông và phía bắc, gồm các ô sát bàn agent và khu lounge. Kiểm nhìn từ trong/ngoài và chụp trực tiếp trong app (`renders/c16-facade-blinds-review.jpg`, `renders/c16-facade-app-review.jpg`). Đã đi tới ô số 3, kéo bằng `E`, kiểm ô kế bên giữ nguyên và tải lại để xác nhận SQLite khôi phục mức rèm (`renders/verify-blind-controls.json`). Còn điều khiển theo dãy/toàn bộ, tự động theo nắng và nghiệm thu các khu còn lại.
   - **Chế độ tự động theo nắng:** buổi sáng/chiều nắng chiếu thẳng vào thì rèm ô đó hạ xuống một phần; khi trời tối hoặc có tập trung xem cảnh thì mở; ghi rõ người dùng bật/tắt được.
   - **Nhìn từ trong ra:** rèm mở thấy rõ sông Sài Gòn, cầu Ba Son, Thủ Thiêm; rèm hạ một phần vẫn lờ mờ thấy thành phố qua lớp voan (độ trong suốt đúng, không làm mất ánh sáng quá); rèm đóng kín thì phòng mát/tối, nắng chỉ lọt qua mép.
   - **Nhìn từ ngoài vào** (camera ngoại cảnh/view cầu Ba Son nếu có): mặt kính thấy rèm ở các mức mở khác nhau, tạo cảm giác tòa nhà có người dùng, không đồng đều giả tạo.

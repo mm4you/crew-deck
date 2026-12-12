@@ -331,6 +331,45 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       shots[name] = renderer.domElement.toDataURL('image/png').split(',')[1]
       renderStats[name] = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }
     }
+    if (roomPreview === 'meeting-fitout') {
+      const corridor = [[-8.66, 1.62, 0.43], [-7.46, 1.63, -1.60]]
+      const interior = [[-11.94, 1.80, -5.18], [-8.47, 1.58, -2.70]]
+      capture('corridor', ...corridor)
+      capture('interior-open', ...interior)
+      if (layout.setBlind) {
+        layout.setBlind('meeting', 0.5)
+        layout.updateBlinds(0, true)
+        capture('interior-half', ...interior)
+        layout.setBlind('meeting', 1)
+        layout.updateBlinds(0, true)
+        capture('interior-closed', ...interior)
+        layout.setNight(true)
+        capture('interior-night', ...interior)
+      }
+      return { shots, results: renderStats }
+    }
+    if (roomPreview === 'facade-blinds') {
+      const inside = [[4.2, 2.2, 0.05], [8.9, 2.25, -4.2]]
+      const outside = [[12.5, 3.68, -8.0], [7.00, 2.76, -3.48]]
+      capture('open', ...inside)
+      layout.setBlind('east-2', 0.5)
+      layout.updateBlinds(0.05)
+      const midTravel = layout.getBlindLevels()['east-2'].travel
+      if (!(midTravel > 0 && midTravel < 0.5)) throw new Error('Half closure did not animate')
+      layout.updateBlinds(0, true)
+      capture('half', ...inside)
+      layout.setBlind('east-2', 1)
+      layout.setBlind('east-3', 0.5)
+      layout.updateBlinds(0, true)
+      capture('closed', ...inside)
+      capture('outside', ...outside)
+      layout.setNight(true)
+      capture('night', ...inside)
+      layout.setGraphics('performance', 0)
+      renderer.shadowMap.enabled = false
+      capture('low', ...inside)
+      return { shots, results: { midTravel, blinds: layout.getBlindLevels(), renders: renderStats } }
+    }
     if (roomPreview === 'chair-types') {
       const types = [
         ['ergonomic-work-chair', 'work', [-0.95, 1.22, 1.55], 12],
@@ -2003,7 +2042,7 @@ try {
     await writeFile(new URL('verify-lounge-playback.json', output), JSON.stringify({ playback, collapsed: true, pausedAndResumed: true, poweredOff: true, clickedScreen: true }, null, 2) + '\n')
     return
   }
-  if (['meeting-door', 'pantry-coffee', 'lobby-door', 'board-route'].includes(prefix)) {
+  if (['meeting-door', 'pantry-coffee', 'lobby-door', 'board-route', 'blind-controls'].includes(prefix)) {
     await waitFor(`window.__crewdeckFocusPose && !document.querySelector('#views')?.hidden`, 'office ready')
     await evaluate(`document.querySelector('#inspect-close').click()`)
     async function clickFloor(x, z) {
@@ -2018,6 +2057,56 @@ try {
     const prompt = label => `!document.querySelector('#interact-prompt').hidden && document.querySelector('#interact-label').textContent === ${JSON.stringify(label)}`
     async function interact() {
       for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'e', code: 'KeyE', windowsVirtualKeyCode: 69 })
+    }
+    if (prefix === 'blind-controls') {
+      const saved = `fetch('/api/state').then(r => r.json()).then(s => s.settings.blinds)`
+      const previous = await evaluate(saved)
+      if (!previous || Array.isArray(previous)) throw new Error('Blind settings are missing')
+      const post = patch => evaluate(`fetch('/api/settings', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(${JSON.stringify({ blinds: patch })})}).then(r => r.status)`)
+      const blinds = 'window.__crewdeckPerf().blinds'
+      async function settle(id, level) {
+        await waitFor(`${blinds}?.[${JSON.stringify(id)}]?.travel === ${level} && (${saved}).then(b => b[${JSON.stringify(id)}] === ${level})`, `${id} animates and saves ${level}`)
+      }
+      try {
+        if (await post({ 'east-3': 0.75 }) !== 400) throw new Error('Invalid blind level accepted')
+        if (await post({ 'north-0': 1 }) !== 400) throw new Error('Unknown blind accepted')
+        if (await post({ meeting: 0, 'east-3': 0, 'east-4': 0 }) !== 200) throw new Error('Could not initialize test blinds')
+        await send('Page.reload', { ignoreCache: true })
+        await waitFor(`window.__crewdeckFocusPose && !document.querySelector('#views')?.hidden`, 'office reloaded for blind controls')
+        await evaluate(`document.querySelector('#inspect-close').click()`)
+        await clickFloor(8.25, -1.37)
+        await waitFor(prompt('Hạ nửa rèm kính sông 3'), 'reach east 3 blind from the main aisle')
+        await interact()
+        await settle('east-3', 0.5)
+        await interact()
+        await settle('east-3', 1)
+        await evaluate(`window.__crewdeckFocusPose({pos:[4.4,2.15,-0.3],target:[8.90,2.10,-1.8],fov:56})`)
+        await waitFor(`Math.abs(window.__crewdeckPerf().cameraPosition[0] - 4.4) < 0.02`, 'show work-area blinds')
+        await capture('facade-blinds-in-app')
+        if (await evaluate(`${blinds}['east-4'].travel`) !== 0) throw new Error('Individual blind changed a neighboring bay')
+        await send('Page.reload', { ignoreCache: true })
+        await waitFor(`window.__crewdeckFocusPose && !document.querySelector('#views')?.hidden`, 'office restored saved blind')
+        await settle('east-3', 1)
+        await evaluate(`document.querySelector('#inspect-close').click()`)
+        await clickFloor(-8.29, -0.82)
+        await waitFor(prompt('Mở cửa phòng họp kính'), 'reach the meeting door')
+        await interact()
+        await waitFor(prompt('Đóng cửa phòng họp kính'), 'open meeting door')
+        await clickFloor(-7.47, -2.79)
+        await waitFor(prompt('Hạ nửa rèm phòng họp'), 'reach the meeting blind control')
+        await interact()
+        await settle('meeting', 0.5)
+        await interact()
+        await settle('meeting', 1)
+        await interact()
+        await settle('meeting', 0)
+        await writeFile(new URL('verify-blind-controls.json', output), JSON.stringify({ officeBay: 'east-3', neighborUnchanged: true, reloadRestored: true, meetingCycle: [0.5, 1, 0], invalidRejected: true }, null, 2) + '\n')
+      } finally {
+        if (await post({ meeting: previous.meeting ?? 0, 'east-3': previous['east-3'] ?? 0, 'east-4': previous['east-4'] ?? 0 }) !== 200) {
+          throw new Error('Could not restore blind settings')
+        }
+      }
+      return
     }
     if (prefix === 'board-route') {
       const canRead = prompt('Đọc bảng LED')
@@ -2276,7 +2365,7 @@ try {
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
   const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
-  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|board|scale|palette|chair-types)-(before|after)$/.exec(prefix)?.[1] || ''
+  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|board|scale|palette|chair-types|meeting-fitout|facade-blinds)-(before|after)$/.exec(prefix)?.[1] || ''
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
