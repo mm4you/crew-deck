@@ -1293,6 +1293,88 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   })
 
   mountRoomSign(root, -7.18, 1.73, -1.586, 0, 0.86, 0.28, 'PHÒNG HỌP')('Ba Son')
+  const bookingDisplay = canvasTexture(480, 272)
+  addBox(root, surfaces.frame, -7.18, 1.308, -1.565, 0.48, 0.284, 0.085, 0.017, false)
+  const meetingBookingScreen = addPlane(root, new THREE.MeshBasicMaterial({ map: bookingDisplay.texture, toneMapped: false }), -7.18, 1.308, -1.520, 0.430, 0.244)
+  meetingBookingScreen.name = 'meeting-booking-screen'
+  interactables.push({ id: 'meeting-booking', type: 'meeting-booking', label: 'Đặt phòng Ba Son', pos: vec(-6.98, 0, -1.30), floor: 0, radius: 0.8 })
+
+  const meetingClock = canvasTexture(192, 192)
+  const clockBezel = addCyl(root, surfaces.frame, -8.05, 2.17, -7.938, 0.194, 0.194, 0.062, 32, false)
+  clockBezel.rotation.x = Math.PI / 2
+  const clockDial = addPlane(root, new THREE.MeshBasicMaterial({ map: meetingClock.texture, transparent: true, toneMapped: false }), -8.05, 2.17, -7.903, 0.365, 0.365)
+  clockDial.name = 'meeting-clock-dial'
+  const roomTime = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  const roomDate = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit' })
+  let meetingBookings = null
+  let clockMinute = -1
+  let displayKey
+
+  function updateMeetingDisplay(now = Date.now()) {
+    const minute = Math.floor(now / 60_000)
+    if (minute !== clockMinute) {
+      clockMinute = minute
+      const { context: ctx, canvas, texture } = meetingClock
+      const [hour, minutes] = roomTime.format(now).split(':').map(Number)
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      ctx.save()
+      ctx.translate(96, 96)
+      ctx.beginPath()
+      ctx.arc(0, 0, 95, 0, Math.PI * 2)
+      ctx.fillStyle = '#eee8d7'
+      ctx.fill()
+      ctx.fillStyle = '#253b34'
+      for (let tick = 0; tick < 12; tick++) {
+        ctx.fillRect(-2, -85, 4, tick % 3 ? 7 : 13)
+        ctx.rotate(Math.PI / 6)
+      }
+      for (const [angle, length, width] of [[(hour + minutes / 60) * Math.PI / 6, 45, 7], [minutes * Math.PI / 30, 67, 4]]) {
+        ctx.save()
+        ctx.rotate(angle)
+        ctx.fillRect(-width / 2, -length, width, length + 8)
+        ctx.restore()
+      }
+      ctx.fillStyle = '#3a8a74'
+      ctx.beginPath()
+      ctx.arc(0, 0, 5, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
+      texture.needsUpdate = true
+    }
+
+    const booking = meetingBookings?.find(item => item.endAt > now)
+    const busy = Boolean(booking && booking.startAt <= now)
+    const key = JSON.stringify([meetingBookings === null, booking, busy])
+    if (key === displayKey) return
+    displayKey = key
+    const { context: ctx, texture, canvas: { width, height } } = bookingDisplay
+    ctx.fillStyle = '#14221e'
+    ctx.fillRect(0, 0, width, height)
+    ctx.drawImage(assets.crewDeckLogo, 23, 19, 37, 37)
+    ctx.fillStyle = '#eaece2'
+    ctx.font = '700 31px Manrope'
+    ctx.fillText('Ba Son', 72, 48)
+    ctx.fillStyle = busy ? '#e1b878' : '#87d8ba'
+    ctx.fillRect(28, 74, width - 56, 2)
+    ctx.font = '700 35px Manrope'
+    ctx.fillText(meetingBookings === null ? 'Đang tải lịch' : busy ? 'Đang sử dụng' : 'Phòng trống', 28, 126)
+    ctx.fillStyle = '#d6dfd3'
+    ctx.font = '600 24px Manrope'
+    if (booking) {
+      ctx.fillText(fitText(ctx, booking.title, width - 56, ctx.font), 28, 169)
+      ctx.fillText(`${roomDate.format(booking.startAt)} · ${roomTime.format(booking.startAt)}–${roomTime.format(booking.endAt)}`, 28, 202)
+    } else if (meetingBookings) ctx.fillText('Chưa có lịch sắp tới', 28, 169)
+    ctx.fillStyle = '#a2bfaf'
+    ctx.font = '650 22px Manrope'
+    ctx.fillText('E   Đặt phòng', 28, 247)
+    texture.needsUpdate = true
+  }
+
+  function setMeetingBookings(bookings) {
+    meetingBookings = bookings
+    updateMeetingDisplay()
+  }
+  updateMeetingDisplay()
   for (const z of [-6.25, -3.15]) addRollerBlind('meeting', -6.799, 3.255, z, Math.PI / 2, 2.96, 3.06)
   for (const x of [-12.30, -10.10]) addRollerBlind('meeting', x, 3.255, -1.730, Math.PI, 2.08, 3.06)
   addRollerBlind('meeting', -7.20, 3.255, -1.730, Math.PI, 0.865, 3.06)
@@ -1300,8 +1382,33 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   addEnamel(root, -6.801, 1.12, -2.70, 0.017, 0.076, 0.046)
   addBlindControl('meeting', 'rèm phòng họp', -7.105, -2.70)
 
-  const meetingTable = addBox(root, surfaces.walnut, -10.2, 0.74, -4.8, 3.2, 0.06, 1.35, 0.03)
+  const tabletop = new THREE.Shape()
+  tabletop.moveTo(-1.568, -0.675)
+  tabletop.lineTo(1.568, -0.675)
+  tabletop.quadraticCurveTo(1.6, -0.675, 1.6, -0.643)
+  tabletop.lineTo(1.6, 0.643)
+  tabletop.quadraticCurveTo(1.6, 0.675, 1.568, 0.675)
+  tabletop.lineTo(-1.568, 0.675)
+  tabletop.quadraticCurveTo(-1.6, 0.675, -1.6, 0.643)
+  tabletop.lineTo(-1.6, -0.643)
+  tabletop.quadraticCurveTo(-1.6, -0.675, -1.568, -0.675)
+  const outletCutout = new THREE.Path()
+  outletCutout.moveTo(-0.174, -0.064)
+  outletCutout.lineTo(-0.174, 0.064)
+  outletCutout.lineTo(0.174, 0.064)
+  outletCutout.lineTo(0.174, -0.064)
+  outletCutout.closePath()
+  tabletop.holes.push(outletCutout)
+  const tabletopGeometry = new THREE.ExtrudeGeometry(tabletop, { depth: 0.060, bevelEnabled: false, curveSegments: 5 })
+  // Convert the extruded face from meter coordinates to the same grain scale as the other desktops.
+  const tableUv = tabletopGeometry.attributes.uv
+  for (let i = 0; i < tableUv.count; i++) tableUv.setXY(i, tableUv.getX(i) / 3.2 + 0.5, tableUv.getY(i) / 1.35 + 0.5)
+  const meetingTable = new THREE.Mesh(tabletopGeometry, surfaces.walnut)
+  meetingTable.position.set(-10.2, 0.71, -4.8)
+  meetingTable.rotation.x = -Math.PI / 2
+  meetingTable.castShadow = meetingTable.receiveShadow = true
   meetingTable.name = 'meeting-table'
+  root.add(meetingTable)
   addBox(root, surfaces.rugExec, -10.2, 0.007, -4.8, 4.62, 0.014, 3.33, 0.013, false)
   for (const x of [-11.32, -9.08]) {
     addBox(root, surfaces.graphite, x, 0.68, -4.8, 0.07, 0.06, 0.91, 0.007, false)
@@ -1333,11 +1440,14 @@ export function buildOfficeLayout(scene, assets, surfaces) {
       addBox(root, surfaces.graphite, x + 0.135, 0.782, deskZ, 0.009, 0.009, 0.112, 0.003, false).rotation.y = 0.14
     }
   }
-  addBox(root, surfaces.graphite, -10.2, 0.773, -4.8, 0.32, 0.006, 0.105, 0.005, false)
+  addBox(root, surfaces.graphite, -10.2, 0.714, -4.8, 0.350, 0.029, 0.128, 0.004, false)
+  for (const x of [-10.368, -10.032]) addBox(root, surfaces.graphite, x, 0.747, -4.8, 0.013, 0.046, 0.127, 0, false)
+  for (const z of [-4.858, -4.742]) addBox(root, surfaces.graphite, -10.2, 0.747, z, 0.322, 0.046, 0.012, 0, false)
   for (const x of [-10.30, -10.10]) {
-    for (const offset of [-0.015, 0.015]) addBox(root, surfaces.frame, x + offset, 0.777, -4.8, 0.011, 0.004, 0.015, 0, false)
+    addBox(root, surfaces.frame, x, 0.735, -4.8, 0.060, 0.014, 0.060, 0.004, false)
+    for (const offset of [-0.015, 0.015]) addBox(root, surfaces.leatherDark, x + offset, 0.742, -4.8, 0.006, 0.002, 0.017, 0, false)
   }
-  addBox(root, surfaces.graphite, -10.2, 0.778, -4.8, 0.057, 0.004, 0.028, 0.004, false)
+  addBox(root, surfaces.chrome, -10.2, 0.738, -4.8, 0.031, 0.008, 0.014, 0.002, false).name = 'meeting-recessed-outlet'
 
   const whiteboard = canvasTexture(1024, 480, (ctx, w, h) => {
     ctx.fillStyle = '#eef2e8'
@@ -2556,6 +2666,9 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     toggleDoor,
     updateDoors,
     setBlind,
+    setMeetingBookings,
+    updateMeetingDisplay,
+    meetingBookingScreen,
     updateBlinds,
     getBlindLevel: id => blinds.get(id)?.target ?? 0,
     getBlindLevels: () => Object.fromEntries([...blinds].map(([id, blind]) => [id, { target: blind.target, travel: blind.travel }])),

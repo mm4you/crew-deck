@@ -334,8 +334,35 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
     if (roomPreview === 'meeting-fitout') {
       const corridor = [[-8.66, 1.62, 0.43], [-7.46, 1.63, -1.60]]
       const interior = [[-11.94, 1.80, -5.18], [-8.47, 1.58, -2.70]]
+      if (layout.setMeetingBookings) layout.setMeetingBookings([])
       capture('corridor', ...corridor)
       capture('interior-open', ...interior)
+      capture('clock', [-9.0, 1.82, -5.05], [-8.15, 1.92, -7.89])
+      if (layout.updateMeetingDisplay) {
+        capture('table-outlet', [-9.61, 1.52, -3.83], [-10.2, 0.769, -4.8])
+        layout.root.updateMatrixWorld(true)
+        const outlet = layout.root.getObjectByName('meeting-recessed-outlet')
+        const table = layout.root.getObjectByName('meeting-table')
+        const ray = new T.Raycaster(new T.Vector3(-10.2, 1, -4.8), new T.Vector3(0, -1, 0))
+        if (!outlet || ray.intersectObject(table).length || new T.Box3().setFromObject(outlet).max.y >= new T.Box3().setFromObject(table).max.y) {
+          throw new Error('Power outlet no longer sits inside the tabletop opening')
+        }
+        const startAt = Date.UTC(2026, 11, 12, 3, 0)
+        layout.setMeetingBookings([{ title: 'Rà soát bố cục văn phòng', startAt, endAt: startAt + 3_600_000 }])
+        const texture = layout.meetingBookingScreen.material.map.image
+        layout.updateMeetingDisplay(startAt - 60_000)
+        const upcoming = texture.toDataURL()
+        capture('corridor-upcoming', ...corridor)
+        layout.updateMeetingDisplay(startAt + 60_000)
+        const clock = layout.root.getObjectByName('meeting-clock-dial').material.map.image
+        const clockBefore = clock.toDataURL()
+        const occupied = texture.toDataURL()
+        capture('corridor-occupied', ...corridor)
+        layout.updateMeetingDisplay(startAt + 3_600_000)
+        if (clock.toDataURL() === clockBefore || occupied === upcoming || texture.toDataURL() === occupied) {
+          throw new Error('Wall clock or meeting terminal failed to reflect the time')
+        }
+      }
       if (layout.setBlind) {
         layout.setBlind('meeting', 0.5)
         layout.updateBlinds(0, true)
@@ -2042,7 +2069,7 @@ try {
     await writeFile(new URL('verify-lounge-playback.json', output), JSON.stringify({ playback, collapsed: true, pausedAndResumed: true, poweredOff: true, clickedScreen: true }, null, 2) + '\n')
     return
   }
-  if (['meeting-door', 'pantry-coffee', 'lobby-door', 'board-route', 'blind-controls'].includes(prefix)) {
+  if (['meeting-door', 'pantry-coffee', 'lobby-door', 'board-route', 'blind-controls', 'meeting-booking-app'].includes(prefix)) {
     await waitFor(`window.__crewdeckFocusPose && !document.querySelector('#views')?.hidden`, 'office ready')
     await evaluate(`document.querySelector('#inspect-close').click()`)
     async function clickFloor(x, z) {
@@ -2057,6 +2084,59 @@ try {
     const prompt = label => `!document.querySelector('#interact-prompt').hidden && document.querySelector('#interact-label').textContent === ${JSON.stringify(label)}`
     async function interact() {
       for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'e', code: 'KeyE', windowsVirtualKeyCode: 69 })
+    }
+    if (prefix === 'meeting-booking-app') {
+      const bookings = `fetch('/api/state').then(r => r.json()).then(s => s.settings.meetingBookings)`
+      const previous = await evaluate(bookings)
+      if (!Array.isArray(previous)) throw new Error('Meeting schedule setting is missing')
+      const title = `Kiểm thử lịch Ba Son ${Date.now()}`
+      let startAt = Math.ceil((Date.now() + 86_400_000) / 60_000) * 60_000
+      while (previous.some(item => startAt < item.endAt && startAt + 30 * 60_000 > item.startAt)) startAt += 30 * 60_000
+      const endAt = startAt + 30 * 60_000
+      const dialog = `document.querySelector('#meeting-booking')`
+      const hasBooking = `(${bookings}).then(items => items.find(item => item.title === ${JSON.stringify(title)}))`
+      const submit = (name, start, end) => evaluate(`(() => {
+        const dateInput = ms => new Date(ms + 7 * 60 * 60_000).toISOString().slice(0,16);
+        document.querySelector('#meeting-booking-name').value = ${JSON.stringify(name)};
+        document.querySelector('#meeting-booking-start').value = dateInput(${start});
+        document.querySelector('#meeting-booking-end').value = dateInput(${end});
+        document.querySelector('#meeting-booking-form').requestSubmit();
+      })()`)
+      async function openFromTerminal() {
+        const position = [-7.05, 1.45, -0.20]
+        await evaluate(`window.__crewdeckFocusPose({pos:${JSON.stringify(position)},target:[-7.18,1.308,-1.520],fov:58})`)
+        await waitFor(`Math.abs(window.__crewdeckPerf().cameraPosition[2] + 0.20) < 0.02`, 'camera is in front of meeting terminal')
+        const point = await evaluate(`(() => { const r = document.querySelector('.office-input').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`)
+        await send('Input.dispatchMouseEvent', { ...point, type: 'mousePressed', button: 'left', clickCount: 1 })
+        await send('Input.dispatchMouseEvent', { ...point, type: 'mouseReleased', button: 'left', clickCount: 1 })
+        await waitFor(`${dialog}.open`, 'terminal opens the booking dialog')
+      }
+      try {
+        await clickFloor(-7.06, -0.84)
+        await waitFor(prompt('Đặt phòng Ba Son'), 'walk to meeting terminal')
+        await interact()
+        await waitFor(`${dialog}.open`, 'E opens booking dialog')
+        await submit(title, startAt, startAt)
+        await waitFor(`document.querySelector('#meeting-booking-message').textContent.includes('giờ kết thúc')`, 'invalid duration rejected')
+        await submit(title, startAt, endAt)
+        await waitFor(hasBooking, 'booking persisted')
+        await waitFor(`document.querySelector('#meeting-booking-list').textContent.includes(${JSON.stringify(title)})`, 'saved booking visible')
+        await capture('meeting-booking-dialog')
+        await submit(`${title} trùng`, startAt + 60_000, endAt)
+        await waitFor(`document.querySelector('#meeting-booking-message').textContent.includes('đã có lịch')`, 'overlap rejected')
+        await send('Page.reload', { ignoreCache: true })
+        await waitFor(`window.__crewdeckFocusPose && !document.querySelector('#views')?.hidden`, 'office reloaded')
+        await openFromTerminal()
+        await waitFor(`document.querySelector('#meeting-booking-list').textContent.includes(${JSON.stringify(title)})`, 'schedule restored after reload')
+        await evaluate(`Array.from(document.querySelectorAll('#meeting-booking-list button')).find(b => b.getAttribute('aria-label') === ${JSON.stringify(`Hủy lịch ${title}`)}).click()`)
+        await waitFor(`(${hasBooking}).then(item => !item)`, 'booking removed')
+        await waitFor(`document.querySelector('#meeting-booking-message').textContent.includes('Đã hủy lịch')`, 'cancellation visible')
+        await writeFile(new URL('verify-meeting-booking-app.json', output), JSON.stringify({ keyboard: true, mouse: true, invalidDurationRejected: true, overlapRejected: true, survivesReload: true, cancelled: true }, null, 2) + '\n')
+      } finally {
+        const fixtures = (await evaluate(bookings)).filter(item => item.title === title || item.title === `${title} trùng`)
+        for (const item of fixtures) await evaluate(`fetch('/api/meeting-bookings/${item.id}', {method:'DELETE'})`)
+      }
+      return
     }
     if (prefix === 'blind-controls') {
       const saved = `fetch('/api/state').then(r => r.json()).then(s => s.settings.blinds)`
@@ -2092,7 +2172,7 @@ try {
         await waitFor(prompt('Mở cửa phòng họp kính'), 'reach the meeting door')
         await interact()
         await waitFor(prompt('Đóng cửa phòng họp kính'), 'open meeting door')
-        await clickFloor(-7.47, -2.79)
+        await clickFloor(-7.60, -3.09)
         await waitFor(prompt('Hạ nửa rèm phòng họp'), 'reach the meeting blind control')
         await interact()
         await settle('meeting', 0.5)

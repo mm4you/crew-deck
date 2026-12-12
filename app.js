@@ -698,6 +698,7 @@ function render(next) {
   scheduleHistorySearch()
   renderChecklist(next)
   renderSettingsModal(next)
+  renderMeetingBookings()
 
   office?.update(next)
 
@@ -2050,6 +2051,82 @@ for (const button of document.querySelectorAll('[data-view]')) {
   button.addEventListener('click', () => selectOfficeView(button.dataset.view))
 }
 
+const meetingTime = new Intl.DateTimeFormat('vi-VN', {
+  timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short',
+})
+const meetingBookingDialog = $('meeting-booking')
+const meetingBookingForm = $('meeting-booking-form')
+let meetingBookingsKey
+let savingMeeting = false
+
+function renderMeetingBookings() {
+  if (!meetingBookingDialog.open) return
+  const bookings = state?.settings?.meetingBookings?.filter(booking => booking.endAt > Date.now()) ?? []
+  const key = JSON.stringify([bookings, savingMeeting])
+  if (key === meetingBookingsKey) return
+  meetingBookingsKey = key
+  const rows = bookings.map(booking => {
+    const content = el('div')
+    content.append(el('strong', booking.title), el('p', `${meetingTime.format(booking.startAt)} – ${meetingTime.format(booking.endAt)}`))
+    const button = el('button', 'Hủy lịch', 'secondary small-btn')
+    button.type = 'button'
+    button.disabled = savingMeeting
+    button.setAttribute('aria-label', `Hủy lịch ${booking.title}`)
+    button.addEventListener('click', () => saveMeeting(`/api/meeting-bookings/${booking.id}`, { method: 'DELETE' }, 'Đã hủy lịch.'))
+    const row = el('li')
+    row.append(content, button)
+    return row
+  })
+  $('meeting-booking-list').replaceChildren(...(rows.length ? rows : [el('li', 'Chưa có lịch sắp tới.')]))
+}
+
+function openMeetingBooking() {
+  if (document.querySelector('dialog[open]')) return
+  office?.stopWalking()
+  const minute = 60_000
+  const firstSlot = Math.ceil((Date.now() + minute) / (15 * minute)) * 15 * minute
+  const timeInput = ms => new Date(ms + 7 * 60 * minute).toISOString().slice(0, 16)
+  meetingBookingForm.reset()
+  $('meeting-booking-start').value = timeInput(firstSlot)
+  $('meeting-booking-end').value = timeInput(firstSlot + 30 * minute)
+  $('meeting-booking-message').textContent = ''
+  meetingBookingsKey = null
+  meetingBookingDialog.showModal()
+  renderMeetingBookings()
+}
+
+async function saveMeeting(path, options, success) {
+  if (savingMeeting) return
+  savingMeeting = true
+  const submit = meetingBookingForm.querySelector('[type="submit"]')
+  submit.disabled = true
+  $('meeting-booking-message').textContent = 'Đang lưu lịch…'
+  renderMeetingBookings()
+  try {
+    const { bookings } = await apiJson(path, options)
+    if (state?.settings) state.settings.meetingBookings = bookings
+    office?.setMeetingBookings(bookings)
+    $('meeting-booking-message').textContent = success
+    if (options.method === 'POST') $('meeting-booking-name').value = ''
+  } catch (error) {
+    $('meeting-booking-message').textContent = error.message
+  } finally {
+    savingMeeting = false
+    submit.disabled = false
+    renderMeetingBookings()
+  }
+}
+
+meetingBookingForm.addEventListener('submit', event => {
+  event.preventDefault()
+  const parse = id => Date.parse(`${$(id).value}+07:00`)
+  void saveMeeting('/api/meeting-bookings', {
+    method: 'POST', body: JSON.stringify({
+      title: $('meeting-booking-name').value, startAt: parse('meeting-booking-start'), endAt: parse('meeting-booking-end'),
+    }),
+  }, 'Đã đặt phòng.')
+})
+
 function applyNightMode(nextNight, persist = true) {
   nightMode = Boolean(nextNight)
   office?.setNight(nightMode)
@@ -2157,6 +2234,7 @@ async function loadOffice() {
       onLoadStage: setSceneProgress,
       onBoardClick: () => showInspector(true, 'git', document.querySelector('[data-rail="git"]')),
       onTvClick: openLoungeTv,
+      onMeetingBooking: openMeetingBooking,
       onBlindChange: async (id, level) => {
         const { settings } = await apiJson('/api/settings', { method: 'POST', body: JSON.stringify({ blinds: { [id]: level } }) })
         if (settings.blinds?.[id] !== level) throw new Error('Vị trí rèm chưa được lưu.')

@@ -325,6 +325,27 @@
     <pre id="diff-output" tabindex="0" aria-label="Nội dung thay đổi trong tệp" hidden></pre>
   </dialog>
 
+  <dialog id="meeting-booking" aria-labelledby="meeting-booking-title">
+    <header class="modal-head">
+      <h2 id="meeting-booking-title">Phòng họp Ba Son</h2>
+      <form method="dialog"><button class="secondary icon-button" aria-label="Đóng lịch phòng họp"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+    </header>
+    <form id="meeting-booking-form">
+      <label>Tên cuộc họp<input id="meeting-booking-name" type="text" maxlength="80" required autofocus></label>
+      <div class="meeting-booking-times" aria-describedby="meeting-booking-zone">
+        <label>Bắt đầu<input id="meeting-booking-start" type="datetime-local" required></label>
+        <label>Kết thúc<input id="meeting-booking-end" type="datetime-local" required></label>
+      </div>
+      <p id="meeting-booking-zone" class="field-hint">Giờ TP.HCM (UTC+7)</p>
+      <button type="submit">Đặt phòng</button>
+    </form>
+    <p id="meeting-booking-message" class="field-hint" role="status" aria-live="polite"></p>
+    <section aria-labelledby="meeting-booking-list-title">
+      <h3 id="meeting-booking-list-title">Lịch phòng</h3>
+      <ul id="meeting-booking-list"></ul>
+    </section>
+  </dialog>
+
   <!-- CÀI ĐẶT -->
   <dialog id="settings-dialog" class="modal-wide" aria-labelledby="settings-title">
     <div class="modal-head">

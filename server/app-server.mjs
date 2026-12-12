@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, stat } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
@@ -699,6 +699,34 @@ export async function createCrewDeckServer({
       }
       const picked = await pickFolderHandler()
       return send(response, 200, 'application/json; charset=utf-8', JSON.stringify({ supported: true, ...picked }))
+    }
+
+    if (pathname === '/api/meeting-bookings' && request.method === 'POST') {
+      const body = await readJsonBody(request) ?? {}
+      const title = typeof body.title === 'string' ? body.title.trim() : ''
+      const { startAt, endAt } = body
+      const now = Date.now()
+      if (!title || title.length > 80 || !Number.isSafeInteger(startAt) || !Number.isSafeInteger(endAt)
+        || startAt < now || endAt <= startAt || endAt > 8.64e15) {
+        return send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ error: 'Nhập tên cuộc họp và chọn giờ kết thúc sau giờ bắt đầu trong tương lai.' }))
+      }
+      const bookings = store.getSettings().meetingBookings.filter(item => item.endAt > now)
+      if (bookings.some(item => startAt < item.endAt && endAt > item.startAt)) {
+        return send(response, 409, 'application/json; charset=utf-8', JSON.stringify({ error: 'Phòng Ba Son đã có lịch trong khoảng giờ này.' }))
+      }
+      const booking = { id: randomUUID(), title, startAt, endAt }
+      bookings.push(booking)
+      bookings.sort((a, b) => a.startAt - b.startAt)
+      store.updateSettings({ meetingBookings: bookings })
+      return send(response, 201, 'application/json; charset=utf-8', JSON.stringify({ booking, bookings }))
+    }
+
+    const meetingBooking = /^\/api\/meeting-bookings\/([a-f0-9-]{36})$/.exec(pathname)
+    if (request.method === 'DELETE' && meetingBooking) {
+      const now = Date.now()
+      const bookings = store.getSettings().meetingBookings.filter(item => item.id !== meetingBooking[1] && item.endAt > now)
+      store.updateSettings({ meetingBookings: bookings })
+      return send(response, 200, 'application/json; charset=utf-8', JSON.stringify({ bookings }))
     }
 
     if (request.method === 'POST' && pathname === '/api/settings') {

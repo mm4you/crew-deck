@@ -78,6 +78,7 @@ export async function mountOffice(container, callbacks) {
     onPromptChange,
     onDeskReach,
     onBlindChange,
+    onMeetingBooking,
     onNotice,
     onLoadStage,
     graphicsSettings,
@@ -157,6 +158,7 @@ export async function mountOffice(container, callbacks) {
   let viewName = 'entrance'
   let followMode = false
   const pendingBlinds = new Map()
+  let nextMeetingDisplayUpdate = 0
   let current = poseFromView(VIEWPOINTS.entrance)
   let aim = poseFromView(VIEWPOINTS.entrance)
   let followDistance = 2.35
@@ -501,6 +503,10 @@ export async function mountOffice(container, callbacks) {
     const ambient = agentManager.step(dt, elapsed, reduce)
     layout.updateDoors(dt, reduce)
     layout.updateBlinds(dt, reduce)
+    if (now >= nextMeetingDisplayUpdate) {
+      layout.updateMeetingDisplay()
+      nextMeetingDisplayUpdate = now + 1000
+    }
     layout.updateAmbientScreens(elapsed, ambient.gameActive, ambient.coffeeActive || director.state.coffeeTimer > 0, reduce)
 
     if (followMode) {
@@ -586,6 +592,10 @@ export async function mountOffice(container, callbacks) {
       const opened = layout.toggleDoor(nearest.item.door)
       renderer.shadowMap.needsUpdate = true
       onNotice?.(opened ? 'Đã mở cửa kính.' : 'Đã đóng cửa kính.')
+      return true
+    }
+    if (nearest.kind === 'meeting-booking') {
+      onMeetingBooking?.()
       return true
     }
     if (nearest.kind === 'blind') {
@@ -685,6 +695,10 @@ export async function mountOffice(container, callbacks) {
     raycaster.setFromCamera(pt, camera)
     const ledHit = raycaster.intersectObjects([layout.ledBoardTarget, layout.ledScreenMesh], false)[0]
     const tvHit = director.state.floor === 0 ? raycaster.intersectObject(layout.tvScreenMesh, false)[0] : null
+    const bookingHit = director.state.floor === 0 ? raycaster.intersectObject(layout.meetingBookingScreen, false)[0] : null
+    if (bookingHit && bookingHit.distance < 4.5 && bookingHit.distance < Math.min(ledHit?.distance ?? Infinity, tvHit?.distance ?? Infinity)) {
+      return { kind: 'meeting-booking' }
+    }
     if (tvHit && tvHit.distance < 12 && tvHit.distance < (ledHit?.distance ?? Infinity)) return { kind: 'tv' }
     if (ledHit) return { kind: 'board' }
     if (includeFloor && layout.walkSurfaces?.length) {
@@ -723,6 +737,8 @@ export async function mountOffice(container, callbacks) {
         onBoardClick?.()
       } else if (hit?.kind === 'tv') {
         onTvClick?.()
+      } else if (hit?.kind === 'meeting-booking') {
+        onMeetingBooking?.()
       } else if (hit?.kind === 'floor') {
         followMode = true
         director.walkTo(hit.point)
@@ -801,6 +817,7 @@ export async function mountOffice(container, callbacks) {
     if (data.board) layout.updateBoard(data.board)
     if (Array.isArray(data.sceneAgents)) agentManager.syncAgents(data.sceneAgents)
     if (data.settings?.directorName) setDirectorName(data.settings.directorName)
+    if (Array.isArray(data.settings?.meetingBookings)) layout.setMeetingBookings(data.settings.meetingBookings)
     for (const [id, level] of Object.entries(data.settings?.blinds ?? {})) {
       if (!pendingBlinds.has(id)) layout.setBlind(id, level)
     }
@@ -870,6 +887,7 @@ export async function mountOffice(container, callbacks) {
     update,
     setView,
     setNight,
+    setMeetingBookings: layout.setMeetingBookings,
     setGraphics,
     setDirectorName,
     setTvVideo(video) {
