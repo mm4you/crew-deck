@@ -331,6 +331,30 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       shots[name] = renderer.domElement.toDataURL('image/png').split(',')[1]
       renderStats[name] = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }
     }
+    if (roomPreview === 'finishes') {
+      const views = {
+        entry: [[0.0, 1.95, 8.6], [-6.5, 1.12, 9.8]],
+        agents: [[0.0, 2.5, 1.25], [5.4, 0.75, -1.5]],
+        library: [[-8.35, 1.7, 2.05], [-12.88, 1.35, 1.3]],
+        suite: [[-5.15, 5.52, -0.3], [-8.7, 4.74, -7.7]],
+        lounge: [[6.7, 1.87, 9.65], [8.12, 0.86, 5.35]],
+      }
+      for (const [name, [position, aim]] of Object.entries(views)) capture(name, position, aim)
+      renderer.shadowMap.enabled = false
+      layout.setGraphics('performance', 0)
+      capture('agents-low', ...views.agents)
+      const count = name => layout.root.getObjectsByProperty('name', name).length
+      const carpets = layout.root.getObjectsByProperty('name', 'workstation-carpet')
+      const library = layout.root.getObjectByName('director-library')
+      const finishes = {
+        workCarpets: carpets.length,
+        carpetsClearOfWalkMesh: carpets.every(carpet => !layout.walkSurfaces.includes(carpet) && carpet.position.y < 0.01),
+        plants: count('floor-plant'),
+        wallPrints: ['entry-river-print', 'west-material-print', 'director-river-print'].reduce((n, name) => n + count(name), 0),
+        books: library?.children.reduce((n, child) => n + (child.isInstancedMesh ? child.count : 0), 0) ?? 0,
+      }
+      return { shots, results: { ...renderStats, finishes } }
+    }
     if (roomPreview === 'ceiling') {
       const views = {
         entrance: [[0, 1.83, 9.27], [1.25, 5.40, 2.90]],
@@ -1925,7 +1949,7 @@ try {
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
   const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
-  const roomPreview = /^(meeting|pantry|lounge|ceiling)-(before|after)$/.exec(prefix)?.[1] || ''
+  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes)-(before|after)$/.exec(prefix)?.[1] || ''
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
@@ -2028,6 +2052,12 @@ try {
       const { bays, diffusers, grilles, vanesHiddenOnLow, dayColor, nightColor } = preview.results.fixtures
       if (!bays || diffusers !== bays * 2 || grilles !== bays || !vanesHiddenOnLow || dayColor === nightColor) {
         throw new Error(`Ceiling fixtures failed: ${JSON.stringify(preview.results.fixtures)}`)
+      }
+    }
+    if (prefix === 'finishes-after') {
+      const { workCarpets, carpetsClearOfWalkMesh, plants, wallPrints, books } = preview.results.finishes
+      if (workCarpets !== 4 || !carpetsClearOfWalkMesh || plants !== 5 || wallPrints !== 3 || books !== 30) {
+        throw new Error(`Office finishes are incomplete: ${JSON.stringify(preview.results.finishes)}`)
       }
     }
     for (const [name, data] of Object.entries(preview.shots)) await writeFile(new URL(`${prefix}-${name}.png`, output), Buffer.from(data, 'base64'))

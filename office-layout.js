@@ -80,7 +80,6 @@ export async function loadOfficeAssets(anisotropy, onProgress) {
     textures.loadAsync('/assets/oak.jpg'),
     textures.loadAsync('/assets/floor.jpg'),
     textures.loadAsync('/assets/floor-normal.jpg'),
-    gltf.loadAsync('/assets/ficus.glb'),
     fetch('/assets/avatars.json').then(response => {
       if (!response.ok) throw new Error(`Avatar catalog returned ${response.status}`)
       return response.json()
@@ -92,7 +91,7 @@ export async function loadOfficeAssets(anisotropy, onProgress) {
     crewDeckLogo.decode(),
   ]
   let completed = 0
-  const [work, executive, oak, floor, normal, plant, avatarCatalog] = await Promise.all(downloads.map(async download => {
+  const [work, executive, oak, floor, normal, avatarCatalog] = await Promise.all(downloads.map(async download => {
     const result = await download
     onProgress?.(++completed / downloads.length)
     return result
@@ -125,7 +124,6 @@ export async function loadOfficeAssets(anisotropy, onProgress) {
   return {
     work: work.scene,
     executive: executive.scene,
-    plant: plant.scene,
     getAvatar,
     crewDeckLogo,
     oak,
@@ -561,7 +559,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   const acousticFelt = new THREE.MeshStandardMaterial({ color: 0x666e62, roughness: 0.97 })
   const acousticFabric = new THREE.MeshStandardMaterial({ color: 0xaaa79a, roughness: 0.98 })
   const ceilingDiffuser = new THREE.MeshBasicMaterial({ color: 0xfff1d7, toneMapped: false })
-  const ceilingUnit = geo.box(1, 1, 1)
+  const unitBox = geo.box(1, 1, 1)
   const ceilingDetails = new THREE.Group()
   ceilingDetails.name = 'ceiling-fine-details'
   root.add(ceilingDetails)
@@ -604,7 +602,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
       box(surfaces.chrome, 'ceiling-air-vanes', 0, faceY - 0.038, i * 0.026, width * 0.080, 0.009, 0.009)
     }
     for (const [material, { name, boxes }] of batches) {
-      const batch = new THREE.InstancedMesh(ceilingUnit, material, boxes.length)
+      const batch = new THREE.InstancedMesh(unitBox, material, boxes.length)
       batch.name = name
       const matrix = new THREE.Matrix4()
       for (const [i, [x, y, z, w, h, d]] of boxes.entries()) {
@@ -1033,6 +1031,12 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   const officeDeskLeaves = new THREE.InstancedMesh(leafShape, leafMaterial, deskLeaves.length)
   deskLeaves.forEach((matrix, i) => officeDeskLeaves.setMatrixAt(i, matrix))
   root.add(officeDeskLeaves)
+
+  // Recessed-height carpet tiles define each work group while the central circulation stays oak.
+  const workstationCarpet = makeRugMaterial('#666b61', 'rgba(218,224,205,0.12)')
+  for (const [x, z, w, d] of [[5.03, -3.75, 4.38, 4.05], [5.16, 2.28, 4.38, 4.05], [-3.92, -2.8, 2.58, 4.1], [-2.82, 1.28, 3.75, 1.55]]) {
+    addBox(root, workstationCarpet, x, 0.003, z, w, 0.006, d, 0, false).name = 'workstation-carpet'
+  }
 
   // ================= 5. GLASS MEETING ROOM (NORTHWEST) =================
   const meetingGlass = surfaces.partitionGlass.clone()
@@ -1638,14 +1642,118 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     radius: 1.5,
   })
 
-  // Decorative Ficus plants & lockers/printer cleanly along West wall
+  const plantLeaves = new THREE.MeshStandardMaterial({ color: 0x668062, roughness: 0.74 })
+  const leafTints = [0x617b5d, 0x7c9474, 0x49644e, 0x91a382].map(color => new THREE.Color(color))
+  const leafTransform = new THREE.Object3D()
+  const petioleTransform = new THREE.Object3D()
+  const branchDirection = new THREE.Vector3()
+  const plantUp = new THREE.Vector3(0, 1, 0)
+  function addFloorPlant(parent, x, z, yaw, scale, tint, floorLevel = 0) {
+    const plant = new THREE.Group()
+    plant.name = 'floor-plant'
+    plant.position.set(x, 0.006, z)
+    plant.scale.setScalar(scale)
+    plant.rotation.y = yaw
+    parent.add(plant)
+    addCyl(plant, tint, 0, 0.196, 0, 0.224, 0.168, 0.392, 18)
+    addCyl(plant, tint, 0, 0.379, 0, 0.229, 0.222, 0.041, 18, false)
+    addCyl(plant, surfaces.leatherDark, 0, 0.402, 0, 0.207, 0.207, 0.010, 18, false)
+    const leaves = new THREE.InstancedMesh(leafShape, plantLeaves, 28)
+    leaves.name = 'floor-plant-canopy'
+    const petioles = new THREE.InstancedMesh(geo.cyl(0.005, 0.009, 1, 5), surfaces.walnut, leaves.count)
+    for (const [i, [tx, height, tz]] of [[-0.12, 1.58, 0.015], [0.14, 1.82, 0.03], [0.01, 1.43, -0.09], [-0.04, 1.30, 0.12]].entries()) {
+      const stem = addCyl(plant, surfaces.walnut, tx / 2, (height + 0.38) / 2, tz / 2, 0.008, 0.015, Math.hypot(tx, height - 0.38, tz), 8, false)
+      stem.quaternion.setFromUnitVectors(plantUp, branchDirection.set(tx, height - 0.38, tz).normalize())
+      for (let j = 0; j < 7; j++) {
+        const bearing = i * 1.8 + j * 2.4
+        const reach = 0.14 + (j % 3) * 0.039
+        leafTransform.position.set(tx + Math.sin(bearing) * reach, height - j * 0.108, tz + Math.cos(bearing) * reach)
+        leafTransform.rotation.set(0.24 + (j % 3) * 0.22, bearing, -0.48 + (i % 3) * 0.25)
+        leafTransform.scale.set(0.098 + (j % 3) * 0.02, 0.018, 0.22 - (j % 2) * 0.04)
+        leafTransform.updateMatrix()
+        leaves.setMatrixAt(i * 7 + j, leafTransform.matrix)
+        leaves.setColorAt(i * 7 + j, leafTints[(i + j * 3) % leafTints.length])
+        const t = (leafTransform.position.y - 0.38) / (height - 0.38)
+        petioleTransform.position.set(tx * t, leafTransform.position.y - 0.046, tz * t)
+        branchDirection.subVectors(leafTransform.position, petioleTransform.position)
+        petioleTransform.position.addScaledVector(branchDirection, 0.5)
+        petioleTransform.scale.y = branchDirection.length()
+        petioleTransform.quaternion.setFromUnitVectors(plantUp, branchDirection.normalize())
+        petioleTransform.updateMatrix()
+        petioles.setMatrixAt(i * 7 + j, petioleTransform.matrix)
+      }
+    }
+    plant.add(leaves, petioles)
+    const radius = 0.23 * scale
+    blockWalk(x - radius, x + radius, z - radius, z + radius, floorLevel)
+  }
+
+  function addWallPrint(parent, name, x, y, z, yaw, w, h, paint) {
+    const print = new THREE.Group()
+    print.name = name
+    print.position.set(x, y, z)
+    print.rotation.y = yaw
+    parent.add(print)
+    addBox(print, surfaces.walnut, 0, 0, 0, w, h, 0.029, 0.007, false)
+    const { texture } = canvasTexture(960, Math.round(960 * h / w), paint)
+    addPlane(print, new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }), 0, 0, 0.017, w - 0.04, h - 0.04)
+  }
+
+  function paintRiverPrint(ctx, w, h) {
+    ctx.fillStyle = '#e5dbc8'
+    ctx.fillRect(0, 0, w, h)
+    ctx.save()
+    ctx.scale(w / 960, h / 420)
+    ctx.strokeStyle = '#af9e83'
+    ctx.lineWidth = 1.3
+    for (let y = 60; y <= 360; y += 24) {
+      ctx.beginPath()
+      ctx.moveTo(55, y)
+      ctx.bezierCurveTo(288, y - 83, 495, y + 99, 912, y - 27)
+      ctx.stroke()
+    }
+    ctx.fillStyle = '#506d60'
+    ctx.beginPath()
+    ctx.moveTo(0, 286)
+    ctx.bezierCurveTo(261, 286, 270, 66, 564, 130)
+    ctx.bezierCurveTo(725, 164, 835, 187, 960, 76)
+    ctx.lineTo(960, 163)
+    ctx.bezierCurveTo(805, 293, 667, 254, 543, 223)
+    ctx.bezierCurveTo(290, 159, 263, 384, 0, 376)
+    ctx.fill()
+    ctx.strokeStyle = '#f3e7c8'
+    ctx.lineWidth = 7
+    ctx.beginPath()
+    ctx.moveTo(440, 92)
+    ctx.lineTo(520, 269)
+    ctx.stroke()
+    ctx.fillStyle = '#354e43'
+    ctx.font = '700 28px Manrope'
+    ctx.fillText('Sông Sài Gòn', 58, 78)
+    ctx.restore()
+  }
+
+  // Lockers and print supplies stay out of the main walking aisles.
   cloneModel(assets.work, '035-locker-bank-12', root, -12.75, 0, 1.2, Math.PI / 2, 1)
   blockWalk(-13.3, -12.1, -0.1, 2.5, 0)
   cloneModel(assets.work, '036-printer-multifunction', root, -12.6, 0, -0.5, Math.PI / 2, 1)
-  cloneModel(assets.plant, null, root, 8.2, 0.01, -6.9, 0.3, 0.95, true)
-  cloneModel(assets.plant, null, root, 8.2, 0.01, 5.2, -0.6, 0.9, true)
-  cloneModel(assets.plant, null, root, -3.2, 0.01, 9.6, 0.8, 0.95, true)
-  cloneModel(assets.plant, null, root, -12.6, 0.01, -6.9, 0.4, 0.85, true)
+  addFloorPlant(root, 8.24, -6.92, 0.30, 1.13, surfaces.terrazzo)
+  addFloorPlant(root, 8.24, 5.24, -0.60, 1.03, surfaces.terrazzo)
+  addFloorPlant(root, -3.28, 9.76, 0.80, 1.05, surfaces.warmWall)
+  addFloorPlant(root, -12.57, -6.88, 0.40, 0.86, surfaces.terrazzo)
+  addWallPrint(root, 'entry-river-print', -7.85, 2.29, front - 0.026, Math.PI, 2.63, 1.11, paintRiverPrint)
+  addBox(root, surfaces.warmWall, -13.456, 1.53, 0.76, 0.047, 2.94, 3.53, 0.014, false)
+  addWallPrint(root, 'west-material-print', -13.400, 2.33, 0.85, Math.PI / 2, 1.78, 0.52, (ctx, w, h) => {
+    ctx.fillStyle = '#e9e2d3'
+    ctx.fillRect(0, 0, w, h)
+    const tones = ['#b19b7d', '#728070', '#4c6256', '#3a4841', '#ccb28a']
+    for (const [i, color] of tones.entries()) {
+      ctx.fillStyle = color
+      ctx.fillRect(101 + i * 150, 45, 126, h - 90)
+      ctx.fillStyle = 'rgba(255,255,255,0.21)'
+      for (let line = 1; line < 6; line++) ctx.fillRect(101 + i * 150 + 18 * line, 58, 1, h - 116)
+    }
+  })
 
   // ================= 8. DIRECTOR'S MEZZANINE SUITE (UPPER FLOOR y = 3.7) =================
   const upperGroup = new THREE.Group()
@@ -1795,7 +1903,35 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   })
 
   // Plants in Director's Office
-  cloneModel(assets.plant, null, upperGroup, -4.1, 0.01, -6.9, 0.4, 0.85, true)
+  addFloorPlant(upperGroup, -4.12, -6.91, 0.40, 1.02, surfaces.warmWall, 1)
+  addWallPrint(upperGroup, 'director-river-print', -7.62, 1.97, -7.965, 0, 2.70, 1.19, paintRiverPrint)
+
+  const library = new THREE.Group()
+  library.name = 'director-library'
+  library.position.set(-11.35, 0, -7.65)
+  upperGroup.add(library)
+  addBox(library, surfaces.sageWall, 0, 0.978, -0.174, 2.23, 1.957, 0.040, 0.008, false)
+  for (const x of [-1.105, 0, 1.105]) addBox(library, surfaces.walnut, x, 0.992, 0, 0.048, 1.965, 0.382, 0.007)
+  for (const y of [0.095, 0.49, 0.98, 1.47, 1.962]) addBox(library, surfaces.walnut, 0, y, 0, 2.245, 0.048, 0.390, 0.007)
+  const bookTints = [surfaces.sageWall, surfaces.fabricWarm, surfaces.terrazzo, surfaces.graphite, surfaces.walnut]
+  const bookSizes = bookTints.map(() => [])
+  for (const [row, [x, y, count]] of [[-0.982, 0.514, 8], [0.172, 1.004, 7], [-0.938, 1.494, 9], [0.23, 0.119, 6]].entries()) {
+    for (let i = 0; i < count; i++) {
+      const height = 0.17 + (i * 7 % 4) * 0.027
+      bookSizes[(i + row * 2) % bookTints.length].push([x + i * 0.065, y + height / 2, height])
+    }
+  }
+  const spineMatrix = new THREE.Matrix4()
+  for (const [i, sizes] of bookSizes.entries()) {
+    const books = new THREE.InstancedMesh(unitBox, bookTints[i], sizes.length)
+    for (const [n, [x, y, height]] of sizes.entries()) books.setMatrixAt(n, spineMatrix.makeScale(0.053, height, 0.164).setPosition(x, y, 0.07))
+    library.add(books)
+  }
+  addCyl(library, surfaces.terrazzo, 0.69, 1.572, 0.035, 0.065, 0.085, 0.152, 16, false)
+  addCyl(library, surfaces.brass, 0.69, 1.660, 0.035, 0.046, 0.051, 0.029, 16, false)
+  addBox(library, surfaces.fabricWarm, -0.61, 1.027, 0.027, 0.35, 0.044, 0.193, 0.004, false)
+  addBox(library, surfaces.terrazzo, -0.58, 1.060, 0.039, 0.27, 0.024, 0.161, 0.003, false)
+  blockWalk(-12.49, -10.22, -7.90, -7.43, 1)
   cloneModel(assets.executive, 'Plant', upperGroup, -12.4, 0.006, -6.8, -0.4, 1.55, true)
 
   // Register chair interactables
