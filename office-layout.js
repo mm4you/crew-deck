@@ -265,6 +265,49 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     parent.add(m)
     return m
   }
+  function mountRoomSign(parent, x, y, z, yaw, width, height, section) {
+    const mount = new THREE.Group()
+    mount.position.set(x, y, z)
+    mount.rotation.y = yaw
+    parent.add(mount)
+    addBox(mount, surfaces.graphite, 0, 0, 0.010, width, height, 0.036, 0.016, false)
+    addBox(mount, surfaces.brass, 0, 0, 0.028, width - 0.016, height - 0.016, 0.018, 0.012, false)
+    addBox(mount, surfaces.lightStrip, 0, -height / 2 + 0.009, 0.024, width - 0.11, 0.009, 0.015, 0, false)
+    const face = canvasTexture(768, Math.round(768 * (height - 0.035) / (width - 0.035)))
+    addPlane(mount, new THREE.MeshBasicMaterial({ map: face.texture, toneMapped: false }), 0, 0, 0.038, width - 0.035, height - 0.035)
+
+    return title => {
+      const { context: ctx, texture, canvas: { width: w, height: h } } = face
+      const mid = h / 2
+      const shade = ctx.createLinearGradient(0, 0, w, h)
+      shade.addColorStop(0, '#172824')
+      shade.addColorStop(1, '#121a18')
+      ctx.fillStyle = shade
+      ctx.fillRect(0, 0, w, h)
+
+      ctx.strokeStyle = '#6fe1c4'
+      ctx.lineWidth = 6
+      ctx.lineCap = 'round'
+      ctx.beginPath()
+      ctx.ellipse(66, mid + 5, 25, 15, -0.65, 0.4, 5.4)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.ellipse(87, mid - 5, 25, 15, -0.65, 3.55, 8.55)
+      ctx.stroke()
+      ctx.fillStyle = '#4c6055'
+      ctx.fillRect(135, mid - 38, 1.5, 76)
+
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'middle'
+      ctx.fillStyle = '#d6ba90'
+      ctx.font = '700 22px Manrope, sans-serif'
+      ctx.fillText(section, 164, mid - 31)
+      ctx.fillStyle = '#f6f2e9'
+      ctx.font = '700 52px Manrope, sans-serif'
+      ctx.fillText(fitText(ctx, title, w - 200, ctx.font), 161, mid + 21)
+      texture.needsUpdate = true
+    }
+  }
   const addFootShadow = (parent, x, z, w, d, y = 0.008) => {
     const m = addPlane(parent, surfaces.shadowBlob, x, y, z, w, d)
     m.rotation.x = -Math.PI / 2
@@ -501,21 +544,8 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   for (const sx of [-2.9, 2.9]) {
     addBox(root, surfaces.walnut, sx, 1.6, front - 0.05, 1.35, 3.1, 0.05, 0.01, false)
   }
-  const southSign = canvasTexture(420, 110, (ctx, w, h) => {
-    ctx.fillStyle = '#151c19'
-    ctx.fillRect(0, 0, w, h)
-    ctx.strokeStyle = '#49d6b7'
-    ctx.lineWidth = 3
-    ctx.strokeRect(5, 5, w - 10, h - 10)
-    ctx.fillStyle = '#f3f0e8'
-    ctx.font = '700 28px Manrope'
-    ctx.fillText('CREWDECK STUDIO', 26, 46)
-    ctx.fillStyle = '#e6c380'
-    ctx.font = '600 16px Manrope'
-    ctx.fillText('Saigon Marina IFC · Tầng 24', 26, 78)
-  })
-  const southSignMesh = addPlane(root, new THREE.MeshBasicMaterial({ map: southSign.texture, toneMapped: false }), 2.9, 1.85, front - 0.09, 1.15, 0.3)
-  southSignMesh.rotation.y = Math.PI
+  const drawEntranceSign = mountRoomSign(root, 2.9, 1.85, front - 0.084, Math.PI, 1.24, 0.38, 'SAIGON MARINA IFC · TẦNG 24')
+  drawEntranceSign('CrewDeck')
   // Baseboard trims along walls
   addBox(root, surfaces.frame, left + 0.02, 0.06, cz, 0.04, 0.12, depth, 0, false)
   // Double-height acoustic oak ceiling baffles
@@ -1101,10 +1131,9 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     radius: 2.0,
   })
 
-  // Dynamic Room Nameplate ("Phòng <DirectorName>") mounted next to Director door!
-  addBox(upperGroup, surfaces.walnut, -6.35, 1.65, 1.56, 1.42, 0.44, 0.045, 0.01)
-  const nameplateSurf = canvasTexture(512, 160)
-  addPlane(upperGroup, new THREE.MeshBasicMaterial({ map: nameplateSurf.texture, toneMapped: false }), -6.35, 1.65, 1.588, 1.34, 0.38)
+  // Use the wall bay between the column and the door so the name stays visible from the landing.
+  addBox(upperGroup, surfaces.walnut, -5.90, 1.67, 1.515, 0.97, 3.31, 0.052, 0.009, true)
+  const drawDirectorSign = mountRoomSign(upperGroup, -5.90, 1.65, 1.547, 0, 0.91, 0.31, 'PHÒNG GIÁM ĐỐC')
 
   // Executive Desk facing South (+Z) toward Guest Lounge & overlooking East glass — with task lamp & notebook!
   cloneModel(assets.executive, 'Desk', upperGroup, -8.3, 0.006, -4.1, Math.PI, 1.9, true)
@@ -1340,25 +1369,10 @@ export function buildOfficeLayout(scene, assets, surfaces) {
 
   let lastDirectorTitle = ''
   function updateDirectorName(name) {
-    const label = name ? `Phòng ${name}` : 'Phòng Giám đốc'
+    const label = name || 'Giám đốc'
     if (label === lastDirectorTitle) return
     lastDirectorTitle = label
-    const { context: ctx, texture } = nameplateSurf
-    const { width, height } = ctx.canvas
-    ctx.fillStyle = '#1b221e'
-    ctx.fillRect(0, 0, width, height)
-    ctx.strokeStyle = '#c9a96e'
-    ctx.lineWidth = 4
-    ctx.strokeRect(8, 8, width - 16, height - 16)
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillStyle = '#e6c380'
-    ctx.font = '600 20px Manrope'
-    ctx.fillText('SAIGON MARINA IFC · TẦNG TRÊN', width / 2, 46)
-    ctx.fillStyle = '#f4f1ea'
-    ctx.font = '700 42px Manrope'
-    ctx.fillText(fitText(ctx, label, width - 54, ctx.font), width / 2, 104)
-    texture.needsUpdate = true
+    drawDirectorSign(label)
   }
 
   let lastGameFrame = ''

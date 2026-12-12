@@ -296,7 +296,7 @@ async function verifyActivityDiff() {
 }
 
 // Use the same furniture, lighting, and character rig as the app, with a fixed clip time and camera.
-async function preparePreview(showAssets, verifySeatExit, riggedModels, workstationPreview = false, verifyAgentSeat = false, verifyAgentRoutes = false, verifyLeisure = false, verifyReturnToWork = false) {
+async function preparePreview(showAssets, verifySeatExit, riggedModels, workstationPreview = false, verifyAgentSeat = false, verifyAgentRoutes = false, verifyLeisure = false, verifyReturnToWork = false, verifySignage = false) {
   const T = await import('three')
   const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js')
   const { RectAreaLightUniformsLib } = await import('three/addons/lights/RectAreaLightUniformsLib.js')
@@ -319,6 +319,26 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
   pmrem.dispose()
   const assets = await loadOfficeAssets(4)
   const layout = buildOfficeLayout(scene, assets, createSurfaces(assets))
+  if (verifySignage) {
+    await document.fonts.load('700 16px Manrope')
+    layout.updateDirectorName('Trần Nhật Duy')
+    const camera = new T.PerspectiveCamera(42, 1120 / 720, 0.05, 60)
+    const closeups = {
+      entry: [[1.75, 1.73, 7.75], [2.72, 1.75, OFFICE_BOUNDS.front - 0.1]],
+      director: [[-6.75, 5.35, 3.48], [-6.60, 5.34, 1.56]],
+    }
+    const shots = {}
+    for (const [name, [position, aim]] of Object.entries(closeups)) {
+      camera.position.set(...position)
+      camera.lookAt(...aim)
+      for (const night of [false, true]) {
+        layout.setNight(night)
+        renderer.render(scene, camera)
+        shots[`${name}-${night ? 'night' : 'day'}`] = renderer.domElement.toDataURL('image/png').split(',')[1]
+      }
+    }
+    return { shots, results: [] }
+  }
   if (verifyReturnToWork) {
     const manager = createAgentManager(scene, layout, assets.getAvatar)
     const station = layout.stations[0]
@@ -1583,6 +1603,7 @@ try {
   const verifyAgentRoutes = prefix === 'agent-routes'
   const verifyLeisure = prefix === 'agent-leisure'
   const verifyReturnToWork = prefix === 'agent-return-to-work'
+  const verifySignage = /^office-signage-(before|after)$/.test(prefix)
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
@@ -1676,7 +1697,11 @@ try {
       console.log(filename)
     }
   }
-  const preview = officeViews || verifyNavigation ? null : await evaluate(`(${preparePreview})(${showAssets}, ${verifySeatExit}, ${JSON.stringify(riggedModels)}, false, ${verifyAgentSeat}, ${verifyAgentRoutes}, ${verifyLeisure}, ${verifyReturnToWork})`)
+  const preview = officeViews || verifyNavigation ? null : await evaluate(`(${preparePreview})(${showAssets}, ${verifySeatExit}, ${JSON.stringify(riggedModels)}, false, ${verifyAgentSeat}, ${verifyAgentRoutes}, ${verifyLeisure}, ${verifyReturnToWork}, ${verifySignage})`)
+  if (verifySignage) {
+    for (const [name, data] of Object.entries(preview.shots)) await writeFile(new URL(`${prefix}-${name}.png`, output), Buffer.from(data, 'base64'))
+    return
+  }
   if (verifySeatExit || verifyAgentSeat || verifyAgentRoutes || verifyLeisure || verifyReturnToWork) {
     const report = JSON.stringify(preview.results, null, 2) + '\n'
     for (const [name, data] of Object.entries(preview.shots)) {
