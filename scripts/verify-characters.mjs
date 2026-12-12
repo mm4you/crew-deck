@@ -296,7 +296,7 @@ async function verifyActivityDiff() {
 }
 
 // Use the same furniture, lighting, and character rig as the app, with a fixed clip time and camera.
-async function preparePreview(showAssets, verifySeatExit, riggedModels, workstationPreview = false, verifyAgentSeat = false, verifyAgentRoutes = false, verifyLeisure = false) {
+async function preparePreview(showAssets, verifySeatExit, riggedModels, workstationPreview = false, verifyAgentSeat = false, verifyAgentRoutes = false, verifyLeisure = false, verifyReturnToWork = false) {
   const T = await import('three')
   const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js')
   const { RectAreaLightUniformsLib } = await import('three/addons/lights/RectAreaLightUniformsLib.js')
@@ -319,6 +319,101 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
   pmrem.dispose()
   const assets = await loadOfficeAssets(4)
   const layout = buildOfficeLayout(scene, assets, createSurfaces(assets))
+  if (verifyReturnToWork) {
+    const manager = createAgentManager(scene, layout, assets.getAvatar)
+    const station = layout.stations[0]
+    const lamp = layout.root.getObjectByName('station-0-work-lamp')
+    const monitor = layout.root.getObjectByName('station-0-screen')
+    const parkedCup = layout.root.getObjectByName('coffee-cup-on-counter')
+    const camera = new T.PerspectiveCamera(42, 1120 / 720, 0.05, 70)
+    const shots = {}
+    const results = []
+    const cases = [
+      ['coffee', 0.03, 'Đang pha cà phê tại quầy'],
+      ['nap', 0.37, 'Đang ngủ gục trên ghế'],
+      ['movie', 0.62, 'Đang xem phim ở khu thư giãn'],
+      ['game', 0.96, 'Đang chơi ở góc trò chơi'],
+      ['en-route', 0.62, 'Đang di chuyển trong văn phòng'],
+    ]
+    for (const [name, random, initialLabel] of cases) {
+      const info = { id: 'b8', name: 'Codex thử B8', provider: 'codex', status: 'idle', statusText: 'Đang rảnh' }
+      const working = { ...info, status: 'working', statusText: 'Đang làm việc' }
+      const originalRandom = Math.random
+      Math.random = () => random
+      try {
+        manager.syncAgents([info])
+        await assets.getAvatar({ role: 'codex' })
+        let time = 0
+        function step() {
+          time += 0.02
+          const ambient = manager.step(0.02, time, false)
+          layout.updateAmbientScreens(time, ambient.gameActive, ambient.coffeeActive)
+          return manager.getAgentStates()[0]
+        }
+        function capture(key, pos, offset) {
+          camera.position.copy(pos).add(new T.Vector3(...offset))
+          camera.lookAt(pos.clone().add(new T.Vector3(0, 1.0, 0)))
+          renderer.render(scene, camera)
+          shots[key] = renderer.domElement.toDataURL('image/png').split(',')[1]
+        }
+        let state
+        for (let frame = 0; frame < 1500; frame++) {
+          state = step()
+          if (state.sceneActivityLabel === initialLabel) break
+        }
+        if (state.sceneActivityLabel !== initialLabel) throw new Error(`${name}: activity never started`)
+        for (let n = 0; n < 36; n++) state = step()
+        const dimScreen = monitor.material.color.r
+        const dimLamp = lamp.material.color.getHex()
+        manager.syncAgents([working])
+        let putDown = false
+        let walked = false
+        let stood = false
+        let sat = false
+        let maxStep = 0
+        let previous = state.pos
+        for (let frame = 0; frame < 1550; frame++) {
+          if (frame % 12 === 4) manager.syncAgents([working])
+          state = step()
+          maxStep = Math.max(maxStep, state.pos.distanceTo(previous))
+          previous = state.pos
+          putDown ||= state.sceneActivityLabel === 'Đang đặt ly xuống'
+          stood ||= state.sceneActivityLabel === 'Đang đứng dậy'
+          sat ||= state.sceneActivityLabel === 'Đang ngồi xuống'
+          if (name === 'coffee' && putDown && !parkedCup.visible && frame === 22) capture('cup-lowering', state.pos, [0.6, 1.65, -1.75])
+          if (state.sceneActivityLabel === 'Đang di chuyển trong văn phòng' && !walked) {
+            if (lamp.material.color.getHex() !== dimLamp || monitor.material.color.r !== dimScreen) throw new Error(`${name}: desk lit before arrival`)
+            walked = true
+            if (name === 'coffee') capture('cup-on-counter', layout.coffeeSpot.agentWaitPos, [0.7, 1.75, -1.75])
+          }
+          if (state.sceneActivityLabel === 'Đang làm việc tại bàn') break
+        }
+        const returned = state.sceneActivityLabel === 'Đang làm việc tại bàn' && state.pos.distanceTo(station.seatPos) < 0.035
+        const deskLit = monitor.material.color.r === 1 && dimScreen < 1 && lamp.material.color.getHex() === 0x5be3bd
+        const cupParked = parkedCup.visible && !scene.getObjectByName('held-coffee-cup')?.visible
+        const validMotion = (name === 'nap' || (walked && sat)) && (!['movie', 'game'].includes(name) || stood)
+        if (!returned || !deskLit || !validMotion || maxStep > 0.09 || (name === 'coffee' && (!putDown || !cupParked))) {
+          throw new Error(JSON.stringify({ name, returned, deskLit, putDown, cupParked, walked, stood, sat, maxStep, label: state.sceneActivityLabel }))
+        }
+        if (name === 'coffee') {
+          for (let n = 0; n < 30; n++) step()
+          const hand = scene.getObjectByName('held-coffee-cup').parent
+          const first = hand.getWorldPosition(new T.Vector3())
+          let keyTravel = 0
+          for (let n = 0; n < 22; n++) {
+            step()
+            keyTravel = Math.max(keyTravel, hand.getWorldPosition(new T.Vector3()).distanceTo(first))
+          }
+          if (keyTravel < 0.002) throw new Error('Hands did not animate at the keyboard')
+          capture('back-at-desk', station.seatPos, [1.60, 1.58, -1.55])
+        }
+        results.push({ name, returned, deskLit, putDown, walked, stood, sat, maxStep })
+        manager.syncAgents([])
+        layout.coffeeSpot.setCupParked(false)
+      } finally { Math.random = originalRandom }
+    }
+    return { results, shots }
+  }
   if (verifyLeisure) {
     const manager = createAgentManager(scene, layout, assets.getAvatar)
     const names = {
@@ -1422,6 +1517,7 @@ try {
   const verifyAgentSeat = prefix === 'agent-seat'
   const verifyAgentRoutes = prefix === 'agent-routes'
   const verifyLeisure = prefix === 'agent-leisure'
+  const verifyReturnToWork = prefix === 'agent-return-to-work'
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
@@ -1515,11 +1611,11 @@ try {
       console.log(filename)
     }
   }
-  const preview = officeViews || verifyNavigation ? null : await evaluate(`(${preparePreview})(${showAssets}, ${verifySeatExit}, ${JSON.stringify(riggedModels)}, false, ${verifyAgentSeat}, ${verifyAgentRoutes}, ${verifyLeisure})`)
-  if (verifySeatExit || verifyAgentSeat || verifyAgentRoutes || verifyLeisure) {
+  const preview = officeViews || verifyNavigation ? null : await evaluate(`(${preparePreview})(${showAssets}, ${verifySeatExit}, ${JSON.stringify(riggedModels)}, false, ${verifyAgentSeat}, ${verifyAgentRoutes}, ${verifyLeisure}, ${verifyReturnToWork})`)
+  if (verifySeatExit || verifyAgentSeat || verifyAgentRoutes || verifyLeisure || verifyReturnToWork) {
     const report = JSON.stringify(preview.results, null, 2) + '\n'
     for (const [name, data] of Object.entries(preview.shots)) {
-      const imagePrefix = verifyLeisure ? 'b7-leisure' : verifyAgentRoutes ? 'b6-route' : verifyAgentSeat ? 'b5-agent' : 'b5-seat'
+      const imagePrefix = verifyReturnToWork ? 'b8-work' : verifyLeisure ? 'b7-leisure' : verifyAgentRoutes ? 'b6-route' : verifyAgentSeat ? 'b5-agent' : 'b5-seat'
       await writeFile(new URL(`${imagePrefix}-${name}.png`, output), Buffer.from(data, 'base64'))
     }
     await writeFile(new URL(`verify-${prefix}.json`, output), report)

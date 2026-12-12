@@ -287,7 +287,10 @@ const poseClips = {
   sit_game: 'sit_desk',
   sit_movie: 'sit_low',
   coffee: 'drink',
+  coffee_put_down: 'idle',
 }
+
+const cupSetDownTime = 0.68
 
 function createSkinnedAvatar(root, { asset, profile }, appearance = null) {
   const body = SkeletonUtils.clone(asset.scene)
@@ -314,6 +317,7 @@ function createSkinnedAvatar(root, { asset, profile }, appearance = null) {
   root.add(body)
   const cupMaterial = new THREE.MeshStandardMaterial({ color: 0xf2e8d9, roughness: 0.3 })
   const cup = new THREE.Mesh(sharedGeos.cup, cupMaterial)
+  cup.name = 'held-coffee-cup'
   cup.add(new THREE.Mesh(cupHandle, cupMaterial))
   cup.scale.setScalar(0.01)
   cup.position.set(-0.07, 0.03, 0)
@@ -380,7 +384,7 @@ function createSkinnedAvatar(root, { asset, profile }, appearance = null) {
 
     const seated = mode.startsWith('sit_')
     poseWeight = THREE.MathUtils.lerp(poseWeight, Number(seated), still ? 1 : 1 - Math.exp(-dt * 9))
-    cup.visible = mode === 'coffee'
+    cup.visible = mode === 'coffee' || (mode === 'coffee_put_down' && elapsedInPose < cupSetDownTime)
     gamepad.visible = mode === 'sit_game'
     const couch = mode === 'sit_movie'
     const chairTop = couch ? 0.46 : 0.45
@@ -390,7 +394,7 @@ function createSkinnedAvatar(root, { asset, profile }, appearance = null) {
       bones.Head.rotation.x += (0.52 + Math.sin(elapsed * 1.6) * 0.025) * poseWeight
     }
     if (bones.Spine && (mode === 'sit_work' || mode === 'sit_nap')) bones.Spine.rotation.x += (mode === 'sit_work' ? 0.19 : 0.28) * poseWeight
-    const handsOnProp = mode === 'sit_work' || mode === 'sit_game'
+    const handsOnProp = mode === 'sit_work' || mode === 'sit_game' || mode === 'coffee_put_down'
     if (!handsOnProp && poseWeight < 0.003) return
     root.updateWorldMatrix(true, false)
     const weight = still ? 1 : Math.min(1, elapsedInPose * 5)
@@ -398,7 +402,9 @@ function createSkinnedAvatar(root, { asset, profile }, appearance = null) {
       const side = i * 2 - 1
       legs[i]?.(side * 0.104, 0.086, couch ? 0.36 : 0.29, 0, 0, 1, -side * 0.04, poseWeight)
     }
-    if (mode === 'sit_game') {
+    if (mode === 'coffee_put_down') {
+      arms[0](-0.16, 1.105, 0.54, -0.75, -1, 0, 0, weight)
+    } else if (mode === 'sit_game') {
       gamepad.rotation.z = Math.sin(elapsed * 3) * 0.08
       for (let i = 0; i < arms.length; i++) {
         const side = i * 2 - 1
@@ -874,6 +880,17 @@ export function createAgentManager(scene, layout, getAvatar) {
     }
   }
 
+  function beginWork(entry) {
+    if (!routeAgent(entry, entry.station.approachPos, entry.deskSeat)) return
+    // If this agent actually reached the counter, keep its reservation while it puts the cup down.
+    if (entry.activity === 'coffee' && !entry.sitSpot && entry.pos.distanceTo(layout.coffeeSpot.agentWaitPos) < 0.035) {
+      entry.putDownCoffee = cupSetDownTime
+    } else {
+      releaseClaims(entry.id, entry.motionSeat || entry.sitSpot)
+    }
+    entry.activity = 'work'
+  }
+
   function releaseSeat(agentId, seat) {
     for (const [key, target] of Object.entries(leisureSeats)) {
       if (target === seat && leisureClaims[key] === agentId) leisureClaims[key] = null
@@ -923,6 +940,7 @@ export function createAgentManager(scene, layout, getAvatar) {
       if (!activeIds.has(id)) {
         resetSeatChair(item.seatMotion)
         releaseClaims(id)
+        item.station.setOccupiedWork(false)
         item.rig.dispose()
         scene.remove(item.rig.root)
         agents.delete(id)
@@ -978,8 +996,7 @@ export function createAgentManager(scene, layout, getAvatar) {
       entry.station.updateScreen({ ...info, accentColor: appearance?.accent?.hex || '' })
 
       if (info.status === 'working' && (prevStatus !== 'working' || entry.activity !== 'work')) {
-        releaseClaims(info.id, entry.motionSeat || entry.sitSpot)
-        if (routeAgent(entry, entry.station.approachPos, entry.deskSeat)) entry.activity = 'work'
+        beginWork(entry)
       }
     })
 
@@ -996,11 +1013,13 @@ export function createAgentManager(scene, layout, getAvatar) {
     for (const entry of agents.values()) {
       const { info, station, rig } = entry
       const status = info.status
+      station.setOccupiedWork(status === 'working' && (reduceMotion || (entry.sitSpot === entry.deskSeat && !entry.seatMotion)))
 
       if (reduceMotion) {
         if (entry.activity !== 'still') {
           resetSeatChair(entry.seatMotion)
           entry.seatMotion = null
+          entry.putDownCoffee = 0
           entry.sitSpot = entry.nextSeat = entry.deskSeat
           releaseClaims(entry.id)
           entry.activity = 'still'
@@ -1031,12 +1050,23 @@ export function createAgentManager(scene, layout, getAvatar) {
           entry.destRotY = picked.targetRotY
         }
       } else if (status === 'working') {
-        if (entry.activity !== 'work' && routeAgent(entry, station.approachPos, entry.deskSeat)) entry.activity = 'work'
+        if (entry.activity !== 'work') beginWork(entry)
       } else {
         if (entry.activity !== 'standby') {
           releaseClaims(entry.id, entry.motionSeat || entry.sitSpot)
           if (routeAgent(entry, station.approachPos, entry.deskSeat)) entry.activity = 'standby'
         }
+      }
+
+      if (entry.putDownCoffee > 0) {
+        entry.putDownCoffee = Math.max(0, entry.putDownCoffee - dt)
+        entry.sceneActivityLabel = 'Đang đặt ly xuống'
+        rig.applyPose('coffee_put_down', elapsed + entry.seed, dt)
+        if (entry.putDownCoffee === 0) {
+          releaseClaims(entry.id)
+          layout.coffeeSpot.setCupParked(true)
+        }
+        continue
       }
 
       const deskPose = status === 'working' ? 'sit_work' : status === 'idle' && entry.activity === 'nap' ? 'sit_nap' : 'sit_idle'
@@ -1137,6 +1167,7 @@ export function createAgentManager(scene, layout, getAvatar) {
       } else if (status === 'idle') {
         if (entry.activity === 'coffee') {
           coffeeActive = true
+          layout.coffeeSpot.setCupParked(false)
           if (entry.destRotY != null) rig.root.rotation.y = dampAngle(rig.root.rotation.y, entry.destRotY, 10, dt)
           rig.applyPose('coffee', elapsed + entry.seed, dt)
           entry.sceneActivityLabel = 'Đang pha cà phê tại quầy'

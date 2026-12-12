@@ -613,7 +613,9 @@ export function buildOfficeLayout(scene, assets, surfaces) {
 
     cloneModel(assets.work, '003-monitor-24-inch', g, -0.06, 0.74, -0.19, 0, 1, false, false)
     const screenSurf = canvasTexture(384, 208)
-    addPlane(g, new THREE.MeshBasicMaterial({ map: screenSurf.texture, toneMapped: false }), -0.06, 1.05, -0.155, 0.492, 0.264)
+    const screen = addPlane(g, new THREE.MeshBasicMaterial({ map: screenSurf.texture, toneMapped: false }), -0.06, 1.05, -0.155, 0.492, 0.264)
+    screen.name = `station-${stations.length}-screen`
+    screen.material.color.setScalar(0.66)
     cloneModel(assets.work, '006-keyboard-full-size', g, -0.08, 0.74, 0.302, 0, 1, false, false)
     cloneModel(assets.work, '008-mouse-office', g, 0.27, 0.74, 0.295, 0, 1, false, false)
     cloneModel(assets.work, '030-mug-and-coaster-set', g, 0.58, 0.74, -0.12, 0, 1, false, false)
@@ -627,9 +629,10 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     }
 
     // Status desk lamp puck
-    const lampMat = new THREE.MeshBasicMaterial({ color: 0x8f9893, toneMapped: false })
+    const lampMat = new THREE.MeshBasicMaterial({ color: 0x4c5a54, toneMapped: false })
     addCyl(g, surfaces.graphite, 0.64, 0.752, 0.2, 0.036, 0.036, 0.025, 16, false)
-    addCyl(g, lampMat, 0.64, 0.768, 0.2, 0.028, 0.028, 0.012, 16, false)
+    const workLight = addCyl(g, lampMat, 0.64, 0.768, 0.2, 0.028, 0.028, 0.012, 16, false)
+    workLight.name = `station-${stations.length}-work-lamp`
 
     // Task chair positioned on local +Z side
     const chairLocal = vec(0.05, 0, 0.77)
@@ -652,6 +655,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     const seatPos = chairWorld.clone()
 
     let lastDrawKey = ''
+    let occupiedWork = false
     const idx = stations.length
     chairSpots.push({
       id: `desk-chair-${idx}`,
@@ -672,6 +676,12 @@ export function buildOfficeLayout(scene, assets, surfaces) {
       seatRotY: rotY + Math.PI,
       approachPos: workApproach,
       chair,
+      setOccupiedWork(active) {
+        if (occupiedWork === active) return
+        occupiedWork = active
+        lampMat.color.setHex(active ? 0x5be3bd : 0x4c5a54)
+        screen.material.color.setScalar(active ? 1 : 0.66)
+      },
       updateScreen(agent) {
         const name = agent?.name || 'Bàn sẵn sàng'
         const status = agent?.status || 'empty'
@@ -725,14 +735,6 @@ export function buildOfficeLayout(scene, assets, surfaces) {
         ctx.fillText(fitText(ctx, repoName || 'Chưa gắn kho mã', width - 56, ctx.font), 26, height - 24)
         texture.needsUpdate = true
 
-        const hexMap = {
-          working: 0x5be3bd,
-          idle: 0xebd08b,
-          last_seen: 0xb8c9c2,
-          no_signal: 0x8f9893,
-          empty: 0x626b66,
-        }
-        lampMat.color.setHex(hexMap[status] ?? 0x8f9893)
       },
     }
     stations.push(stationObj)
@@ -896,12 +898,20 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   cloneModel(assets.work, '042-meeting-table-round-4', root, -9.2, 0, 8.2, 0, 0.95)
   blockWalk(-9.8, -8.6, 7.6, 8.8, 0)
 
+  const parkedCup = new THREE.Group()
+  parkedCup.name = 'coffee-cup-on-counter'
+  parkedCup.position.set(-11.83, 1.06, 6.54)
+  addCyl(parkedCup, surfaces.terrazzo, 0, 0, 0, 0.034, 0.027, 0.075, 16, false)
+  addCyl(parkedCup, surfaces.walnut, 0, 0.038, 0, 0.026, 0.026, 0.003, 16, false)
+  parkedCup.visible = false
+  root.add(parkedCup)
   const coffeeSpot = {
     id: 'espresso-machine',
     standPos: vec(-11.05, 0, 6.7),
     standRotY: -Math.PI / 2,
-    agentWaitPos: vec(-10.7, 0, 6.7),
+    agentWaitPos: vec(-11.19, 0, 6.7),
     agentWaitRotY: -Math.PI / 2,
+    setCupParked: visible => { parkedCup.visible = visible },
   }
   interactables.push({
     id: 'espresso-machine',
