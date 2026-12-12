@@ -38,13 +38,14 @@ function extractPatchFiles(text) {
 }
 
 function describeTurn(state, lastAt) {
+  if (!lastAt) return { status: 'no_signal', statusText: 'Chưa có tín hiệu' }
   if (state === 'inProgress' && Date.now() - lastAt < 90_000) return { status: 'working', statusText: 'Đang xử lý tác vụ' }
   if (state === 'completed') return { status: 'idle', statusText: 'Đang rảnh · đã xong lượt' }
   return { status: 'last_seen', statusText: 'Hoạt động gần nhất' }
 }
 
 function parseCodexFile(filePath, parsed, indexed) {
-  const { headRows, tailRows, mtimeIso, size } = parsed
+  const { headRows, tailRows, size } = parsed
   const fileName = basename(filePath, '.jsonl')
   const meta = headRows.find(r => r.type === 'session_meta')?.payload || {}
   const sessionId = meta.session_id || meta.id || indexed?.id
@@ -85,9 +86,14 @@ function parseCodexFile(filePath, parsed, indexed) {
         lastTaskState = turnState
         lastTaskAt = at
       }
-      if (p.type === 'item_completed' && p.item?.type === 'UserMessage' && !title) {
-        const text = p.item.content?.find(c => typeof c.text === 'string')?.text?.trim()
-        if (text) title = text.replace(/\s+/g, ' ').slice(0, 72)
+      const userItem = p.type === 'item_completed' && p.item?.type === 'UserMessage'
+      if (userItem && !title) {
+        const message = p.item.content?.find(c => typeof c.text === 'string')?.text?.trim()
+        if (message) title = message.replace(/\s+/g, ' ').slice(0, 72)
+      }
+      if ((p.type === 'user_message' || userItem) && lastTaskState === 'completed' && at >= lastTaskAt) {
+        lastTaskState = null
+        lastTaskAt = at
       }
     }
     if (row.type === 'response_item' && row.payload) {
@@ -162,8 +168,8 @@ function parseCodexFile(filePath, parsed, indexed) {
     filePath,
     cwd,
     model,
-    ...describeTurn(lastTaskState, Math.max(lastTaskAt, lastEventMs)),
-    lastEventAt: lastEventAt || (indexed?.lastAt ? new Date(indexed.lastAt).toISOString() : mtimeIso),
+    ...describeTurn(lastTaskState, Math.max(lastTaskAt, lastEventMs, indexed?.lastAt || 0)),
+    lastEventAt: lastEventAt || (indexed?.lastAt ? new Date(indexed.lastAt).toISOString() : null),
     events: events.slice(-80).reverse(),
     editedFiles,
   }

@@ -847,6 +847,71 @@ try {
   await mkdir(output, { recursive: true })
   await send('Page.enable')
   await send('Emulation.setDeviceMetricsOverride', { width: 1120, height: 720, deviceScaleFactor: 1, mobile: false })
+  if (prefix === 'agent-status') {
+    const { createCrewDeckServer } = await import('../server/app-server.mjs')
+    const dataDir = await mkdtemp(fileURLToPath(new URL('../test-install/b9-agent-status-', import.meta.url)))
+    const rootPath = join(dataDir, 'source')
+    await mkdir(rootPath)
+    isolatedServer = await createCrewDeckServer({ port: 0, dataDir })
+    isolatedServer.store.updateSettings({ directorName: 'Minh', onboardingCompleted: true, activeTargetId: 'overview' })
+    const name = 'Codex · Nguồn kiểm B9'
+    const target = isolatedServer.store.createTarget({ kind: 'agent', name, provider: 'codex', config: { rootPath } })
+    const log = join(rootPath, 'rollout-b9-status.jsonl')
+    const timestamp = new Date().toISOString()
+    const meta = { type: 'session_meta', timestamp, payload: { id: 'verified-b9', cwd: dataDir } }
+    const event = (type, offset) => ({ type: 'event_msg', timestamp: new Date(Date.parse(timestamp) + offset).toISOString(), payload: { type } })
+    const rows = [meta, event('task_started', 1), event('task_complete', 2), event('user_message', 3)]
+    const cases = [
+      ['no_signal', 'Chưa có tín hiệu', []],
+      ['last_seen', 'Hoạt động gần nhất', rows.slice(0, 1)],
+      ['working', 'Đang làm việc', rows.slice(0, 2)],
+      ['idle', 'Đang rảnh', rows.slice(0, 3)],
+      ['last_seen', 'Hoạt động gần nhất', rows],
+      ['no_signal', 'Chưa có tín hiệu', []],
+    ]
+    const inspect = `(() => {
+      const card = document.querySelector(${JSON.stringify(`.agent-card[data-target-id="${target.id}"]`)});
+      const pin = document.querySelector(${JSON.stringify(`.agent-pin[data-agent-id="${target.id}"]`)});
+      return { card: card?.querySelector('[data-field=status]').textContent, pin: pin?.querySelector('.agent-status').textContent, pinKind: pin?.dataset.status, visible: pin ? !pin.hidden : false };
+    })()`
+    const stateUrl = new URL('/api/state', devUrl).href
+    const proxyState = async event => {
+      const payload = JSON.parse(event.data)
+      if (payload.method !== 'Fetch.requestPaused') return
+      const { requestId, request } = payload.params
+      try {
+        const response = await fetch(isolatedServer.url + '/api/state' + new URL(request.url).search)
+        await send('Fetch.fulfillRequest', {
+          requestId, responseCode: response.status,
+          responseHeaders: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }],
+          body: Buffer.from(await response.arrayBuffer()).toString('base64'),
+        })
+      } catch { await send('Fetch.failRequest', { requestId, errorReason: 'Failed' }).catch(() => {}) }
+    }
+    socket.addEventListener('message', proxyState)
+    await send('Fetch.enable', { patterns: [{ urlPattern: `${stateUrl}*` }] })
+    await send('Page.navigate', { url: devUrl })
+    await waitFor(`typeof window.__crewdeckPerf === 'function' && !document.querySelector('#views').hidden`, 'office ready')
+    await evaluate(`document.querySelector('[data-view="agents"]').click(); document.querySelector('[data-rail="agents"]').click()`)
+    const results = []
+    for (const [index, [status, cardText, logRows]] of cases.entries()) {
+      await writeFile(log, logRows.map(row => JSON.stringify(row)).join('\n'))
+      const state = await fetch(isolatedServer.url + '/api/state?force=1').then(response => response.json())
+      const server = state.sceneAgents.find(agent => agent.id === target.id)
+      if (server?.status !== status || (status === 'no_signal' && server.lastEventAt)) throw new Error(`Unexpected status at ${index}: ${JSON.stringify(server)}`)
+      await evaluate(`document.querySelector('#refresh').click()`)
+      await waitFor(`(() => { const observed = ${inspect}; return observed.card?.startsWith(${JSON.stringify(cardText)}) && observed.pinKind === ${JSON.stringify(status)}; })()`, `card and character label for ${status}`)
+      const observed = await evaluate(inspect)
+      if (status !== 'idle' && observed.pin !== server.statusText) throw new Error(JSON.stringify({ status, observed, server }))
+      if (status === 'idle' && !observed.pin.startsWith('Đang rảnh')) throw new Error(JSON.stringify({ status, observed }))
+      results.push({ status, observed, lastEventAt: server.lastEventAt })
+      await capture(`b9-agent-status-${index}-${status}`)
+    }
+    await writeFile(new URL('verify-agent-status.json', output), JSON.stringify(results, null, 2) + '\n')
+    await send('Fetch.disable')
+    socket.removeEventListener('message', proxyState)
+    return
+  }
   if (prefix === 'b2-appearances') {
     const { createCrewDeckServer } = await import('../server/app-server.mjs')
     const dataDir = await mkdtemp(fileURLToPath(new URL('../test-install/b2-appearances-', import.meta.url)))
