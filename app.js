@@ -699,6 +699,7 @@ function render(next) {
   renderChecklist(next)
   renderSettingsModal(next)
   renderMeetingBookings()
+  renderBlindControls()
 
   office?.update(next)
 
@@ -2054,6 +2055,102 @@ for (const button of document.querySelectorAll('[data-view]')) {
 const meetingTime = new Intl.DateTimeFormat('vi-VN', {
   timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short',
 })
+
+const northBlindIds = Array.from({ length: 3 }, (_, index) => `north-${index + 1}`)
+const eastBlindIds = Array.from({ length: 7 }, (_, index) => `east-${index + 1}`)
+const blindPanel = $('blind-panel')
+const blindTrigger = $('office-blinds')
+const blindChoices = []
+let blindSaveQueue = Promise.resolve()
+let blindSaveRevision = 0
+let blindPanelSaving = false
+
+function renderBlindControls() {
+  if (blindPanel.hidden) return
+  const levels = state?.settings?.blinds ?? {}
+  for (const { button, ids, level } of blindChoices) {
+    button.setAttribute('aria-pressed', String(ids.every(id => (levels[id] ?? 0) === level)))
+    button.setAttribute('aria-disabled', String(blindPanelSaving))
+  }
+}
+
+function saveBlindLevels(patch) {
+  const next = blindSaveQueue.then(async () => {
+    const { settings } = await apiJson('/api/settings', { method: 'POST', body: JSON.stringify({ blinds: patch }) })
+    if (!Object.entries(patch).every(([id, level]) => settings.blinds?.[id] === level)) {
+      throw new Error('Vị trí rèm chưa được lưu.')
+    }
+    blindSaveRevision += 1
+    if (state?.settings) state.settings.blinds = settings.blinds
+    office?.setBlinds(patch)
+    renderBlindControls()
+  })
+  blindSaveQueue = next.catch(() => {})
+  return next
+}
+
+function blindControlRow(label, ids, key, sectionLabel) {
+  const row = el('div', '', 'blind-row')
+  const controls = el('div', '', 'blind-choices')
+  controls.setAttribute('role', 'group')
+  controls.setAttribute('aria-label', sectionLabel ? `${sectionLabel} · ${label}` : label)
+  for (const [level, title] of [[0, 'Mở'], [0.5, 'Hạ nửa'], [1, 'Đóng']]) {
+    const button = el('button', title, 'secondary small-btn')
+    button.type = 'button'
+    button.dataset.blindScope = key
+    button.dataset.blindLevel = level
+    button.addEventListener('click', async () => {
+      if (blindPanelSaving || button.getAttribute('aria-pressed') === 'true') return
+      blindPanelSaving = true
+      const status = $('blind-panel-status')
+      status.hidden = false
+      status.textContent = 'Đang lưu vị trí rèm…'
+      renderBlindControls()
+      try {
+        await saveBlindLevels(Object.fromEntries(ids.map(id => [id, level])))
+        status.textContent = 'Đã lưu vị trí rèm.'
+      } catch (error) {
+        status.textContent = error.message
+      } finally {
+        blindPanelSaving = false
+        renderBlindControls()
+      }
+    })
+    blindChoices.push({ button, ids, level })
+    controls.append(button)
+  }
+  row.append(el('span', label), controls)
+  return row
+}
+
+const blindPanelBody = $('blind-panel-body')
+blindPanelBody.append(blindControlRow('Toàn bộ kính ngoài', [...northBlindIds, ...eastBlindIds], 'facade'))
+for (const [label, ids, key] of [['Dãy kính hướng sông', eastBlindIds, 'east'], ['Dãy kính phía bắc', northBlindIds, 'north']]) {
+  const section = el('details')
+  section.append(el('summary', label), blindControlRow('Cả dãy', ids, key, label))
+  for (const [index, id] of ids.entries()) section.append(blindControlRow(`Ô kính ${index + 1}`, [id], id, label))
+  blindPanelBody.append(section)
+}
+blindPanelBody.append(blindControlRow('Phòng họp Ba Son', ['meeting'], 'meeting'))
+
+function showBlindPanel(open) {
+  blindPanel.hidden = !open
+  blindTrigger.setAttribute('aria-expanded', String(open))
+  if (open) {
+    $('blind-panel-status').hidden = !blindPanelSaving
+    renderBlindControls()
+    $('blind-panel-close').focus()
+  } else blindTrigger.focus()
+}
+
+blindTrigger.addEventListener('click', () => showBlindPanel(blindPanel.hidden))
+$('blind-panel-close').addEventListener('click', () => showBlindPanel(false))
+blindPanel.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return
+  event.preventDefault()
+  showBlindPanel(false)
+})
+
 const meetingBookingDialog = $('meeting-booking')
 const meetingBookingForm = $('meeting-booking-form')
 let meetingBookingsKey
@@ -2151,6 +2248,7 @@ async function refresh(force = false, showLoading = false) {
   liveRefreshQueued = false
   lastRefreshStartedAt = Date.now()
   const generation = ++refreshGeneration
+  const blindRevision = blindSaveRevision
   pendingFetch = true
   if (showLoading && monitorStatus.phase === 'ready') monitorStatus = { phase: 'loading' }
   $('inspector-body').setAttribute('aria-busy', String(monitorStatus.phase === 'loading'))
@@ -2159,6 +2257,9 @@ async function refresh(force = false, showLoading = false) {
   try {
     const data = await apiJson(`/api/state?force=${force ? '1' : '0'}`)
     if (generation !== refreshGeneration) return
+    if (blindRevision !== blindSaveRevision && state?.settings && data.settings) {
+      data.settings.blinds = state.settings.blinds
+    }
     monitorStatus = { phase: 'ready' }
     render(data)
     renderMonitorNotice()
@@ -2235,11 +2336,7 @@ async function loadOffice() {
       onBoardClick: () => showInspector(true, 'git', document.querySelector('[data-rail="git"]')),
       onTvClick: openLoungeTv,
       onMeetingBooking: openMeetingBooking,
-      onBlindChange: async (id, level) => {
-        const { settings } = await apiJson('/api/settings', { method: 'POST', body: JSON.stringify({ blinds: { [id]: level } }) })
-        if (settings.blinds?.[id] !== level) throw new Error('Vị trí rèm chưa được lưu.')
-        if (state) state.settings.blinds = { ...state.settings.blinds, [id]: level }
-      },
+      onBlindChange: saveBlindLevels,
       onTvScreenTransform: showTvScreenFrame,
       onGraphicsQuality: quality => {
         tvLowGraphics = quality === 'performance'
@@ -2283,6 +2380,7 @@ async function loadOffice() {
     $('move-pad').hidden = false
     $('director-tag').hidden = false
     $('daylight-toggle').disabled = false
+    blindTrigger.disabled = false
     if (state) {
       updateDirectorDisplays(state.settings?.directorName)
       office.setGraphics(graphicsDraft ?? state.settings ?? {})

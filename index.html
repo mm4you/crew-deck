@@ -112,6 +112,16 @@
           <div class="agent-pins" id="agent-pins"></div>
           <div id="office-tv-frame" hidden></div>
           <aside class="media-dock" id="media-dock" aria-label="Trình phát thu gọn"></aside>
+          <section class="blind-panel" id="blind-panel" aria-labelledby="blind-panel-title" hidden>
+            <header>
+              <h2 id="blind-panel-title">Rèm văn phòng</h2>
+              <button class="secondary icon-button" id="blind-panel-close" type="button" aria-label="Đóng bảng rèm">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
+            </header>
+            <div class="blind-panel-body" id="blind-panel-body"></div>
+            <p id="blind-panel-status" role="status" hidden></p>
+          </section>
 
           <button class="board-action" id="board-action" type="button" hidden>
             Mở bảng thay đổi Git
@@ -140,6 +150,10 @@
               <span>TV</span>
             </button>
             <button class="tb-btn" id="office-tv-stop" type="button" hidden>Tắt TV</button>
+            <button class="tb-btn" id="office-blinds" type="button" aria-label="Điều khiển rèm" aria-expanded="false" aria-controls="blind-panel" disabled>
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="4" width="16" height="3" rx="1"/><path d="M5 7v10h14V7M5 11h14M5 15h14m-3 2v4"/></svg>
+              <span>Rèm</span>
+            </button>
             <button class="tb-btn" id="daylight-toggle" type="button" aria-label="Chế độ ban đêm" aria-pressed="false" disabled>
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path id="daylight-icon" d="M20 15.2A8.5 8.5 0 0 1 8.8 4 8.5 8.5 0 1 0 20 15.2Z"/></svg>
               <span id="daylight-label">Ban đêm</span>

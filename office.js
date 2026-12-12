@@ -157,7 +157,7 @@ export async function mountOffice(container, callbacks) {
 
   let viewName = 'entrance'
   let followMode = false
-  const pendingBlinds = new Map()
+  const pendingBlinds = new Set()
   let nextMeetingDisplayUpdate = 0
   let current = poseFromView(VIEWPOINTS.entrance)
   let aim = poseFromView(VIEWPOINTS.entrance)
@@ -603,13 +603,10 @@ export async function mountOffice(container, callbacks) {
       if (pendingBlinds.has(blindId)) return true
       const previous = layout.getBlindLevel(blindId)
       const next = previous === 1 ? 0 : previous + 0.5
-      pendingBlinds.set(blindId, next)
-      layout.setBlind(blindId, next)
-      markActive()
-      Promise.resolve(onBlindChange?.(blindId, next)).then(() => {
+      pendingBlinds.add(blindId)
+      Promise.resolve(onBlindChange?.({ [blindId]: next })).then(() => {
         onNotice?.(`${next === 0 ? 'Đã mở' : next === 0.5 ? 'Đã hạ nửa' : 'Đã đóng'} ${title}.`)
       }).catch(() => {
-        layout.setBlind(blindId, previous)
         onNotice?.('Chưa lưu được vị trí rèm. Thử lại bằng phím E.')
       }).finally(() => pendingBlinds.delete(blindId))
       return true
@@ -819,7 +816,7 @@ export async function mountOffice(container, callbacks) {
     if (data.settings?.directorName) setDirectorName(data.settings.directorName)
     if (Array.isArray(data.settings?.meetingBookings)) layout.setMeetingBookings(data.settings.meetingBookings)
     for (const [id, level] of Object.entries(data.settings?.blinds ?? {})) {
-      if (!pendingBlinds.has(id)) layout.setBlind(id, level)
+      layout.setBlind(id, level)
     }
   }
 
@@ -888,6 +885,10 @@ export async function mountOffice(container, callbacks) {
     setView,
     setNight,
     setMeetingBookings: layout.setMeetingBookings,
+    setBlinds(levels) {
+      for (const [id, level] of Object.entries(levels)) layout.setBlind(id, level)
+      markActive()
+    },
     setGraphics,
     setDirectorName,
     setTvVideo(video) {

@@ -121,6 +121,30 @@ svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.75; strok
   font-size: var(--text-control); font-weight: 600; white-space: nowrap;
 }
 .tb-btn:hover:not(:disabled) { background: var(--surface-3); }
+
+.blind-panel {
+  position: absolute;
+  inset: auto 12px 12px auto;
+  z-index: 13;
+  width: min(344px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-dialog);
+}
+.blind-panel header { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--line); }
+.blind-panel h2 { margin: 0; font-size: var(--text-heading); }
+.blind-panel-body { padding: 6px 12px 10px; overflow: auto; scrollbar-width: thin; }
+.blind-panel details > summary { cursor: pointer; padding: 7px 0; color: var(--ink); }
+.blind-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 36px; border-bottom: 1px solid var(--line); }
+.blind-row:last-child { border-bottom: 0; }
+.blind-choices { display: inline-flex; gap: 3px; }
+.blind-choices button { padding: 4px 7px; white-space: nowrap; }
+.blind-choices button[aria-pressed="true"] { background: var(--surface-3); color: var(--accent); }
+#blind-panel-status { margin: 0; padding: 8px 12px; border-top: 1px solid var(--line); color: var(--muted); }
 .viewport-tools {
   display: flex; flex: none; justify-content: space-between; align-items: center; gap: 4px;
   min-height: var(--camera-bar-height);

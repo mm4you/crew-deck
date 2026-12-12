@@ -2069,6 +2069,82 @@ try {
     await writeFile(new URL('verify-lounge-playback.json', output), JSON.stringify({ playback, collapsed: true, pausedAndResumed: true, poweredOff: true, clickedScreen: true }, null, 2) + '\n')
     return
   }
+  if (prefix === 'blind-panel') {
+    const panel = `document.querySelector('#blind-panel')`
+    const trigger = `document.querySelector('#office-blinds')`
+    const button = (scope, level) => `document.querySelector('[data-blind-scope="${scope}"][data-blind-level="${level}"]')`
+    const saved = `fetch('/api/state').then(r => r.json()).then(s => s.settings.blinds)`
+    const east = Array.from({ length: 7 }, (_, i) => `east-${i + 1}`)
+    const north = Array.from({ length: 3 }, (_, i) => `north-${i + 1}`)
+    const facade = [...east, ...north]
+    const previous = await evaluate(saved)
+    const refresh = async () => {
+      await send('Page.reload', { ignoreCache: true })
+      await waitFor(`window.__crewdeckFocusPose && ${trigger} && !${trigger}.disabled`, 'rèm văn phòng sẵn sàng')
+      await evaluate(`document.querySelector('#inspect-close').click()`)
+    }
+    async function checkLevels(expected) {
+      const entries = JSON.stringify(Object.entries(expected))
+      await waitFor(`(${saved}).then(saved => ${entries}.every(([id, level]) => (saved[id] ?? 0) === level && window.__crewdeckPerf().blinds[id].travel === level))`, `rèm lưu và dừng ở ${entries}`)
+    }
+    async function select(scope, level) {
+      await evaluate(`${button(scope, level)}.click()`)
+      await waitFor(`${button(scope, level)}.getAttribute('aria-pressed') === 'true'`, `${scope} được lưu ở ${level}`)
+    }
+    const levels = (ids, level) => Object.fromEntries(ids.map(id => [id, level]))
+    try {
+      await send('Emulation.setDeviceMetricsOverride', { width: 1120, height: 720, deviceScaleFactor: 1, mobile: false })
+      await refresh()
+      await evaluate(`${trigger}.click()`)
+      await waitFor(`!${panel}.hidden`, 'mở bảng rèm')
+      await select('facade', 0)
+      await checkLevels({ ...levels(facade, 0), meeting: previous.meeting ?? 0 })
+      await select('facade', 1)
+      await checkLevels({ ...levels(facade, 1), meeting: previous.meeting ?? 0 })
+      await select('meeting', 0.5)
+      await checkLevels({ ...levels(facade, 1), meeting: 0.5 })
+      await evaluate(`${panel}.querySelectorAll('summary')[1].click()`)
+      await select('north', 0.5)
+      await checkLevels({ ...levels(east, 1), ...levels(north, 0.5), meeting: 0.5 })
+      await select('north', 1)
+      await evaluate(`${panel}.querySelectorAll('summary')[1].click(); ${panel}.querySelector('summary').click()`)
+      await select('east', 0.5)
+      await checkLevels({ ...levels(east, 0.5), ...levels(north, 1), meeting: 0.5 })
+      await select('east-3', 0)
+      const expected = { ...levels(east, 0.5), ...levels(north, 1), 'east-3': 0, meeting: 0.5 }
+      await checkLevels(expected)
+      await refresh()
+      await checkLevels(expected)
+      await evaluate(`${trigger}.click(); ${panel}.querySelector('summary').click()`)
+      await waitFor(`${button('east-3', 0)}.getAttribute('aria-pressed') === 'true' && Array.from(${panel}.querySelectorAll('[data-blind-scope="east"]')).every(button => button.getAttribute('aria-pressed') === 'false')`, 'bảng hiển thị dãy có nhiều mức rèm sau khi tải lại')
+      await evaluate(`window.__crewdeckFocusPose({pos:[4.4,2.15,-0.3],target:[8.90,2.10,-1.8],fov:56})`)
+      await waitFor(`Math.abs(window.__crewdeckPerf().cameraPosition[0] - 4.4) < 0.02`, 'đưa các ô kính hướng sông vào khung hình')
+      await capture('c16-blind-panel-workstations')
+      await send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 680, deviceScaleFactor: 1, mobile: false })
+      await evaluate(`${panel}.querySelectorAll('summary')[1].click()`)
+      const compactLayout = await evaluate(`(() => {
+        const body = ${panel}.querySelector('.blind-panel-body');
+        body.scrollTop = body.scrollHeight;
+        const frame = ${panel}.getBoundingClientRect();
+        return { width: innerWidth, height: innerHeight, scrolls: body.scrollTop > 0,
+          fits: frame.top >= 0 && frame.right <= innerWidth && frame.bottom < ${trigger}.getBoundingClientRect().top };
+      })()`)
+      if (!compactLayout.scrolls || !compactLayout.fits) throw new Error(`Blind panel clipped: ${JSON.stringify(compactLayout)}`)
+      await capture('c16-blind-panel-compact')
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+      await waitFor(`${panel}.hidden && document.activeElement === ${trigger}`, 'Escape đóng bảng và trả tiêu điểm về nút rèm')
+      const desktop = await evaluate(`Boolean(window.__TAURI__)`)
+      await writeFile(new URL('verify-blind-panel.json', output), JSON.stringify({ desktop, facade: facade.length, expected, reloadRestored: true, compactLayout, escapeRestoresFocus: true }, null, 2) + '\n')
+    } finally {
+      const restore = Object.fromEntries([...facade, 'meeting'].map(id => [id, previous[id] ?? 0]))
+      const status = await evaluate(`fetch('/api/settings', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(${JSON.stringify({ blinds: restore })})}).then(r => r.status)`)
+      await send('Emulation.clearDeviceMetricsOverride')
+      if (status !== 200) throw new Error('Could not restore blind settings')
+      await refresh()
+    }
+    return
+  }
   if (['meeting-door', 'pantry-coffee', 'lobby-door', 'board-route', 'blind-controls', 'meeting-booking-app'].includes(prefix)) {
     await waitFor(`window.__crewdeckFocusPose && !document.querySelector('#views')?.hidden`, 'office ready')
     await evaluate(`document.querySelector('#inspect-close').click()`)
