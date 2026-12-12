@@ -910,7 +910,6 @@ export function createAgentManager(scene, layout, getAvatar) {
   }
 
   function step(dt, elapsed, reduceMotion) {
-    let movieActive = false
     let gameActive = false
     let coffeeActive = false
 
@@ -1027,7 +1026,6 @@ export function createAgentManager(scene, layout, getAvatar) {
           rig.applyPose('coffee', elapsed + entry.seed, dt)
           entry.sceneActivityLabel = 'Đang pha cà phê tại quầy'
         } else if (entry.activity === 'movie') {
-          movieActive = true
           rig.root.rotation.y = dampAngle(rig.root.rotation.y, entry.destRotY ?? 0, 10, dt)
           rig.applyPose('sit_movie', elapsed + entry.seed, dt)
           entry.sceneActivityLabel = 'Đang xem phim ở khu thư giãn'
@@ -1050,7 +1048,7 @@ export function createAgentManager(scene, layout, getAvatar) {
       }
     }
 
-    return { movieActive, gameActive, coffeeActive }
+    return { gameActive, coffeeActive }
   }
 
   function getAgentStates() {

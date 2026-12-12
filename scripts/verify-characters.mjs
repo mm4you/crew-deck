@@ -1117,11 +1117,14 @@ try {
     if (await evaluate(`document.querySelector('#chat-session-meta').textContent`) !== session) throw new Error('Returning home lost the chat session')
     await evaluate(`document.querySelector('#chat-close').click(); document.querySelector('[data-view="director"]').click()`)
     await key('keyDown', 'a', 'KeyA')
-    await new Promise(resolve => setTimeout(resolve, 1950))
-    await key('keyUp', 'a', 'KeyA')
+    try {
+      await waitFor(`window.__crewdeckPerf().directorPosition[2] < -5.7`, 'director follows the aisle behind the desk')
+    } finally {
+      await key('keyUp', 'a', 'KeyA')
+    }
     await key('keyDown', 's', 'KeyS')
     try {
-      await waitFor(`document.querySelector('#office-computer').hidden === false`, 'director reaches computer')
+      await waitFor(`document.querySelector('#office-computer').hidden === false && window.__crewdeckPerf().directorPosition[0] < -7.2`, 'director walks within reach of the computer')
     } finally {
       await key('keyUp', 's', 'KeyS')
     }

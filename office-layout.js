@@ -923,8 +923,23 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     addBox(root, surfaces.graphite, x, 0.63, 6.29, 0.05, 0.19, 0.06, 0.006)
     addBox(root, surfaces.graphite, x, 0.555, 6.29, 0.19, 0.025, 0.18, 0.006)
   }
-  const tvCanvas = canvasTexture(480, 270)
-  const tvPlane = addPlane(root, new THREE.MeshBasicMaterial({ map: tvCanvas.texture, toneMapped: false }), 5.1, 1.32, 6.322, 2.14, 1.2)
+  const tvCanvas = canvasTexture(480, 270, (ctx, width, height) => {
+    ctx.fillStyle = '#131a17'
+    ctx.fillRect(0, 0, width, height)
+    ctx.fillStyle = '#24302b'
+    ctx.fillRect(22, 22, width - 44, height - 44)
+    ctx.fillStyle = '#b9cec2'
+    ctx.font = '600 26px Manrope'
+    ctx.fillText('TV đang tắt', 42, height / 2 - 8)
+    ctx.fillStyle = '#a2b5ab'
+    ctx.font = '500 17px Manrope'
+    ctx.fillText('Bấm TV để chọn video', 42, height / 2 + 24)
+  })
+  const tvPictureMaterial = new THREE.MeshBasicMaterial({ map: tvCanvas.texture, toneMapped: false })
+  // The embedded player sits behind the canvas. Depth testing leaves foreground objects in front of the glass.
+  const tvEmbedMaterial = new THREE.MeshBasicMaterial({ color: 0x000000, opacity: 0, transparent: true, blending: THREE.NoBlending, depthWrite: false, toneMapped: false, fog: false })
+  const tvPlane = addPlane(root, tvPictureMaterial, 5.1, 1.32, 6.322, 2.14, 1.2)
+  tvPlane.renderOrder = 1000
   let tvTexture = null
   interactables.push({ id: 'lounge-tv', type: 'tv', label: 'Mở TV khu thư giãn', pos: vec(5.1, 0, 7.12), floor: 0, radius: 1.95 })
 
@@ -933,8 +948,12 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     tvTexture?.dispose()
     tvTexture = video ? new THREE.VideoTexture(video) : null
     if (tvTexture) tvTexture.colorSpace = THREE.SRGBColorSpace
-    tvPlane.material.map = tvTexture || tvCanvas.texture
-    tvPlane.material.needsUpdate = true
+    tvPictureMaterial.map = tvTexture || tvCanvas.texture
+    tvPictureMaterial.needsUpdate = true
+  }
+
+  function setTvEmbedVisible(visible) {
+    tvPlane.material = visible ? tvEmbedMaterial : tvPictureMaterial
   }
 
   // Lounge Sofa facing North (-Z) + decorative cushions & floor lamp
@@ -1320,8 +1339,8 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     texture.needsUpdate = true
   }
 
-  let lastTvFrame = ''
-  function updateAmbientScreens(seconds, movieActive, gameActive, coffeeActive, reduceMotion = false) {
+  let lastGameFrame = ''
+  function updateAmbientScreens(seconds, gameActive, coffeeActive, reduceMotion = false) {
     if (reduceMotion) seconds = 0
     // Steam animation at coffee machine
     for (let i = 0; i < steamPuffs.length; i++) {
@@ -1336,45 +1355,9 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     steamMat.opacity = coffeeActive ? 0.55 : 0.16
     coffeeLed.color.setHex(coffeeActive ? 0x5be3bd : 0xffb95e)
 
-    const frame = `${Math.floor(seconds * 4)}:${movieActive}:${gameActive}`
-    if (frame === lastTvFrame) return
-    lastTvFrame = frame
-
-    // Lounge Movie TV canvas
-    if (!tvTexture) {
-      const { context: ctx, texture } = tvCanvas
-      const { width, height } = ctx.canvas
-      ctx.fillStyle = movieActive ? '#121824' : '#131a17'
-      ctx.fillRect(0, 0, width, height)
-      if (movieActive) {
-        const xOff = (seconds * 45) % width
-        const grad = ctx.createLinearGradient(0, 0, width, height)
-        grad.addColorStop(0, '#1e3c54')
-        grad.addColorStop(0.5, '#355f6b')
-        grad.addColorStop(1, '#1d243b')
-        ctx.fillStyle = grad
-        ctx.fillRect(16, 16, width - 32, height - 32)
-        ctx.fillStyle = '#f2c16b'
-        ctx.beginPath()
-        ctx.arc(width * 0.3 + Math.sin(seconds) * 50, height * 0.45, 28, 0, Math.PI * 2)
-        ctx.fill()
-        ctx.fillStyle = 'rgba(255,255,255,0.14)'
-        ctx.fillRect(xOff, 24, 90, 8)
-        ctx.fillStyle = '#eef4f0'
-        ctx.font = '600 20px Manrope'
-        ctx.fillText('Hình chờ · TV khu thư giãn', 28, height - 34)
-      } else {
-        ctx.fillStyle = '#24302b'
-        ctx.fillRect(22, 22, width - 44, height - 44)
-        ctx.fillStyle = '#9fb6aa'
-        ctx.font = '600 24px Manrope'
-        ctx.fillText('TV khu thư giãn', 42, height / 2 - 8)
-        ctx.font = '500 17px Manrope'
-        ctx.fillStyle = '#73897d'
-        ctx.fillText('Bấm TV để chọn video', 42, height / 2 + 24)
-      }
-      texture.needsUpdate = true
-    }
+    const frame = `${Math.floor(seconds * 4)}:${gameActive}`
+    if (frame === lastGameFrame) return
+    lastGameFrame = frame
 
     // Gaming Corner Screen
     {
@@ -1476,7 +1459,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   ]
 
   updateDirectorName('')
-  updateAmbientScreens(0, false, false, false)
+  updateAmbientScreens(0, false, false)
 
   return {
     root,
@@ -1494,6 +1477,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     ledScreenMesh: ledScreen,
     tvScreenMesh: tvPlane,
     setTvVideo,
+    setTvEmbedVisible,
     updateBoard,
     updateDirectorName,
     updateAmbientScreens,

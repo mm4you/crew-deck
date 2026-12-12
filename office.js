@@ -34,9 +34,9 @@ const VIEWPOINTS = {
     directorPos: new THREE.Vector3(-2.2, 0, -5.6),
   },
   lounge: {
-    pos: new THREE.Vector3(5.45, 1.72, 10.42),
-    target: new THREE.Vector3(5.1, 1.29, 6.35),
-    fov: 50,
+    pos: new THREE.Vector3(5.1, 1.58, 9.65),
+    target: new THREE.Vector3(5.1, 1.32, 6.322),
+    fov: 42,
     directorPos: new THREE.Vector3(3.7, 0, 8.3),
   },
   river: {
@@ -72,6 +72,7 @@ export async function mountOffice(container, callbacks) {
   const {
     onBoardClick,
     onTvClick,
+    onTvScreenTransform,
     onGraphicsQuality,
     onAgentClick,
     onPromptChange,
@@ -84,7 +85,8 @@ export async function mountOffice(container, callbacks) {
     movePad,
   } = callbacks
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' })
+  const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
+  renderer.setClearAlpha(1)
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.1
@@ -94,6 +96,8 @@ export async function mountOffice(container, callbacks) {
 
   const canvas = renderer.domElement
   canvas.setAttribute('aria-hidden', 'true')
+  const inputSurface = document.createElement('div')
+  inputSurface.className = 'office-input'
 
   const scene = new THREE.Scene()
   let assets
@@ -121,6 +125,17 @@ export async function mountOffice(container, callbacks) {
   const surfaces = createSurfaces(assets)
   const layout = buildOfficeLayout(scene, assets, surfaces)
   const directorDesk = layout.interactables.find(item => item.id === 'director-desk-chair')
+  let trackTvScreen = false
+  let tvScreenInView = false
+  const tvBounds = new THREE.Box3().setFromObject(layout.tvScreenMesh)
+  const tvCorners = [
+    new THREE.Vector3(tvBounds.min.x, tvBounds.max.y, tvBounds.max.z),
+    new THREE.Vector3(tvBounds.max.x, tvBounds.max.y, tvBounds.max.z),
+    new THREE.Vector3(tvBounds.min.x, tvBounds.min.y, tvBounds.max.z),
+    new THREE.Vector3(tvBounds.max.x, tvBounds.min.y, tvBounds.max.z),
+  ]
+  const tvProjection = tvCorners.map(() => new THREE.Vector4())
+  const cameraProjection = new THREE.Matrix4()
   const director = createDirectorController(scene, layout, assets.getAvatar)
   const agentManager = createAgentManager(scene, layout, assets.getAvatar)
   onLoadStage?.('Đang chuẩn bị nhân vật và camera…', 90)
@@ -136,7 +151,7 @@ export async function mountOffice(container, callbacks) {
   scene.add(walkRing)
 
   renderer.shadowMap.needsUpdate = true
-  container.append(canvas)
+  container.append(canvas, inputSurface)
 
   let viewName = 'entrance'
   let followMode = false
@@ -241,6 +256,39 @@ export async function mountOffice(container, callbacks) {
       }
     }
     return best
+  }
+
+  function projectTvScreen(width, height) {
+    if (camera.position.z <= tvBounds.max.z || camera.position.y >= OFFICE_BOUNDS.upperY) return null
+    cameraProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    for (let i = 0; i < tvCorners.length; i++) {
+      const { x, y, z } = tvCorners[i]
+      const point = tvProjection[i].set(x, y, z, 1).applyMatrix4(cameraProjection)
+      if (point.w <= 0 || Math.abs(point.z) >= point.w) return null
+      // Keep clip-space W so the browser uses the same perspective as the office camera.
+      point.x = (point.x + point.w) * width / 2
+      point.y = (point.w - point.y) * height / 2
+    }
+    const [tl, tr, bl, br] = tvProjection
+    const left = Math.max(0, tl.x / tl.w, bl.x / bl.w)
+    const right = Math.min(width, tr.x / tr.w, br.x / br.w)
+    const top = Math.max(0, tl.y / tl.w, tr.y / tr.w)
+    const bottom = Math.min(height, bl.y / bl.w, br.y / br.w)
+    const minimum = tvScreenInView ? 200 : 210
+    if (right - left < minimum || bottom - top < minimum) return null
+
+    const sx = 480 * tl.w
+    const sy = 270 * tl.w
+    const values = [
+      (tr.x - tl.x) / sx, (tr.y - tl.y) / sx, 0, (tr.w - tl.w) / sx,
+      (bl.x - tl.x) / sy, (bl.y - tl.y) / sy, 0, (bl.w - tl.w) / sy,
+      0, 0, 1, 0,
+      tl.x / tl.w, tl.y / tl.w, 0, 1,
+    ]
+    const transform = `matrix3d(${values.map(value => value.toFixed(7)).join(',')})`
+    const tvEdges = [tl, tr, br, bl, tl].map(point => `${(point.x / point.w).toFixed(2)}px ${(point.y / point.w).toFixed(2)}px`)
+    const hitArea = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${tvEdges.join(',')})`
+    return { transform, hitArea }
   }
 
   function updateProjections() {
@@ -445,7 +493,7 @@ export async function mountOffice(container, callbacks) {
     }
     const ambient = agentManager.step(dt, elapsed, reduce)
     layout.updateDoors(dt, reduce)
-    layout.updateAmbientScreens(elapsed, ambient.movieActive, ambient.gameActive, ambient.coffeeActive || director.state.coffeeTimer > 0, reduce)
+    layout.updateAmbientScreens(elapsed, ambient.gameActive, ambient.coffeeActive || director.state.coffeeTimer > 0, reduce)
 
     if (followMode) {
       const headPos = director.state.pos.clone().add(new THREE.Vector3(0, 1.56, 0))
@@ -465,6 +513,14 @@ export async function mountOffice(container, callbacks) {
     const narrow = container.clientWidth / Math.max(container.clientHeight, 1) < 0.85
     camera.fov = current.fov + (narrow ? (viewName === 'board' ? 18 : 12) : 0)
     camera.updateProjectionMatrix()
+
+    if (trackTvScreen) {
+      camera.updateMatrixWorld()
+      const projection = projectTvScreen(container.clientWidth, container.clientHeight)
+      tvScreenInView = Boolean(onTvScreenTransform?.(projection?.transform))
+      layout.setTvEmbedVisible(tvScreenInView)
+      inputSurface.style.clipPath = tvScreenInView ? projection.hitArea : ''
+    }
 
     if (!reduce && !suspendedWater && (!idleThrottled || frameCounter % 2 === 0)) {
       saigon.frame(elapsed)
@@ -616,25 +672,21 @@ export async function mountOffice(container, callbacks) {
     return null
   }
 
-  canvas.addEventListener('pointerdown', e => {
+  inputSurface.addEventListener('pointerdown', e => {
     if ((e.button !== 0 && e.button !== 2) || drag) return
     markActive()
     drag = { id: e.pointerId, button: e.button, x: e.clientX, y: e.clientY, yaw: aim.yaw, pitch: aim.pitch, moved: false }
-    canvas.setPointerCapture(e.pointerId)
+    inputSurface.setPointerCapture(e.pointerId)
   })
-  canvas.addEventListener('contextmenu', e => e.preventDefault())
-  canvas.addEventListener('pointermove', e => {
-    if (!drag) {
-      canvas.classList.toggle('on-board', Boolean(pickAt(e, false)))
-      return
-    }
-    if (e.pointerId !== drag.id) return
+  inputSurface.addEventListener('contextmenu', e => e.preventDefault())
+  inputSurface.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return
     markActive()
     const dx = e.clientX - drag.x
     const dy = e.clientY - drag.y
     if (Math.hypot(dx, dy) > 5) drag.moved = true
     if (!drag.moved) return
-    canvas.classList.add('dragging')
+    inputSurface.classList.add('dragging')
     aim.yaw = drag.yaw - dx * 0.0042
     aim.pitch = THREE.MathUtils.clamp(drag.pitch + dy * 0.003, -0.62, 0.55)
   })
@@ -653,13 +705,13 @@ export async function mountOffice(container, callbacks) {
       }
     }
     drag = null
-    canvas.classList.remove('dragging')
+    inputSurface.classList.remove('dragging')
   }
-  canvas.addEventListener('pointerup', endDrag)
-  canvas.addEventListener('pointercancel', endDrag)
-  canvas.addEventListener('lostpointercapture', endDrag)
+  inputSurface.addEventListener('pointerup', endDrag)
+  inputSurface.addEventListener('pointercancel', endDrag)
+  inputSurface.addEventListener('lostpointercapture', endDrag)
 
-  canvas.addEventListener(
+  inputSurface.addEventListener(
     'wheel',
     e => {
       e.preventDefault()
@@ -797,6 +849,15 @@ export async function mountOffice(container, callbacks) {
       layout.setTvVideo(video)
       markActive()
       return true
+    },
+    trackTvScreen(enabled) {
+      trackTvScreen = enabled
+      if (!enabled) {
+        tvScreenInView = false
+        layout.setTvEmbedVisible(false)
+        inputSurface.style.clipPath = ''
+        onTvScreenTransform?.(null)
+      } else markActive()
     },
     interact,
     setSuspendedWater(flag) {
