@@ -1051,8 +1051,10 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
     const camera = new T.PerspectiveCamera(44, 1120 / 720, 0.05, 180)
     const up = new T.Vector3(0, 1, 0)
     for (const station of layout.stations) station.updateScreen(null)
+    scene.updateMatrixWorld(true)
+    const pillars = layout.root.getObjectsByProperty('name', 'structural-column').map(object => new T.Box3().setFromObject(object))
     layout.stations[0].updateScreen({ name: 'Agent kiểm thử', model: 'model-kiểm-thử', status: 'last_seen', statusText: 'Hoạt động gần nhất', repoName: 'Repo sandbox' })
-    window.renderWorkstations = (index = null, quality = 'high') => {
+    window.renderWorkstations = (index = null, quality = 'high', close = false) => {
       layout.setGraphics(quality, quality === 'performance' ? 0 : 1536)
       if (index == null) {
         camera.position.set(1.25, 2.65, 7.6)
@@ -1060,8 +1062,9 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       } else {
         const station = layout.stations[index]
         const origin = new T.Vector3(station.x, 0, station.z)
-        camera.position.copy(new T.Vector3(-0.9, 1.85, 2.05).applyAxisAngle(up, station.rotY).add(origin))
-        camera.lookAt(new T.Vector3(0, 0.88, -0.13).applyAxisAngle(up, station.rotY).add(origin))
+        const position = close ? new T.Vector3(index === 8 ? 0.68 : -0.68, 1.78, 1.38) : new T.Vector3(-0.9, 1.85, 2.05)
+        camera.position.copy(position.applyAxisAngle(up, station.rotY).add(origin))
+        camera.lookAt(new T.Vector3(0, 0.78, -0.08).applyAxisAngle(up, station.rotY).add(origin))
       }
       renderer.render(scene, camera)
       return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, textures: renderer.info.memory.textures }
@@ -1072,12 +1075,16 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
         const key = `${'ABC'[Math.floor(station.index / 4)]}${station.index % 4 + 1}`
         const desk = layout.root.getObjectByName(`workstation-${key}`)
         const names = ['task-lamp', 'notebook', 'cable-tray', 'desk-nameplate', 'drawer-unit', 'desk-bin', 'laptop', 'dock', 'keyboard', 'mouse', 'desk-plant', 'sticky-note', 'power-strip', 'monitor-cable']
+        const details = ['dual-monitor-mount', 'desk-mug', 'insulated-bottle', 'headphones', 'miniature', 'document-rack', 'notebook-pen', 'drawer-casters', 'desk-divider', 'dock-cable']
         return {
           key, yaw: station.rotY,
           screens: [layout.root.getObjectByName(`station-${station.index}-screen`), layout.root.getObjectByName(`station-${station.index}-secondary-screen`)].filter(Boolean).length,
           missing: names.filter(name => !desk?.getObjectByName(name)),
           hasDrink: Boolean(desk?.getObjectByName('desk-mug') || desk?.getObjectByName('insulated-bottle')),
           accessories: ['headphones', 'miniature', 'document-rack'].filter(name => desk?.getObjectByName(name)),
+          missingDetails: details.filter(name => !desk?.getObjectByName(name)),
+          arrangement: desk?.getObjectByName('miniature')?.userData.arrangement ?? '',
+          chairClearOfPillars: pillars.every(pillar => !pillar.intersectsBox(new T.Box3().setFromObject(station.chair))),
         }
       }),
     }
@@ -2081,9 +2088,25 @@ try {
     await writeFile(new URL('verify-meeting-door.json', output), JSON.stringify({ openedWithE: true, entered: closedFrom, closedWithE: true, blocked, exited: await evaluate(position) }, null, 2) + '\n')
     return
   }
-  if (prefix === 'workstations-before' || prefix === 'workstations-after') {
+  if (/^(workstations|desk-details)-(before|after)$/.test(prefix)) {
     const preview = await evaluate(`(${preparePreview})(false, false, [], true)`)
     const views = {}
+    if (prefix.startsWith('desk-details-')) {
+      views.overview = await evaluate(`window.renderWorkstations()`)
+      await capture(`${prefix}-overview`)
+      for (const [index, desk] of preview.desks.entries()) {
+        views[desk.key] = await evaluate(`window.renderWorkstations(${index}, 'high', true)`)
+        await capture(`${prefix}-${desk.key}`)
+      }
+      views.overviewLow = await evaluate(`window.renderWorkstations(null, 'performance')`)
+      await capture(`${prefix}-low`)
+      if (prefix.endsWith('-after') && (preview.desks.length !== 12 || preview.desks.some(desk => desk.screens !== 2 || desk.missing.length || desk.missingDetails.length || !desk.arrangement || !desk.chairClearOfPillars)
+        || new Set(preview.desks.map(desk => JSON.stringify(desk.arrangement))).size !== 12)) {
+        throw new Error(`Desk details are incomplete: ${JSON.stringify(preview.desks)}`)
+      }
+      await writeFile(new URL(`${prefix}.json`, output), JSON.stringify({ ...preview, views }, null, 2) + '\n')
+      return
+    }
     for (const [name, index] of [['overview', null], ['river', 0], ['collaboration', 4], ['studio', 10]]) {
       views[name] = await evaluate(`window.renderWorkstations(${index})`)
       await capture(`${prefix}-${name}`)

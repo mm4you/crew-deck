@@ -511,7 +511,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     [-3.2, 4.3],
     [-6.6, 1.8],
   ]) {
-    addBox(root, surfaces.plaster, colX, roofY / 2, colZ, 0.38, roofY, 0.38, 0.025)
+    addBox(root, surfaces.plaster, colX, roofY / 2, colZ, 0.38, roofY, 0.38, 0.025).name = 'structural-column'
     addBox(root, surfaces.lightWood, colX, 0.588, colZ, 0.411, 1.176, 0.411, 0.019)
     addBox(root, surfaces.graphite, colX, 0.085, colZ, 0.422, 0.17, 0.422, 0.016, false)
     addBox(root, surfaces.graphite, colX, 1.185, colZ, 0.418, 0.032, 0.418, 0.005, false)
@@ -743,6 +743,9 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   const monitorCable = new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(
     vec(0, 0.837, -0.294), vec(0.105, 0.78, -0.349), vec(0.04, 0.756, -0.329),
   ), 5, 0.003, 5, false)
+  const dockCable = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+    vec(0.46, 0.768, 0.03), vec(0.43, 0.753, -0.026), vec(0.392, 0.746, -0.23), vec(0.39, 0.746, -0.307),
+  ]), 9, 0.0025, 5, false)
   const deskCoverMaterials = [surfaces.sageWall, surfaces.fabricWarm, surfaces.graphite]
 
   function createWorkChair(kind = 'work') {
@@ -864,10 +867,13 @@ export function buildOfficeLayout(scene, assets, surfaces) {
       }
     }
 
-    // Both panel backs share one desktop mount. Keep their face planes clear of keyboard and lamp.
-    addBox(g, surfaces.graphite, 0, 0.76, -0.277, 0.29, 0.04, 0.14, 0.012, false)
-    addBox(g, surfaces.frame, 0, 0.89, -0.29, 0.036, 0.24, 0.040, 0.006, false)
-    addBox(g, surfaces.frame, 0, 0.99, -0.282, 0.55, 0.026, 0.036, 0.006, false)
+    // Both panels share one mount, with a clear working surface below.
+    const mount = new THREE.Group()
+    mount.name = 'dual-monitor-mount'
+    g.add(mount)
+    addBox(mount, surfaces.graphite, 0, 0.76, -0.277, 0.29, 0.04, 0.14, 0.012, false)
+    addBox(mount, surfaces.frame, 0, 0.89, -0.29, 0.036, 0.24, 0.040, 0.006, false)
+    addBox(mount, surfaces.frame, 0, 0.99, -0.282, 0.55, 0.026, 0.036, 0.006, false)
     const monitors = new THREE.Group()
     monitors.name = 'dual-monitors'
     g.add(monitors)
@@ -890,15 +896,36 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     cloneModel(assets.work, '008-mouse-office', g, 0.27, 0.744, 0.295, 0, 1, false, false).name = 'mouse'
     const deskLamp = cloneModel(assets.work, '029-task-light', g, -0.72, 0.74, -0.10, -0.26, 0.86, false, false)
     deskLamp.name = 'task-lamp'
-    const pedestal = cloneModel(assets.work, '025-pedestal-3-drawer', g, -0.60, 0.01, 0.02, 0, 0.94, false, false)
+    const pedestal = new THREE.Group()
     pedestal.name = 'drawer-unit'
+    pedestal.position.set(-0.585, 0.006, -0.015)
+    g.add(pedestal)
+    addBox(pedestal, surfaces.terrazzo, 0, 0.285, 0, 0.366, 0.462, 0.424, 0.015, false)
+    addBox(pedestal, surfaces.frame, 0, 0.051, 0, 0.304, 0.024, 0.355, 0.005, false)
+    const drawerFaces = new THREE.InstancedMesh(geo.box(0.351, 0.136, 0.033, 0.009), surfaces.lightWood, 3)
+    const drawerPulls = new THREE.InstancedMesh(geo.box(0.091, 0.012, 0.019, 0.004), surfaces.graphite, 3)
+    const accessoryMatrix = new THREE.Matrix4()
+    for (const [i, y] of [0.131, 0.273, 0.415].entries()) {
+      drawerFaces.setMatrixAt(i, accessoryMatrix.makeTranslation(0, y, 0.212))
+      drawerPulls.setMatrixAt(i, accessoryMatrix.makeTranslation(0, y + 0.027, 0.233))
+    }
+    pedestal.add(drawerFaces, drawerPulls)
+    const drawerCasters = new THREE.InstancedMesh(geo.cyl(0.024, 0.024, 0.025, 10), surfaces.graphite, 4)
+    drawerCasters.name = 'drawer-casters'
+    pedestal.add(drawerCasters)
+    for (let i = 0; i < drawerCasters.count; i++) {
+      drawerCasters.setMatrixAt(i, accessoryMatrix.makeRotationZ(Math.PI / 2).setPosition(i < 2 ? -0.133 : 0.133, 0.024, i % 2 ? 0.149 : -0.149))
+    }
     const bin = cloneModel(assets.work, '045-waste-bin', g, 0.66, 0.01, -0.22, idx % 3 * 0.27, 0.77, false, false)
     bin.name = 'desk-bin'
     addDeskPlant(g, 0.74, -0.24, idx * 0.9)
-    if (idx % 3 === 1) {
-      addCyl(g, surfaces.graphite, 0.61, 0.83, -0.082, 0.034, 0.035, 0.18, 12, false).name = 'insulated-bottle'
-      addCyl(g, surfaces.chrome, 0.61, 0.929, -0.082, 0.030, 0.032, 0.025, 12, false)
-    } else cloneModel(assets.work, '030-mug-and-coaster-set', g, 0.64, 0.74, -0.055, idx * 0.23, 0.81, false, false).name = 'desk-mug'
+    cloneModel(assets.work, '030-mug-and-coaster-set', g, 0.659, 0.74, -0.047, idx * 0.48, 0.75, false, false).name = 'desk-mug'
+    const bottleTint = [surfaces.crewdeckEnamel, surfaces.graphite, surfaces.fabricWarm][idx % 3]
+    addCyl(g, bottleTint, 0.777, 0.816, -0.103 + idx % 2 * 0.045, 0.030, 0.033, 0.152, 12, false).name = 'insulated-bottle'
+    addCyl(g, surfaces.chrome, 0.777, 0.899, -0.103 + idx % 2 * 0.045, 0.027, 0.032, 0.018, 12, false)
+    const divider = addBox(g, surfaces.sofaFabric, 0.839, 0.878, -0.147, 0.024, 0.25, 0.357, 0.014, false)
+    divider.name = 'desk-divider'
+    for (const z of [-0.273, -0.034]) addBox(g, surfaces.graphite, 0.839, 0.761, z, 0.041, 0.052, 0.034, 0.005, false)
 
     const notebook = addBox(g, deskCoverMaterials[idx % 3], -0.57, 0.749, 0.244, 0.20, 0.018, 0.195, 0.006, false)
     notebook.name = 'notebook'
@@ -922,10 +949,12 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     g.add(details)
     deskDetails.push(details)
     const pen = addBox(details, surfaces.brass, -0.53, 0.765, 0.243, 0.010, 0.009, 0.117, 0.003, false)
+    pen.name = 'notebook-pen'
     pen.rotation.y = notebook.rotation.y + 0.23
     const laptop = addBox(details, surfaces.frame, 0.59, 0.752, 0.23, 0.25, 0.024, 0.22, 0.009, false)
     laptop.name = 'laptop'
     laptop.rotation.y = -0.17 + idx % 4 * 0.09
+    addBox(laptop, surfaces.chrome, 0, 0.011, 0, 0.246, 0.008, 0.212, 0.008, false)
     addBox(details, surfaces.graphite, 0.50, 0.768, 0.06, 0.17, 0.047, 0.063, 0.008, false).name = 'dock'
     const note = addBox(details, deskCoverMaterials[(idx + 1) % 3], -0.40, 0.897, -0.211, 0.055, 0.063, 0.004, 0.002, false)
     note.name = 'sticky-note'
@@ -936,30 +965,47 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     const cable = new THREE.Mesh(monitorCable, surfaces.frame)
     cable.name = 'monitor-cable'
     details.add(cable)
-    if (idx % 3 !== 2) {
-      const headphones = new THREE.Group()
-      headphones.name = 'headphones'
-      headphones.position.set(0.50, 0.759, -0.18)
-      headphones.rotation.x = -Math.PI / 2
-      headphones.add(new THREE.Mesh(headsetBand, surfaces.graphite))
-      for (const side of [-1, 1]) addBox(headphones, surfaces.leatherDark, side * 0.05, 0, 0, 0.025, 0.04, 0.028, 0.008, false)
-      details.add(headphones)
+    const dockLead = new THREE.Mesh(dockCable, surfaces.frame)
+    dockLead.name = 'dock-cable'
+    details.add(dockLead)
+
+    const headphones = new THREE.Group()
+    headphones.name = 'headphones'
+    headphones.position.set(0.535, 0.760, -0.098)
+    headphones.rotation.set(-Math.PI / 2, 0, 0.16 + (idx % 4) * 0.24)
+    headphones.add(new THREE.Mesh(headsetBand, surfaces.graphite))
+    for (const side of [-1, 1]) addBox(headphones, surfaces.leatherDark, side * 0.05, 0, 0, 0.025, 0.04, 0.028, 0.008, false)
+    details.add(headphones)
+
+    const miniature = new THREE.Group()
+    miniature.name = 'miniature'
+    const shape = idx % 3
+    miniature.position.set(0.762, 0.74, 0.268 + Math.floor(idx / 3) * 0.016)
+    miniature.rotation.y = idx * 0.43
+    miniature.userData.arrangement = [shape, miniature.position.z, miniature.rotation.y]
+    details.add(miniature)
+    addCyl(miniature, surfaces.graphite, 0, 0.007, 0, 0.036, 0.036, 0.014, 12, false)
+    if (shape === 0) {
+      addBox(miniature, surfaces.crewdeckEnamel, 0, 0.032, 0, 0.042, 0.039, 0.030, 0.007, false)
+      addBox(miniature, surfaces.terrazzo, 0, 0.060, 0.003, 0.038, 0.027, 0.034, 0.007, false)
+      addBox(miniature, surfaces.graphite, 0, 0.062, 0.021, 0.025, 0.007, 0.005, 0.002, false)
+    } else if (shape === 1) {
+      addCyl(miniature, surfaces.brass, 0, 0.045, 0, 0.020, 0.032, 0.067, 5, false)
+      addCyl(miniature, surfaces.fabricWarm, 0, 0.080, 0, 0.008, 0.020, 0.025, 5, false)
     } else {
-      addCyl(details, surfaces.brass, 0.54, 0.78, -0.18, 0.027, 0.038, 0.08, 5, false).name = 'miniature'
-      addCyl(details, surfaces.fabricWarm, 0.54, 0.823, -0.18, 0.013, 0.028, 0.055, 5, false)
+      addBox(miniature, surfaces.lightWood, 0, 0.040, 0, 0.028, 0.052, 0.044, 0.004, false).rotation.z = -0.26
+      addBox(miniature, surfaces.brass, 0.015, 0.068, 0, 0.022, 0.031, 0.033, 0.004, false).rotation.z = -0.26
     }
-    if (idx % 2 === 0) {
-      const folderRack = addBox(details, surfaces.graphite, -0.64, 0.758, -0.285, 0.19, 0.036, 0.13, 0.007, false)
-      folderRack.name = 'document-rack'
-      for (const i of [0, 1, 2]) {
-        addBox(details, deskCoverMaterials[i], -0.688 + i * 0.041, 0.807, -0.287, 0.023, 0.106 - i * 0.009, 0.101, 0.003, false)
-      }
+
+    addBox(details, surfaces.graphite, -0.63, 0.758, -0.285, 0.200, 0.036, 0.13, 0.007, false).name = 'document-rack'
+    for (let i = 0; i < 3; i++) {
+      addBox(details, deskCoverMaterials[(idx + i) % 3], -0.693 + i * 0.044, 0.803 + ((idx + i) % 3) * 0.006, -0.287, 0.023, 0.09 + ((idx + i) % 3) * 0.012, 0.101, 0.003, false)
     }
 
     // Status desk lamp puck
     const lampMat = new THREE.MeshBasicMaterial({ color: 0x4c5a54, toneMapped: false })
-    addCyl(g, surfaces.graphite, 0.64, 0.752, 0.2, 0.036, 0.036, 0.025, 16, false)
-    const workLight = addCyl(g, lampMat, 0.64, 0.768, 0.2, 0.028, 0.028, 0.012, 16, false)
+    addCyl(g, surfaces.graphite, -0.767, 0.752, 0.299, 0.029, 0.029, 0.025, 16, false)
+    const workLight = addCyl(g, lampMat, -0.767, 0.768, 0.299, 0.021, 0.021, 0.012, 16, false)
     workLight.name = `station-${stations.length}-work-lamp`
 
     // Task chair positioned on local +Z side
@@ -1091,14 +1137,9 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   buildStation(3.8, 3.4, Math.PI / 2)
   buildStation(6.5, 1.2, -Math.PI / 2)
   buildStation(6.5, 3.4, -Math.PI / 2)
-  // Slim partitions sit between desks in each row, leaving the central chair aisle clear.
-  for (const x of [3.8, 6.5]) {
-    addBox(root, surfaces.sofaFabric, x, 1.0, 2.025, 0.70, 0.42, 0.044, 0.016, false)
-    for (const dx of [-0.27, 0.27]) addBox(root, surfaces.frame, x + dx, 0.83, 1.995, 0.024, 0.18, 0.10, 0.004, false)
-  }
 
   // Pod C: Central-West L-Wing (4 desks facing East and North)
-  buildStation(-3.9, -4.0, Math.PI / 2)
+  buildStation(-3.9, -4.64, Math.PI / 2)
   buildStation(-3.9, -1.6, Math.PI / 2)
   buildStation(-3.9, 1.2, 0)
   buildStation(-1.7, 1.2, 0)
@@ -1108,7 +1149,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
 
   // Recessed-height carpet tiles define each work group while the central circulation stays oak.
   const workstationCarpet = makeRugMaterial('#666b61', 'rgba(218,224,205,0.12)')
-  for (const [x, z, w, d] of [[5.03, -3.75, 4.38, 4.05], [5.16, 2.28, 4.38, 4.05], [-3.92, -2.8, 2.58, 4.1], [-2.82, 1.28, 3.75, 1.55]]) {
+  for (const [x, z, w, d] of [[5.03, -3.75, 4.38, 4.05], [5.16, 2.28, 4.38, 4.05], [-3.92, -3.14, 2.58, 4.81], [-2.82, 1.28, 3.75, 1.55]]) {
     addBox(root, workstationCarpet, x, 0.003, z, w, 0.006, d, 0, false).name = 'workstation-carpet'
   }
 
