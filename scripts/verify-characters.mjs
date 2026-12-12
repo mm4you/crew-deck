@@ -296,7 +296,7 @@ async function verifyActivityDiff() {
 }
 
 // Use the same furniture, lighting, and character rig as the app, with a fixed clip time and camera.
-async function preparePreview(showAssets, verifySeatExit, riggedModels, workstationPreview = false, verifyAgentSeat = false, verifyAgentRoutes = false, verifyLeisure = false, verifyReturnToWork = false, verifySignage = false, verifyStairs = false, verifyChairs = false, verifyMeeting = false) {
+async function preparePreview(showAssets, verifySeatExit, riggedModels, workstationPreview = false, verifyAgentSeat = false, verifyAgentRoutes = false, verifyLeisure = false, verifyReturnToWork = false, verifySignage = false, verifyStairs = false, verifyChairs = false, roomPreview = '') {
   const T = await import('three')
   const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js')
   const { RectAreaLightUniformsLib } = await import('three/addons/lights/RectAreaLightUniformsLib.js')
@@ -319,7 +319,7 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
   pmrem.dispose()
   const assets = await loadOfficeAssets(4)
   const layout = buildOfficeLayout(scene, assets, createSurfaces(assets))
-  if (verifyMeeting) {
+  if (roomPreview) {
     await document.fonts.ready
     const camera = new T.PerspectiveCamera(54, 1120 / 720, 0.05, 60)
     const shots = {}
@@ -328,6 +328,13 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       camera.lookAt(...aim)
       renderer.render(scene, camera)
       shots[name] = renderer.domElement.toDataURL('image/png').split(',')[1]
+    }
+    if (roomPreview === 'pantry') {
+      capture('approach', [-7.9, 1.68, 5.26], [-11.45, 1.22, 7.30])
+      capture('counter', [-9.68, 1.71, 8.48], [-12.45, 1.29, 7.09])
+      capture('bar', [-8.78, 1.81, 9.96], [-10.96, 0.88, 7.44])
+      const details = ['pantry-sink', 'pantry-menu', 'pantry-bar', 'pantry-fridge', 'pantry-espresso', 'pantry-shelf']
+      return { shots, results: Object.fromEntries(details.map(name => [name, Boolean(layout.root.getObjectByName(name))])) }
     }
     const door = layout.doors.find(item => item.id === 'meeting-door')
     capture('hallway', [-6.55, 1.65, 1.18], [-9.55, 1.42, -2.30])
@@ -1623,7 +1630,7 @@ try {
     await writeFile(new URL('verify-titlebar.json', output), JSON.stringify({ ...metrics, calls, restoreIconVerified: true }, null, 2) + '\n')
     return
   }
-  if (prefix === 'meeting-door') {
+  if (prefix === 'meeting-door' || prefix === 'pantry-coffee') {
     await waitFor(`window.__crewdeckFocusPose && !document.querySelector('#views')?.hidden`, 'office ready')
     await evaluate(`document.querySelector('#inspect-close').click()`)
     async function clickFloor(x, z) {
@@ -1635,24 +1642,38 @@ try {
     }
     const position = 'window.__crewdeckPerf().directorPosition'
     const prompt = label => `!document.querySelector('#interact-prompt').hidden && document.querySelector('#interact-label').textContent === ${JSON.stringify(label)}`
-    async function toggle() {
+    async function interact() {
       for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'e', code: 'KeyE', windowsVirtualKeyCode: 69 })
+    }
+    if (prefix === 'pantry-coffee') {
+      await clickFloor(-10.88, 6.70)
+      await waitFor(`Math.abs(${position}[0] + 10.88) < 0.2 && Math.abs(${position}[2] - 6.7) < 0.2`, 'director walks to the espresso counter')
+      await waitFor(prompt('Pha một ly cà phê espresso'), 'espresso prompt')
+      const before = await evaluate(position)
+      await interact()
+      await waitFor(`document.querySelector('#floor-label').textContent.includes('Đang pha một ly espresso') && Math.abs(${position}[0] + 11.05) < 0.025`, 'E starts brewing at the counter')
+      const brewing = await evaluate(position)
+      await capture('pantry-coffee-in-app')
+      await clickFloor(-10.76, 8.43)
+      await waitFor(`Math.abs(${position}[0] + 10.76) < 0.2 && Math.abs(${position}[2] - 8.43) < 0.2`, 'director can walk from the coffee counter to the bar')
+      await writeFile(new URL('verify-pantry-coffee.json', output), JSON.stringify({ before, brewing, atBar: await evaluate(position) }, null, 2) + '\n')
+      return
     }
     await clickFloor(-8.29, -0.82)
     await waitFor(`Math.abs(${position}[0] + 8.29) < 0.2 && Math.abs(${position}[2] + 0.82) < 0.2`, 'director approaches meeting door')
     await waitFor(prompt('Mở cửa phòng họp kính'), 'open prompt at closed door')
-    await toggle()
+    await interact()
     await waitFor(prompt('Đóng cửa phòng họp kính'), 'E opens meeting door')
     await clickFloor(-8.20, -2.85)
     await waitFor(`${position}[2] < -2.65`, 'director walks through the open door')
-    await toggle()
+    await interact()
     await waitFor(prompt('Mở cửa phòng họp kính'), 'E closes meeting door from inside')
     const closedFrom = await evaluate(position)
     await clickFloor(-8.29, -0.82)
     await new Promise(resolve => setTimeout(resolve, 1700))
     const blocked = await evaluate(position)
     if (blocked[2] >= -1.60) throw new Error('Clicked route passed through the closed meeting door')
-    await toggle()
+    await interact()
     await waitFor(prompt('Đóng cửa phòng họp kính'), 'E reopens meeting door')
     await clickFloor(-8.29, -0.82)
     await waitFor(`${position}[2] > -1.02`, 'director exits through meeting door')
@@ -1808,7 +1829,7 @@ try {
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
   const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
-  const verifyMeeting = /^meeting-(before|after)$/.test(prefix)
+  const roomPreview = /^(meeting|pantry)-(before|after)$/.exec(prefix)?.[1] || ''
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
@@ -1902,8 +1923,8 @@ try {
       console.log(filename)
     }
   }
-  const preview = officeViews || verifyNavigation ? null : await evaluate(`(${preparePreview})(${showAssets}, ${verifySeatExit}, ${JSON.stringify(riggedModels)}, false, ${verifyAgentSeat}, ${verifyAgentRoutes}, ${verifyLeisure}, ${verifyReturnToWork}, ${verifySignage}, ${verifyStairs}, ${verifyChairs}, ${verifyMeeting})`)
-  if (verifyChairs || verifyMeeting) {
+  const preview = officeViews || verifyNavigation ? null : await evaluate(`(${preparePreview})(${showAssets}, ${verifySeatExit}, ${JSON.stringify(riggedModels)}, false, ${verifyAgentSeat}, ${verifyAgentRoutes}, ${verifyLeisure}, ${verifyReturnToWork}, ${verifySignage}, ${verifyStairs}, ${verifyChairs}, ${JSON.stringify(roomPreview)})`)
+  if (verifyChairs || roomPreview) {
     for (const [name, data] of Object.entries(preview.shots)) await writeFile(new URL(`${prefix}-${name}.png`, output), Buffer.from(data, 'base64'))
     await writeFile(new URL(`verify-${prefix}.json`, output), JSON.stringify(preview.results, null, 2) + '\n')
     return

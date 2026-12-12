@@ -1161,18 +1161,41 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   addBox(root, surfaces.graphite, -13.21, 1.02, -4.8, 0.13, 0.07, 1.28, 0.017, false)
 
   // ================= 6. PANTRY & ESPRESSO BAR (SOUTHWEST) =================
-  // Counter along West side: x = -11.9, z: 5.0..9.2
-  addBox(root, surfaces.walnut, -12.3, 0.48, 7.1, 0.95, 0.96, 4.1, 0.02)
-  addBox(root, surfaces.terrazzo, -12.3, 0.99, 7.1, 1.02, 0.06, 4.18, 0.015)
+  const pantryCabinet = new THREE.MeshStandardMaterial({ color: 0x657467, roughness: 0.76 })
+  addBox(root, surfaces.graphite, -12.36, 0.060, 7.1, 0.83, 0.12, 4.04, 0.01, false)
+  addBox(root, pantryCabinet, -12.30, 0.53, 7.1, 0.94, 0.84, 4.10, 0.012)
+  for (const z of [5.40, 6.08, 6.76, 7.44, 8.12, 8.80]) {
+    addBox(root, pantryCabinet, -11.817, 0.53, z, 0.029, 0.81, 0.663, 0.013, false)
+    addBox(root, surfaces.graphite, -11.784, 0.841, z, 0.044, 0.022, 0.155, 0.007, false)
+  }
+  addBox(root, surfaces.terrazzo, -12.30, 0.99, 6.49, 1.02, 0.06, 2.96, 0.010)
+  addBox(root, surfaces.terrazzo, -12.30, 0.99, 8.90, 1.02, 0.06, 0.58, 0.010)
+  for (const x of [-12.71, -11.89]) addBox(root, surfaces.terrazzo, x, 0.99, 8.29, 0.20, 0.06, 0.64, 0, false)
+  const sink = new THREE.Group()
+  sink.name = 'pantry-sink'
+  sink.position.set(-12.30, 0, 8.29)
+  root.add(sink)
+  for (const x of [-0.302, 0.302]) addBox(sink, surfaces.chrome, x, 1.022, 0, 0.056, 0.012, 0.661, 0.006, false)
+  for (const z of [-0.305, 0.305]) addBox(sink, surfaces.chrome, 0, 1.022, z, 0.56, 0.012, 0.051, 0.006, false)
+  addBox(sink, surfaces.frame, 0, 0.965, 0, 0.553, 0.014, 0.557, 0.010, false)
+  addCyl(sink, surfaces.chrome, 0.04, 0.977, 0, 0.042, 0.042, 0.008, 12, false)
+  const faucet = new THREE.CatmullRomCurve3([
+    vec(-0.403, 1.028, 0), vec(-0.403, 1.27, 0), vec(-0.349, 1.33, 0), vec(-0.206, 1.33, 0), vec(-0.168, 1.275, 0),
+  ])
+  sink.add(new THREE.Mesh(new THREE.TubeGeometry(faucet, 12, 0.014, 8, false), surfaces.chrome))
+  addCyl(sink, surfaces.chrome, -0.403, 1.043, 0, 0.040, 0.040, 0.04, 12, false)
   blockWalk(-12.9, -11.75, 5.0, 9.2, 0)
 
-  // Mini Fridge
-  addBox(root, surfaces.graphite, -12.4, 0.85, 4.35, 0.78, 1.7, 0.82, 0.025)
-  addBox(root, surfaces.chrome, -12.0, 1.05, 4.6, 0.03, 0.55, 0.03)
+  addBox(root, surfaces.graphite, -12.4, 0.85, 4.35, 0.78, 1.7, 0.82, 0.025).name = 'pantry-fridge'
+  for (const [y, height, handleHeight] of [[0.57, 1.06, 0.37], [1.38, 0.52, 0.25]]) {
+    addBox(root, surfaces.chrome, -11.993, y, 4.35, 0.064, height, 0.774, 0.017, false)
+    addBox(root, surfaces.graphite, -11.941, y, 4.59, 0.037, handleHeight, 0.028, 0.009, false)
+  }
   blockWalk(-12.85, -11.95, 3.9, 4.8, 0)
 
   // Espresso Coffee Machine on counter (x = -12.15, z = 6.7)
   const espresso = new THREE.Group()
+  espresso.name = 'pantry-espresso'
   espresso.position.set(-12.15, 1.02, 6.7)
   root.add(espresso)
   addBox(espresso, surfaces.chrome, 0, 0.24, 0, 0.44, 0.46, 0.52, 0.025)
@@ -1181,6 +1204,11 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   addCyl(espresso, surfaces.brass, 0.24, 0.28, 0.09, 0.028, 0.028, 0.06, 12, false)
   const coffeeLed = new THREE.MeshBasicMaterial({ color: 0xffb95e, toneMapped: false })
   addBox(espresso, coffeeLed, 0.225, 0.41, 0, 0.02, 0.035, 0.14, 0, false)
+  addBox(espresso, surfaces.chrome, 0.19, 0.043, 0, 0.21, 0.043, 0.50, 0.011, false)
+  for (const z of [-0.09, 0.09]) addBox(espresso, surfaces.graphite, 0.304, 0.265, z, 0.11, 0.023, 0.027, 0.007, false)
+  addBox(root, surfaces.graphite, -12.36, 1.135, 5.99, 0.24, 0.23, 0.26, 0.015, false)
+  addCyl(root, surfaces.brass, -12.36, 1.345, 5.99, 0.098, 0.065, 0.19, 16, false)
+  addCyl(root, surfaces.graphite, -12.36, 1.447, 5.99, 0.102, 0.102, 0.021, 16, false)
   // Animated coffee steam puffs
   const steamGroup = new THREE.Group()
   steamGroup.position.set(0.24, 0.35, 0)
@@ -1193,24 +1221,71 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     return s
   })
 
-  // Pantry wall floating shelf with cups, coffee jars, & 3-stream recycling station
-  addBox(root, surfaces.walnut, -13.12, 1.72, 7.1, 0.34, 0.04, 2.4, 0.008, false)
-  for (let i = 0; i < 4; i++) {
-    addCyl(root, surfaces.terrazzo, -13.12, 1.81, 6.2 + i * 0.28, 0.04, 0.035, 0.11, 12, false)
-    addCyl(root, surfaces.walnut, -13.12, 1.83, 7.5 + i * 0.22, 0.05, 0.05, 0.16, 12, false)
+  addBox(root, surfaces.walnut, -13.19, 1.70, 6.86, 0.39, 0.045, 1.80, 0.008, false).name = 'pantry-shelf'
+  const mugGlaze = new THREE.MeshStandardMaterial({ color: 0xf0e7d5, roughness: 0.42 })
+  const mugHandle = new THREE.TorusGeometry(0.032, 0.008, 6, 14)
+  for (const z of [6.13, 6.31, 6.49]) {
+    addCyl(root, mugGlaze, -13.10, 1.768, z, 0.047, 0.037, 0.091, 14, false)
+    addCyl(root, surfaces.frame, -13.10, 1.814, z, 0.038, 0.038, 0.002, 14, false)
+    const handle = new THREE.Mesh(mugHandle, mugGlaze)
+    handle.rotation.y = Math.PI / 2
+    handle.position.set(-13.10, 1.770, z + 0.051)
+    root.add(handle)
   }
+  for (const y of [1.733, 1.751, 1.769, 1.787]) addCyl(root, mugGlaze, -13.13, y, 6.93, 0.118, 0.101, 0.016, 16, false)
+  for (const [z, height] of [[7.29, 0.14], [7.49, 0.19]]) {
+    addCyl(root, surfaces.walnut, -13.11, 1.722 + height / 2, z, 0.055, 0.055, height, 12, false)
+    addCyl(root, surfaces.brass, -13.11, 1.731 + height, z, 0.060, 0.060, 0.019, 12, false)
+  }
+  const pantryMenu = canvasTexture(560, 640, (ctx, w, h) => {
+    ctx.fillStyle = '#1d2d27'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#f4e9d2'
+    ctx.font = '700 67px Manrope'
+    ctx.fillText('Đồ uống', 56, 107)
+    ctx.fillStyle = '#c7a676'
+    ctx.fillRect(56, 156, w - 112, 3)
+    ctx.fillStyle = '#e2e9df'
+    ctx.font = '600 41px Manrope'
+    for (const [i, label] of ['Espresso', 'Cà phê sữa', 'Trà nóng', 'Nước lọc'].entries()) ctx.fillText(label, 56, 240 + i * 65)
+    ctx.fillStyle = '#b9c9bd'
+    ctx.font = '500 26px Manrope'
+    ctx.fillText('Vui lòng rửa ly sau khi dùng', 56, 570)
+  })
+  addBox(root, surfaces.walnut, -13.36, 1.86, 8.92, 0.043, 0.72, 0.64, 0.012, false)
+  const menuFace = addPlane(root, new THREE.MeshBasicMaterial({ map: pantryMenu.texture, toneMapped: false }), -13.335, 1.86, 8.92, 0.60, 0.68)
+  menuFace.rotation.y = Math.PI / 2
+  menuFace.name = 'pantry-menu'
   cloneModel(assets.work, '037-recycling-station-3-stream', root, -12.45, 0.01, 9.75, Math.PI / 2, 0.95)
   cloneModel(assets.work, '034-phone-booth-acoustic', root, -12.6, 0.01, 2.9, Math.PI / 2, 0.96)
   blockWalk(-13.3, -11.9, 2.2, 3.6, 0)
-  // Bar stools at counter
-  for (const sz of [6.1, 7.2, 8.3]) {
-    addCyl(root, surfaces.frame, -11.35, 0.34, sz, 0.03, 0.03, 0.68, 12)
-    addCyl(root, surfaces.leatherDark, -11.35, 0.69, sz, 0.19, 0.18, 0.06, 16)
+  addBox(root, surfaces.walnut, -9.35, 0.99, 8.34, 0.80, 0.060, 1.70, 0.036).name = 'pantry-bar'
+  for (const z of [7.63, 9.05]) {
+    for (const x of [-9.62, -9.08]) addBox(root, surfaces.frame, x, 0.49, z, 0.058, 0.98, 0.056, 0.006)
+    addBox(root, surfaces.frame, -9.35, 0.22, z, 0.55, 0.042, 0.041, 0.006, false)
   }
-
-  // Pantry round cafe table & chairs
-  cloneModel(assets.work, '042-meeting-table-round-4', root, -9.2, 0, 8.2, 0, 0.95)
-  blockWalk(-9.8, -8.6, 7.6, 8.8, 0)
+  addBox(root, surfaces.frame, -9.62, 0.22, 8.34, 0.044, 0.043, 1.44, 0.006, false)
+  blockWalk(-9.77, -8.93, 7.46, 9.22, 0)
+  const footRing = new THREE.TorusGeometry(0.111, 0.012, 7, 18)
+  for (const z of [7.96, 8.75]) {
+    const x = -10.05
+    addCyl(root, surfaces.leatherDark, x, 0.714, z, 0.174, 0.173, 0.057, 16)
+    addCyl(root, surfaces.frame, x, 0.348, z, 0.028, 0.033, 0.69, 12)
+    addCyl(root, surfaces.frame, x, 0.017, z, 0.158, 0.169, 0.034, 16, false)
+    const rest = new THREE.Mesh(footRing, surfaces.chrome)
+    rest.position.set(x, 0.29, z)
+    rest.rotation.x = Math.PI / 2
+    root.add(rest)
+    addBox(root, surfaces.chrome, x, 0.29, z, 0.221, 0.017, 0.017, 0.004, false)
+    blockWalk(x - 0.17, x + 0.17, z - 0.17, z + 0.17, 0)
+  }
+  addCyl(root, surfaces.terrazzo, -9.35, 1.058, 8.34, 0.150, 0.096, 0.073, 16, false)
+  const fruitColors = [0xcf8e36, 0xb77c3b, 0x839146, 0xa1a450]
+  for (let i = 0; i < fruitColors.length; i++) {
+    const fruit = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 8), new THREE.MeshStandardMaterial({ color: fruitColors[i], roughness: 0.72 }))
+    fruit.position.set(-9.35 + Math.cos(i * Math.PI / 2) * 0.061, 1.12, 8.34 + Math.sin(i * Math.PI / 2) * 0.061)
+    root.add(fruit)
+  }
 
   const parkedCup = new THREE.Group()
   parkedCup.name = 'coffee-cup-on-counter'

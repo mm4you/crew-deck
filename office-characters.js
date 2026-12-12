@@ -617,6 +617,12 @@ export function createDirectorController(scene, layout, getAvatar) {
   rig.root.position.copy(state.pos)
   rig.root.rotation.y = Math.PI
 
+  // Ground-floor routes must go around the flight. Only a stair transition can use its center lane.
+  const stairs = OFFICE_STAIRS
+  const groundLayout = { colliders: [...layout.colliders, {
+    minX: stairs.left, maxX: stairs.right, minZ: stairs.topZ, maxZ: stairs.footZ, floor: 0,
+  }] }
+
   function updateStairElevation(px, pz, curY) {
     const { left, right, topZ, footZ } = OFFICE_STAIRS
     if (px >= left + clearance && px <= right - clearance && pz >= topZ - clearance && pz <= footZ + clearance) {
@@ -756,23 +762,28 @@ export function createDirectorController(scene, layout, getAvatar) {
     state.coffeeTimer = 0
     const destFloor = point.y > 1.85 ? 1 : 0
     const { x, topZ, footZ } = OFFICE_STAIRS
-    const stairFoot = new THREE.Vector3(x, 0, footZ + 0.24)
+    const stairFoot = new THREE.Vector3(x, 0, footZ + 0.36)
     const stairTop = new THREE.Vector3(x, OFFICE_BOUNDS.upperY, topZ - 0.48)
     const start = state.seatMotion?.to || state.pos
     const onRamp = start.y > 0.06 && start.y < OFFICE_BOUNDS.upperY - 0.06
     const toRamp = point.y > 0.06 && point.y < OFFICE_BOUNDS.upperY - 0.06
     const upperRoute = (from, to) => findWalkingRoute(layout, from, to) || []
+    const groundRoute = (from, to) => findWalkingRoute(groundLayout, from, to) || []
     if (onRamp && toRamp) state.walkQueue = [point.clone()]
-    else if (toRamp) state.walkQueue = [...(state.floor ? upperRoute(start, stairTop) : [stairFoot]), point.clone()]
-    else if (destFloor) {
+    else if (toRamp) {
+      const head = state.floor ? upperRoute(start, stairTop) : groundRoute(start, stairFoot)
+      state.walkQueue = head.length ? [...head, point.clone()] : []
+    } else if (destFloor) {
       if (onRamp || !state.floor) {
         const tail = upperRoute(stairTop, point)
-        state.walkQueue = [...(onRamp ? [] : [stairFoot]), stairTop, ...tail]
+        const head = onRamp ? [] : groundRoute(start, stairFoot)
+        state.walkQueue = (onRamp || head.length) && tail.length ? [...head, stairTop, ...tail] : []
       } else state.walkQueue = upperRoute(start, point)
     } else if (onRamp || state.floor) {
       const head = onRamp ? [] : upperRoute(start, stairTop)
-      state.walkQueue = onRamp || head.length ? [...head, stairFoot, point.clone()] : []
-    } else state.walkQueue = [point.clone()]
+      const tail = groundRoute(stairFoot, point)
+      state.walkQueue = (onRamp || head.length) && tail.length ? [...head, stairFoot, ...tail] : []
+    } else state.walkQueue = groundRoute(start, point)
   }
 
   function teleport(pos, yaw = 0) {
