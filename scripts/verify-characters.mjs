@@ -113,8 +113,9 @@ async function simulateContextLoss(label) {
 
 async function measureBlindApp() {
   const recovery = prefix.startsWith('blind-recovery-')
+  const pacing = prefix.startsWith('blind-pacing-')
   const preset = prefix.split('-')[2] === 'performance' ? 'performance' : prefix.includes('-balanced-') ? 'balanced' : 'high'
-  const api = recovery ? isolatedServer.url : devUrl
+  const api = recovery || pacing ? isolatedServer.url : devUrl
   const previous = (await fetch(new URL('/api/state', api)).then(r => r.json())).settings
   const patch = async settings => {
     const res = await fetch(new URL('/api/settings', api), {
@@ -148,7 +149,7 @@ async function measureBlindApp() {
       const gl = canvas.getContext('webgl2')
       const debug = gl.getExtension('WEBGL_debug_renderer_info')
       const runs = []
-      for (let turn = 0; turn < ${recovery ? 60 : 6}; turn++) {
+      for (let turn = 0; turn < ${recovery ? 60 : pacing ? 16 : 6}; turn++) {
         const level = 1 - turn % 2
         const button = document.querySelector('[data-blind-scope="facade"][data-blind-level="' + level + '"]')
         if (!button || button.disabled || reducedMotion) throw Error('Cannot animate facade blinds')
@@ -156,6 +157,7 @@ async function measureBlindApp() {
         const start = performance.now()
         let previous = start, moving = false, arrived = false
         const times = []
+        const passes = []
         button.click()
         while (performance.now() - start < 6000) {
           await new Promise(resolve => requestAnimationFrame(resolve))
@@ -164,6 +166,7 @@ async function measureBlindApp() {
           frame = p.frameCounter
           const now = performance.now()
           times.push(now - previous)
+          if (${pacing}) passes.push([window.renderMask, window.submitMs])
           previous = now
           const rows = Object.entries(p.blinds).filter(([id]) => id !== 'meeting')
           if (rows.some(([, b]) => b.travel > 0 && b.travel < 1)) moving = true
@@ -173,7 +176,7 @@ async function measureBlindApp() {
           }
         }
         if (!moving || !arrived || gl.isContextLost()) throw Error('Incomplete movement')
-        runs.push({level, times})
+        runs.push({level, times, ...(${pacing} ? {passes} : {})})
       }
       return { quality, water, shadowSize, renderPixelRatio, fpsLimit, agentsCount, viewport:[canvas.width,canvas.height],
         gpu: debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL), runs }
@@ -182,6 +185,18 @@ async function measureBlindApp() {
       const times = runs.flatMap(run => run.times).sort((a,b) => a-b)
       result[name] = { frames: times.length, fps: 1000 * times.length / times.reduce((a,b) => a+b, 0),
         p95ms: times[Math.ceil(times.length * 0.95) - 1], maxMs: times.at(-1) }
+    }
+    if (pacing) {
+      const samples = result.runs.slice(1).flatMap(run => run.passes.map(([mask, submit], i) => ({ mask, submit, interval: run.times[i] })))
+      result.passes = {}
+      for (const [mask, type] of ['main', 'shadow', 'reflection', 'both'].entries()) {
+        const group = samples.filter(item => item.mask === mask)
+        if (!group.length) continue
+        const p95 = key => group.map(item => item[key]).sort((a,b) => a-b)[Math.ceil(group.length * 0.95) - 1]
+        result.passes[type] = { count: group.length, p95Submit: p95('submit'), p95Interval: p95('interval') }
+      }
+      if (!samples.some(s => s.mask & 1) || !samples.some(s => s.mask & 2)) throw Error('Lighting measurements missing')
+      console.log(result.passes)
     }
     await writeFile(new URL('verify-' + prefix + (recovery ? '-cycles' : '') + '.json', output), JSON.stringify(result, null, 2) + '\n')
     await capture(prefix + '-open')
@@ -1065,17 +1080,19 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
         if (target?.texture === water[0].material.uniforms.mirrorSampler.value) passes++
         return originalTarget.call(this, target, ...args)
       }
-      function checkMirror(name, time, expected) {
+      function checkMirror(name, time, expected, shadowRefresh = false) {
         const before = passes
-        city.frame(time)
+        city.frame(time, shadowRefresh)
         renderer.render(scene, camera)
+        if (!scene.matrixWorldAutoUpdate) throw Error('Scene updates were left disabled')
         reflections[name] = passes - before
         if (reflections[name] !== expected) throw Error(name + ': unexpected mirror pass count ' + reflections[name])
       }
       checkMirror('stationary', 1.01, 0)
+      checkMirror('shadowRefresh', 1.048, 0, true)
       checkMirror('refresh', 1.05, 1)
       camera.rotation.y += 0.05
-      checkMirror('rotate', 1.051, 1)
+      checkMirror('rotate', 1.051, 1, true)
       camera.fov -= 3
       camera.updateProjectionMatrix()
       checkMirror('zoom', 1.052, 1)
@@ -1089,6 +1106,7 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       city.setNight(true)
       layout.setNight(true)
       checkMirror('night', 1.056, 1)
+      checkMirror('shadowDeadline', 1.125, 1, true)
       renderer.setRenderTarget = originalTarget
       camera.fov = 68
       camera.updateProjectionMatrix()
@@ -2547,24 +2565,31 @@ try {
     })
     tauriDocHook = hook.identifier
   }
-  if (/^blind-(perf|recovery|app(?:-performance|-balanced)?)-(before|after)$/.test(prefix)) {
+  if (/^blind-(perf|pacing|recovery|app(?:-performance|-balanced)?)-(before|after)$/.test(prefix)) {
     const fullApp = !prefix.startsWith('blind-perf-')
     const recovery = prefix.startsWith('blind-recovery-')
-    if (recovery) {
+    const pacing = prefix.startsWith('blind-pacing-')
+    if (recovery || pacing) {
       const { createCrewDeckServer } = await import('../server/app-server.mjs')
       const dataDir = await mkdtemp(fileURLToPath(new URL('../test-install/blind-recovery-', import.meta.url)))
       isolatedServer = await createCrewDeckServer({ port: 0, dataDir })
       isolatedServer.store.updateSettings({ onboardingCompleted: true, activeTargetId: 'overview' })
     }
-    const revision = recovery ? '5b4fe0e' : '685ba19'
+    const revision = pacing ? '3e88b8a' : recovery ? '5b4fe0e' : '685ba19'
     const baseline = prefix.endsWith('-before')
     const sources = new Map()
     const files = ['office-layout.js', 'saigon.js']
-    if (recovery) files.push('office.js')
+    if (recovery || pacing) files.push('office.js')
     for (const file of files) {
-      const source = baseline
+      let source = baseline
         ? (await promisify(execFile)('git', ['show', revision + ':' + file], { maxBuffer: 1024 * 1024 })).stdout
         : await readFile(new URL('../' + file, import.meta.url), 'utf8')
+      if (pacing && file === 'office.js') source = source.replace('renderer.render(scene, camera)', `
+        window.renderMask = renderer.shadowMap.needsUpdate ? 1 : 0
+        const submitStart = performance.now()
+        renderer.render(scene, camera)
+        window.submitMs = performance.now() - submitStart`)
+      if (pacing && file === 'saigon.js') source = source.replace('reflect.call(this,', 'window.renderMask |= 2; reflect.call(this,')
       sources.set('/' + file, source)
     }
     if (!fullApp) sources.set('/app.js', 'window.benchmarkOnly = true')
@@ -2574,7 +2599,7 @@ try {
       if (method !== 'Fetch.requestPaused') return
       const url = new URL(params.request.url)
       const path = url.pathname
-      if (recovery && (path === '/api/settings' || path === '/api/state')) {
+      if ((recovery || pacing) && (path === '/api/settings' || path === '/api/state')) {
         const { request, requestId } = params
         try {
           const res = await fetch(isolatedServer.url + path + url.search, {
@@ -2599,7 +2624,7 @@ try {
     await send('Network.setCacheDisabled', { cacheDisabled: true })
     const paths = [...sources.keys()]
     const patterns = paths.map(path => ({ urlPattern: new URL(path, devUrl).href }))
-    if (recovery) for (const path of ['/api/state', '/api/settings']) patterns.push({ urlPattern: new URL(path, devUrl).href + '*' })
+    if (recovery || pacing) for (const path of ['/api/state', '/api/settings']) patterns.push({ urlPattern: new URL(path, devUrl).href + '*' })
     await send('Fetch.enable', { patterns })
     try {
       if (fullApp) {

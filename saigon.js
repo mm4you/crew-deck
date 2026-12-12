@@ -175,6 +175,7 @@ function makeRiver(city, sunlightDirection, skyMode) {
   let night = false
   let secondsNow = 0
   let reflectedAt = -Infinity
+  let updatingShadows = false
 
   function setNight(value) {
     if (night !== value) reflectedAt = -Infinity
@@ -188,8 +189,9 @@ function makeRiver(city, sunlightDirection, skyMode) {
   }
 
   return {
-    frame(seconds) {
+    frame(seconds, shadowRefresh) {
       secondsNow = seconds
+      updatingShadows = shadowRefresh
       time.value = seconds * 0.42
       if (reflective?.visible) reflective.material.uniforms.time.value = time.value
     },
@@ -208,17 +210,24 @@ function makeRiver(city, sunlightDirection, skyMode) {
         reflective.position.copy(flat.position)
         reflective.rotation.copy(flat.rotation)
         reflective.material.uniforms.size.value = 1.7
-        // Waves keep running every frame. Only reuse the reflected scene while the
-        // viewpoint is fixed, including projection changes on resize and zoom.
+        // Avoid stacking the two offscreen passes when the camera is stationary.
+        // A moving camera, projection change or new sun direction always wins.
         const reflect = reflective.onBeforeRender
         const lastView = new THREE.Matrix4()
         const lastProjection = new THREE.Matrix4()
         const lastSun = new THREE.Vector3()
         reflective.onBeforeRender = function (renderer, scene, camera, ...args) {
           const age = secondsNow - reflectedAt
-          if (age >= 0 && age < 1 / 24 && lastView.equals(camera.matrixWorld)
+          if (age >= 0 && age < (updatingShadows ? 1 / 15 : 1 / 24) && lastView.equals(camera.matrixWorld)
             && lastProjection.equals(camera.projectionMatrix) && lastSun.equals(sunlightDirection)) return
-          reflect.call(this, renderer, scene, camera, ...args)
+          // The main render already updated the scene's transforms this frame.
+          const autoUpdate = scene.matrixWorldAutoUpdate
+          scene.matrixWorldAutoUpdate = false
+          try {
+            reflect.call(this, renderer, scene, camera, ...args)
+          } finally {
+            scene.matrixWorldAutoUpdate = autoUpdate
+          }
           lastView.copy(camera.matrixWorld)
           lastProjection.copy(camera.projectionMatrix)
           lastSun.copy(sunlightDirection)
@@ -710,8 +719,8 @@ export function buildSaigon(scene, sunlightDirection) {
     }
   })
 
-  function frame(seconds) {
-    river.frame(seconds)
+  function frame(seconds, shadowRefresh = false) {
+    river.frame(seconds, shadowRefresh)
     const maxIdx = roadLut.length - 1
     for (const { moving, lane, offset } of traffic) {
       const moment = (offset + seconds * 0.013) % 1

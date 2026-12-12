@@ -573,7 +573,7 @@ export async function mountOffice(container, callbacks) {
     }
 
     if (!reduce && !suspendedWater && (!idleThrottled || frameCounter % 2 === 0)) {
-      saigon.frame(elapsed)
+      saigon.frame(elapsed, renderer.shadowMap.enabled && renderer.shadowMap.needsUpdate)
     }
 
     renderer.render(scene, camera)
