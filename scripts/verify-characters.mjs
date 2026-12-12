@@ -296,7 +296,7 @@ async function verifyActivityDiff() {
 }
 
 // Use the same furniture, lighting, and character rig as the app, with a fixed clip time and camera.
-async function preparePreview(showAssets, verifySeatExit, riggedModels, workstationPreview = false, verifyAgentSeat = false) {
+async function preparePreview(showAssets, verifySeatExit, riggedModels, workstationPreview = false, verifyAgentSeat = false, verifyAgentRoutes = false) {
   const T = await import('three')
   const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js')
   const { RectAreaLightUniformsLib } = await import('three/addons/lights/RectAreaLightUniformsLib.js')
@@ -319,6 +319,71 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
   pmrem.dispose()
   const assets = await loadOfficeAssets(4)
   const layout = buildOfficeLayout(scene, assets, createSurfaces(assets))
+  if (verifyAgentRoutes) {
+    const manager = createAgentManager(scene, layout, assets.getAvatar)
+    const obstacles = [...layout.colliders, ...layout.agentFurniture].filter(box => !box.disabled && !box.floor)
+    const results = []
+    const shots = {}
+    let seed = 87041
+    const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+    const destinations = [
+      { name: 'pantry', choice: 0, label: 'Đang pha cà phê tại quầy' },
+      { name: 'sofa', choice: 0.6, label: 'Đang xem phim ở khu thư giãn' },
+      { name: 'gaming', choice: 0.99, label: 'Đang chơi ở góc trò chơi' },
+    ]
+    const schedule = Array.from({ length: 24 }, (_, i) => ({
+      desk: i % layout.stations.length,
+      destination: destinations[(i + Math.floor(i / layout.stations.length)) % destinations.length],
+    }))
+    for (let i = schedule.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1))
+      const other = schedule[j]
+      schedule[j] = schedule[i]
+      schedule[i] = other
+    }
+    const originals = Math.random
+    try {
+      for (const { desk, destination } of schedule) {
+        const info = { id: 'b6', name: 'Codex', provider: 'codex', status: 'working' }
+        const fillers = Array.from({ length: desk }, (_, i) => ({ ...info, id: `fixture-${i}` }))
+        manager.syncAgents([...fillers, info])
+        manager.syncAgents([{ ...info, status: 'idle' }])
+        Math.random = () => destination.choice
+        await assets.getAvatar({ role: 'codex' })
+        let elapsed = 0
+        const route = { desk, destination: destination.name, walkingFrames: 0, collisions: 0 }
+        function runUntil(label, outbound) {
+          for (let frame = 0; frame < 1800; frame++) {
+            elapsed += 0.02
+            manager.step(0.02, elapsed, false)
+            const { pos, speed, sceneActivityLabel } = manager.getAgentStates()[0]
+            if (sceneActivityLabel === label) return true
+            if (speed <= 0.05 || sceneActivityLabel !== 'Đang di chuyển trong văn phòng') continue
+            route.walkingFrames++
+            if (obstacles.some(box => pos.x > box.minX - 0.26 && pos.x < box.maxX + 0.26 && pos.z > box.minZ - 0.26 && pos.z < box.maxZ + 0.26)) route.collisions++
+            if (outbound && !shots[destination.name] && route.walkingFrames === 165) {
+              const camera = new T.PerspectiveCamera(50, 1120 / 720, 0.05, 70)
+              camera.position.copy(pos).add(new T.Vector3(-2.7, 2.7, 2.5))
+              camera.lookAt(pos.clone().add(new T.Vector3(0, 0.85, 0)))
+              renderer.render(scene, camera)
+              shots[destination.name] = renderer.domElement.toDataURL('image/png').split(',')[1]
+            }
+          }
+          route.lastPos = manager.getAgentStates()[0].pos.toArray()
+          return false
+        }
+        route.arrived = runUntil(destination.label, true)
+        manager.syncAgents([info])
+        route.returned = route.arrived && runUntil('Đang làm việc tại bàn', false)
+          && manager.getAgentStates()[0].pos.distanceTo(layout.stations[desk].seatPos) < 0.035
+        results.push(route)
+        manager.syncAgents([])
+      }
+    } finally {
+      Math.random = originals
+    }
+    return { results, shots }
+  }
   if (verifyAgentSeat) {
     const manager = createAgentManager(scene, layout, assets.getAvatar)
     const station = layout.stations[0]
@@ -1290,6 +1355,7 @@ try {
   const showAssets = prefix === 'source'
   const verifySeatExit = prefix === 'seat-exit'
   const verifyAgentSeat = prefix === 'agent-seat'
+  const verifyAgentRoutes = prefix === 'agent-routes'
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
@@ -1383,15 +1449,18 @@ try {
       console.log(filename)
     }
   }
-  const preview = officeViews || verifyNavigation ? null : await evaluate(`(${preparePreview})(${showAssets}, ${verifySeatExit}, ${JSON.stringify(riggedModels)}, false, ${verifyAgentSeat})`)
-  if (verifySeatExit || verifyAgentSeat) {
+  const preview = officeViews || verifyNavigation ? null : await evaluate(`(${preparePreview})(${showAssets}, ${verifySeatExit}, ${JSON.stringify(riggedModels)}, false, ${verifyAgentSeat}, ${verifyAgentRoutes})`)
+  if (verifySeatExit || verifyAgentSeat || verifyAgentRoutes) {
     const report = JSON.stringify(preview.results, null, 2) + '\n'
     for (const [name, data] of Object.entries(preview.shots)) {
-      await writeFile(new URL(`b5-${verifyAgentSeat ? 'agent' : 'seat'}-${name}.png`, output), Buffer.from(data, 'base64'))
+      const imagePrefix = verifyAgentRoutes ? 'b6-route' : verifyAgentSeat ? 'b5-agent' : 'b5-seat'
+      await writeFile(new URL(`${imagePrefix}-${name}.png`, output), Buffer.from(data, 'base64'))
     }
     await writeFile(new URL(`verify-${prefix}.json`, output), report)
     console.log(report)
     if (preview.results.some(item => item.failures?.length)) throw new Error('One or more seat approaches failed')
+    if (verifyAgentRoutes && preview.results.some(item => !item.arrived || !item.returned || item.collisions)) throw new Error('One or more agent routes failed')
+    return
   }
   const poses = verifySeatExit || verifyAgentSeat || officeViews || verifyNavigation ? [] : riggedModels.length ? ['idle', 'walk', 'sit_desk'] : showAssets ? ['walk'] : ['work', 'game', 'nap', 'movie', 'coffee', 'walk']
   for (const name of poses) {

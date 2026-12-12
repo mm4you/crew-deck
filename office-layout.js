@@ -1436,52 +1436,22 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     pantryArea.intensity = night ? 2.6 : 1.5
   }
 
-  const waypoints = {
-    entrance: vec(0.0, 0, 8.8),
-    aisleSouth: vec(0.0, 0, 6.0),
-    aisleMid: vec(0.0, 0, 1.5),
-    aisleNorth: vec(0.0, 0, -4.2),
-    podAWest: vec(1.8, 0, -3.7),
-    podBWest: vec(1.8, 0, 2.3),
-    podCEast: vec(-1.2, 0, -1.2),
-    pantryApproach: vec(-8.2, 0, 6.2),
-    coffeeSpot: coffeeSpot.agentWaitPos.clone(),
-    loungeApproach: vec(2.4, 0, 7.6),
-    movieSeat0: movieSeats[0].pos.clone(),
-    movieSeat1: movieSeats[1].pos.clone(),
-    gameApproach: vec(6.6, 0, 8.2),
-    gameSeat: gameSeat.pos.clone(),
-  }
-
-  const edges = [
-    ['entrance', 'aisleSouth'],
-    ['aisleSouth', 'aisleMid'],
-    ['aisleMid', 'aisleNorth'],
-    ['aisleNorth', 'podAWest'],
-    ['aisleMid', 'podBWest'],
-    ['aisleMid', 'podCEast'],
-    ['aisleNorth', 'podCEast'],
-    ['aisleSouth', 'pantryApproach'],
-    ['pantryApproach', 'coffeeSpot'],
-    ['aisleSouth', 'loungeApproach'],
-    ['loungeApproach', 'movieSeat0'],
-    ['loungeApproach', 'movieSeat1'],
-    ['loungeApproach', 'gameApproach'],
-    ['gameApproach', 'gameSeat'],
-  ]
-
   updateDirectorName('')
   updateAmbientScreens(0, false, false)
+
+  const agentFurniture = [
+    ...stations.map(station => station.seatPos), gameSeat.pos,
+    vec(3.1, 0, 8.2), ...[6.1, 7.2, 8.3].map(z => vec(-11.35, 0, z)),
+  ].map(pos => ({ floor: 0, minX: pos.x - 0.19, maxX: pos.x + 0.19, minZ: pos.z - 0.19, maxZ: pos.z + 0.19 }))
 
   return {
     root,
     stations,
     colliders,
+    agentFurniture,
     interactables,
     doors,
     walkSurfaces,
-    waypoints,
-    edges,
     coffeeSpot,
     movieSeats,
     gameSeat,

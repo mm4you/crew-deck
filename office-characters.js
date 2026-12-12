@@ -472,66 +472,78 @@ export function createCharacterRig(role, getAvatar, initialModel, initialAppeara
     },
   }
 }
-function shortestPath(waypoints, edges, startPos, goalPos) {
-  const keys = Object.keys(waypoints)
-  const nearest = pos => {
-    let best = keys[0]
-    let bestDist = Infinity
-    for (const k of keys) {
-      const d = waypoints[k].distanceToSquared(pos)
-      if (d < bestDist) {
-        bestDist = d
-        best = k
-      }
-    }
-    return best
-  }
-  const startNode = nearest(startPos)
-  const goalNode = nearest(goalPos)
-  if (startNode === goalNode) return [goalPos.clone()]
+const clearance = 0.28
+function canStand(layout, px, py, pz) {
+  const r = clearance
+  const { left, right, back, front, mezzRight, mezzFront } = OFFICE_BOUNDS
+  const onStair = px >= -6.32 && px <= -4.68 && pz >= 4.1 && pz <= 9.35
+  const level = py > 1.85 ? 1 : 0
 
-  const adj = new Map(keys.map(k => [k, []]))
-  for (const [a, b] of edges) {
-    const w = waypoints[a].distanceTo(waypoints[b])
-    adj.get(a).push([b, w])
-    adj.get(b).push([a, w])
+  if (level === 1 && !onStair) {
+    if (px < left + r || px > mezzRight - r || pz < back + r || pz > mezzFront - r) return false
+  } else if (level === 0) {
+    if (px < left + r || px > right - r || pz < back + r || pz > front - r) return false
   }
 
-  const dist = new Map(keys.map(k => [k, Infinity]))
-  const prev = new Map()
-  const unvisited = new Set(keys)
-  dist.set(startNode, 0)
+  for (const c of layout.colliders) {
+    if (c.disabled || c.floor !== level) continue
+    if (px > c.minX - r && px < c.maxX + r && pz > c.minZ - r && pz < c.maxZ + r) return false
+  }
+  return true
+}
 
-  while (unvisited.size) {
-    let u = null
-    let minD = Infinity
-    for (const k of unvisited) {
-      const d = dist.get(k)
-      if (d < minD) {
-        minD = d
-        u = k
-      }
+function findWalkingRoute(layout, start, end, cornerRoom = 0.22) {
+  if (!canStand(layout, end.x, end.y, end.z)) return null
+  const floor = end.y > 1.85 ? 1 : 0
+  const blocked = layout.colliders.filter(box => !box.disabled && box.floor === floor)
+  const lineClear = (from, to) => {
+    const dx = to.x - from.x
+    const dz = to.z - from.z
+    const count = Math.ceil(Math.hypot(dx, dz) / 0.055)
+    for (let i = 1; i <= count; i++) {
+      if (!canStand(layout, from.x + dx * i / count, end.y, from.z + dz * i / count)) return false
     }
-    if (!u || u === goalNode) break
-    unvisited.delete(u)
-    for (const [v, w] of adj.get(u)) {
-      if (!unvisited.has(v)) continue
-      const alt = minD + w
-      if (alt < dist.get(v)) {
-        dist.set(v, alt)
-        prev.set(v, u)
+    return true
+  }
+  if (lineClear(start, end)) return [end.clone()]
+
+  // Use corners just outside padded obstacles so the walking controller can round them.
+  const nodes = [start, end]
+  const margin = clearance + cornerRoom
+  for (const box of blocked) {
+    for (const x of [box.minX - margin, box.maxX + margin]) {
+      for (const z of [box.minZ - margin, box.maxZ + margin]) {
+        if (canStand(layout, x, end.y, z)) nodes.push(new THREE.Vector3(x, end.y, z))
       }
     }
   }
-
-  const chain = []
-  let cur = goalNode
-  while (cur) {
-    chain.unshift(waypoints[cur].clone())
-    cur = prev.get(cur)
+  const cost = nodes.map(() => Infinity)
+  const previous = nodes.map(() => -1)
+  const visited = new Set()
+  cost[0] = 0
+  while (visited.size < nodes.length) {
+    let current = -1
+    let estimate = Infinity
+    for (let i = 0; i < nodes.length; i++) {
+      const total = cost[i] + nodes[i].distanceTo(end)
+      if (!visited.has(i) && total < estimate) { current = i; estimate = total }
+    }
+    if (current === -1) return null
+    if (current === 1) {
+      const route = []
+      for (let i = current; i > 0; i = previous[i]) route.unshift(nodes[i].clone())
+      return route
+    }
+    visited.add(current)
+    for (let i = 1; i < nodes.length; i++) {
+      const nextCost = cost[current] + nodes[current].distanceTo(nodes[i])
+      if (!visited.has(i) && nextCost < cost[i] && lineClear(nodes[current], nodes[i])) {
+        cost[i] = nextCost
+        previous[i] = current
+      }
+    }
   }
-  chain.push(goalPos.clone())
-  return chain
+  return null
 }
 
 function dampAngle(current, target, rate, dt) {
@@ -596,26 +608,6 @@ export function createDirectorController(scene, layout, getAvatar) {
   }
   rig.root.position.copy(state.pos)
   rig.root.rotation.y = Math.PI
-
-  const clearance = 0.28
-  function canStand(px, py, pz) {
-    const r = clearance
-    const { left, right, back, front, upperY, mezzRight, mezzFront } = OFFICE_BOUNDS
-    const onStair = px >= -6.32 && px <= -4.68 && pz >= 4.1 && pz <= 9.35
-    const level = py > 1.85 ? 1 : 0
-
-    if (level === 1 && !onStair) {
-      if (px < left + r || px > mezzRight - r || pz < back + r || pz > mezzFront - r) return false
-    } else if (level === 0) {
-      if (px < left + r || px > right - r || pz < back + r || pz > front - r) return false
-    }
-
-    for (const c of layout.colliders) {
-      if (c.disabled || c.floor !== level) continue
-      if (px > c.minX - r && px < c.maxX + r && pz > c.minZ - r && pz < c.maxZ + r) return false
-    }
-    return true
-  }
 
   function updateStairElevation(px, pz, curY) {
     if (px >= -6.35 && px <= -4.65 && pz >= 4.2 && pz <= 9.3) {
@@ -711,14 +703,14 @@ export function createDirectorController(scene, layout, getAvatar) {
       const nx = state.pos.x + reqDx
       const nz = state.pos.z + reqDz
       const nyFromX = updateStairElevation(nx, state.pos.z, state.pos.y)
-      if (canStand(nx, nyFromX, state.pos.z)) {
+      if (canStand(layout, nx, nyFromX, state.pos.z)) {
         state.pos.x = nx
         state.pos.y = nyFromX
       } else if (Math.abs(reqDx) > 0.002) {
         state.vel.x = 0
       }
       const nyFromZ = updateStairElevation(state.pos.x, nz, state.pos.y)
-      if (canStand(state.pos.x, nyFromZ, nz)) {
+      if (canStand(layout, state.pos.x, nyFromZ, nz)) {
         state.pos.z = nz
         state.pos.y = nyFromZ
       } else if (Math.abs(reqDz) > 0.002) {
@@ -780,7 +772,7 @@ export function createDirectorController(scene, layout, getAvatar) {
   }
 
   function getSeatExit(spot) {
-    const isClear = point => point && Math.abs(point.y - spot.pos.y) < 0.4 && canStand(point.x, point.y, point.z)
+    const isClear = point => point && Math.abs(point.y - spot.pos.y) < 0.4 && canStand(layout, point.x, point.y, point.z)
     if (isClear(spot.standPos)) return spot.standPos
     const candidate = new THREE.Vector3()
     for (const distance of [0.45, 0.65, 0.85, 1.05]) {
@@ -793,59 +785,6 @@ export function createDirectorController(scene, layout, getAvatar) {
       }
     }
     return isClear(spot.entryPos) ? spot.entryPos : null
-  }
-
-  function findSeatRoute(start, end) {
-    const floor = state.floor
-    const blocked = layout.colliders.filter(box => !box.disabled && box.floor === floor)
-    const lineClear = (from, to) => {
-      const dx = to.x - from.x
-      const dz = to.z - from.z
-      const count = Math.ceil(Math.hypot(dx, dz) / 0.055)
-      for (let i = 1; i <= count; i++) {
-        if (!canStand(from.x + dx * i / count, end.y, from.z + dz * i / count)) return false
-      }
-      return true
-    }
-    if (lineClear(start, end)) return [end.clone()]
-
-    // Use corners just outside padded obstacles so the walking controller can round them.
-    const nodes = [start, end]
-    const margin = clearance + 0.22
-    for (const box of blocked) {
-      for (const x of [box.minX - margin, box.maxX + margin]) {
-        for (const z of [box.minZ - margin, box.maxZ + margin]) {
-          if (canStand(x, end.y, z)) nodes.push(new THREE.Vector3(x, end.y, z))
-        }
-      }
-    }
-    const cost = nodes.map(() => Infinity)
-    const previous = nodes.map(() => -1)
-    const visited = new Set()
-    cost[0] = 0
-    while (visited.size < nodes.length) {
-      let current = -1
-      let estimate = Infinity
-      for (let i = 0; i < nodes.length; i++) {
-        const total = cost[i] + nodes[i].distanceTo(end)
-        if (!visited.has(i) && total < estimate) { current = i; estimate = total }
-      }
-      if (current === -1) return null
-      if (current === 1) {
-        const route = []
-        for (let i = current; i > 0; i = previous[i]) route.unshift(nodes[i].clone())
-        return route
-      }
-      visited.add(current)
-      for (let i = 1; i < nodes.length; i++) {
-        const nextCost = cost[current] + nodes[current].distanceTo(nodes[i])
-        if (!visited.has(i) && nextCost < cost[i] && lineClear(nodes[current], nodes[i])) {
-          cost[i] = nextCost
-          previous[i] = current
-        }
-      }
-    }
-    return null
   }
 
   function cancelSeatMotion() {
@@ -881,7 +820,7 @@ export function createDirectorController(scene, layout, getAvatar) {
     const seat = { ...spot, entryPos: state.pos.clone() }
     const access = getSeatExit(seat)
     if (!access) return false
-    const path = findSeatRoute(state.pos, access)
+    const path = findWalkingRoute(layout, state.pos, access)
     if (!path) return false
     state.walkQueue = path
     state.seatApproach = { seat, access }
@@ -920,6 +859,7 @@ export function createDirectorController(scene, layout, getAvatar) {
 
 export function createAgentManager(scene, layout, getAvatar) {
   const agents = new Map()
+  const walkingLayout = { colliders: [...layout.colliders, ...layout.agentFurniture] }
   const leisureClaims = {
     coffee: null,
     movie0: null,
@@ -941,14 +881,18 @@ export function createAgentManager(scene, layout, getAvatar) {
   }
 
   function routeAgent(entry, destination, seat = null) {
-    entry.nextSeat = seat
     if (seat && entry.sitSpot === seat && !entry.seatMotion) {
       entry.path = []
-      return
+      entry.nextSeat = seat
+      return true
     }
     const from = entry.seatMotion?.seat.standPos || entry.sitSpot?.standPos || entry.pos
-    entry.path = from.distanceTo(destination) <= 0.12
-      ? [] : shortestPath(layout.waypoints, layout.edges, from, destination)
+    const path = from.distanceTo(destination) <= 0.035
+      ? [] : findWalkingRoute(walkingLayout, from, destination, 0.012)
+    if (!path) return false
+    entry.nextSeat = seat
+    entry.path = path
+    return true
   }
 
   function pickLeisure(agentId, prevMode, occupiedSeat) {
@@ -1042,8 +986,7 @@ export function createAgentManager(scene, layout, getAvatar) {
 
       if (info.status === 'working' && (prevStatus !== 'working' || entry.activity !== 'work')) {
         releaseClaims(info.id, entry.motionSeat || entry.sitSpot)
-        entry.activity = 'work'
-        routeAgent(entry, entry.station.approachPos, entry.deskSeat)
+        if (routeAgent(entry, entry.station.approachPos, entry.deskSeat)) entry.activity = 'work'
       }
     })
 
@@ -1082,19 +1025,22 @@ export function createAgentManager(scene, layout, getAvatar) {
         entry.leisureTimer -= dt
         if (entry.leisureTimer <= 0 && !entry.path.length && !entry.seatMotion) {
           const picked = pickLeisure(entry.id, entry.activity, entry.sitSpot)
+          const seat = picked.seat || (picked.activity === 'nap' ? entry.deskSeat : null)
+          if (!routeAgent(entry, seat?.standPos || picked.targetPos, seat)) {
+            releaseClaims(entry.id, entry.sitSpot)
+            entry.leisureTimer = 2
+            continue
+          }
           entry.activity = picked.activity
           entry.leisureTimer = 14 + Math.random() * 10
-          const seat = picked.seat || (picked.activity === 'nap' ? entry.deskSeat : null)
-          routeAgent(entry, seat?.standPos || picked.targetPos, seat)
           entry.destRotY = picked.targetRotY
         }
       } else if (status === 'working') {
-        entry.activity = 'work'
+        if (entry.activity !== 'work' && routeAgent(entry, station.approachPos, entry.deskSeat)) entry.activity = 'work'
       } else {
         if (entry.activity !== 'standby') {
           releaseClaims(entry.id, entry.motionSeat || entry.sitSpot)
-          entry.activity = 'standby'
-          routeAgent(entry, station.approachPos, entry.deskSeat)
+          if (routeAgent(entry, station.approachPos, entry.deskSeat)) entry.activity = 'standby'
         }
       }
 
@@ -1126,24 +1072,21 @@ export function createAgentManager(scene, layout, getAvatar) {
       }
 
       if (entry.path.length) {
-        while (entry.path.length > 1 && Math.hypot(entry.path[0].x - entry.pos.x, entry.path[0].z - entry.pos.z) <= 0.24) {
-          entry.path.shift()
-        }
         const nextPt = entry.path[0]
         const dx = nextPt.x - entry.pos.x
         const dz = nextPt.z - entry.pos.z
         const dist = Math.hypot(dx, dz)
-        if (entry.path.length === 1 && dist <= 0.08) {
+        if (dist <= 0.035) {
           entry.pos.copy(nextPt)
           entry.path.shift()
           entry.velX = 0
           entry.velZ = 0
           entry.speed = 0
+          rig.root.position.copy(entry.pos)
+          if (entry.path.length) continue
         } else {
           const maxCruise = 1.45
-          const targetSpeed = entry.path.length === 1
-            ? maxCruise * THREE.MathUtils.clamp(dist / 0.60, 0.25, 1)
-            : maxCruise
+          const targetSpeed = maxCruise * THREE.MathUtils.clamp(dist / 0.60, 0.25, 1)
           const desVx = dist > 0.001 ? (dx / dist) * targetSpeed : 0
           const desVz = dist > 0.001 ? (dz / dist) * targetSpeed : 0
           const blend = 1 - Math.exp(-dt * 9.5)
@@ -1153,16 +1096,18 @@ export function createAgentManager(scene, layout, getAvatar) {
           const stepZ = entry.velZ * dt
           if (Math.hypot(stepX, stepZ) >= dist) {
             entry.pos.copy(nextPt)
-            if (entry.path.length > 1) {
-              entry.path.shift()
-            } else {
-              entry.path.shift()
-              entry.velX = 0
-              entry.velZ = 0
-            }
+            entry.path.shift()
+            entry.velX = 0
+            entry.velZ = 0
           } else {
-            entry.pos.x += stepX
-            entry.pos.z += stepZ
+            const x = entry.pos.x + stepX
+            const z = entry.pos.z + stepZ
+            if (canStand(walkingLayout, x, entry.pos.y, z)) {
+              entry.pos.x = x
+              entry.pos.z = z
+            } else {
+              entry.velX = entry.velZ = 0
+            }
           }
           entry.speed = Math.hypot(entry.velX, entry.velZ)
           if (entry.speed > 0.05) {
@@ -1184,6 +1129,11 @@ export function createAgentManager(scene, layout, getAvatar) {
         continue
       }
       if (entry.sitSpot) entry.seatedPose = seatPose(entry.sitSpot)
+      if (status !== 'idle' && entry.sitSpot !== entry.deskSeat) {
+        rig.applyPose(entry.sitSpot ? seatPose(entry.sitSpot) : 'stand', elapsed + entry.seed, dt)
+        entry.sceneActivityLabel = info.statusText || 'Chưa có tín hiệu'
+        continue
+      }
       if (status === 'working') {
         rig.root.position.copy(station.seatPos)
         rig.root.rotation.y = dampAngle(rig.root.rotation.y, station.seatRotY, 10, dt)
