@@ -610,14 +610,20 @@ export async function mountOffice(container, callbacks) {
       const previous = layout.getBlindLevel(blindId)
       const next = previous === 1 ? 0 : previous + 0.5
       const target = row ? 'cả dãy rèm' : title
-      for (const id of ids) pendingBlinds.add(id)
-      Promise.resolve(onBlindChange?.(Object.fromEntries(ids.map(id => [id, next])))).then(() => {
-        onNotice?.(`${next === 0 ? 'Đã mở' : next === 0.5 ? 'Đã hạ nửa' : 'Đã đóng'} ${target}.`)
-      }).catch(() => {
-        onNotice?.('Chưa lưu được vị trí rèm. Thử lại bằng phím E.')
-      }).finally(() => {
-        for (const id of ids) pendingBlinds.delete(id)
-      })
+      const activate = async () => {
+        for (const id of ids) pendingBlinds.add(id)
+        try {
+          await onBlindChange?.(Object.fromEntries(ids.map(id => [id, next])))
+          onNotice?.(`${next === 0 ? 'Đã mở' : next === 0.5 ? 'Đã hạ nửa' : 'Đã đóng'} ${target}.`)
+        } catch {
+          onNotice?.('Chưa lưu được vị trí rèm. Thử lại bằng phím E.')
+        } finally {
+          for (const id of ids) pendingBlinds.delete(id)
+        }
+      }
+      if (director.state.blindMotion) return true
+      if (reducedMotion.matches) void activate()
+      else if (!director.operateBlind(nearest.item.control, activate)) onNotice?.('Chưa đến được rèm. Dùng bảng Rèm để điều khiển.')
       return true
     }
     if (nearest.kind === 'coffee') {

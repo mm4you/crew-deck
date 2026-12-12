@@ -319,16 +319,34 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     cloth.renderOrder = 4
     const rail = addBox(roller, surfaces.frame, 0, -0.069, 0.018, width - 0.025, 0.027, 0.034, 0.005, false)
     rail.castShadow = true
-    if (pull) {
-      addBox(roller, surfaces.chrome, width / 2 - 0.037, -0.946, 0.041, 0.006, 1.80, 0.007, 0.002, false)
-      addBox(roller, surfaces.graphite, width / 2 - 0.037, -1.844, 0.041, 0.016, 0.050, 0.016, 0.004, false)
-    }
     if (!blinds.has(id)) blinds.set(id, { target: 0, travel: 0, panels: [] })
-    blinds.get(id).panels.push({ cloth, rail, drop })
+    const blind = blinds.get(id)
+    if (pull && id !== 'meeting') {
+      // Keep the pull beside the gaming desk clear of its near corner.
+      const cordX = id === 'east-6' ? 0.62 : width / 2 - 0.23
+      const length = top - 1.42
+      const cord = addBox(roller, surfaces.chrome, cordX, -length / 2, 0.074, 0.007, length, 0.007, 0.002, false)
+      const grip = addBox(roller, surfaces.graphite, cordX, -length, 0.074, 0.032, 0.115, 0.032, 0.009, false)
+      blind.pull = {
+        target: grip.getWorldPosition(new THREE.Vector3()),
+        move(distance) {
+          grip.position.y = -length - distance
+          cord.scale.y = 1 + distance / length
+          cord.position.y = grip.position.y / 2
+        },
+      }
+    }
+    blind.panels.push({ cloth, rail, drop })
     cloth.visible = false
   }
-  function addBlindControl(id, title, x, z, radius = 0.95) {
-    interactables.push({ id: `${id}-blind-control`, blindId: id, type: 'blind', title, pos: vec(x, 0, z), floor: 0, radius })
+  function addBlindControl(id, title, x, z) {
+    const control = blinds.get(id).pull ?? { target: vec(-6.81, 1.12, -2.70) }
+    control.yaw = id.startsWith('north-') ? Math.PI : Math.PI / 2
+    control.access = vec(0.18, 0, -0.425).applyAxisAngle(new THREE.Vector3(0, 1, 0), control.yaw).add(control.target)
+    control.access.y = 0
+    const pos = vec(x, 0, z)
+    if (control.move) pos.lerp(control.access, 0.4)
+    interactables.push({ id: `${id}-blind-control`, blindId: id, type: 'blind', title, pos, floor: 0, radius: 0.95, control })
   }
   function setBlind(id, level) {
     const blind = blinds.get(id)
@@ -2073,7 +2091,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   cloneModel(assets.work, '035-locker-bank-12', root, -12.75, 0, 1.2, Math.PI / 2, 1)
   blockWalk(-13.3, -12.1, -0.1, 2.5, 0)
   cloneModel(assets.work, '036-printer-multifunction', root, -12.6, 0, -0.5, Math.PI / 2, 1)
-  addFloorPlant(root, 8.24, -6.92, 0.30, 1.13, surfaces.terrazzo)
+  addFloorPlant(root, 7.51, -6.48, 0.30, 1.13, surfaces.terrazzo)
   addFloorPlant(root, 8.24, 5.24, -0.60, 1.03, surfaces.terrazzo)
   addFloorPlant(root, -3.28, 9.76, 0.80, 1.05, surfaces.warmWall)
   addFloorPlant(root, -12.57, -6.88, 0.40, 0.86, surfaces.terrazzo)

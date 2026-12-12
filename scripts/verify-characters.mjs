@@ -520,6 +520,46 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       const canvas = layout.ledScreenMesh.material.map.image
       return { shots, results: { distance: 4, canvas: [canvas.width, canvas.height], renders: renderStats } }
     }
+    if (roomPreview === 'blind-reach') {
+      const director = createDirectorController(scene, layout, assets.getAvatar)
+      await director.rig.setModel()
+      let wrist
+      director.rig.root.traverse(node => { if (node.isBone && /RightHand$/.test(node.name)) wrist = node })
+      const results = {}
+      for (const { blindId, pos, control } of layout.interactables.filter(item => item.type === 'blind')) {
+        director.teleport(pos)
+        let presses = 0
+        const started = director.operateBlind(control, () => presses++)
+        let gap = null
+        let pulled = false
+        for (let frame = 0; frame < 200 && director.state.blindMotion; frame++) {
+          director.step(1 / 60, 0, 0, 0, frame / 60, false)
+          const time = director.state.blindMotion?.time
+          if (time >= 0.76 && !pulled && blindId === 'east-3') {
+            pulled = true
+            capture('pull', [8.66, 1.43, 1.10], control.target.clone().add(new T.Vector3(-0.25, -0.22, 0)).toArray())
+          }
+          if (time >= 0.46 && gap === null) {
+            gap = wrist.getWorldPosition(new T.Vector3()).distanceTo(control.target)
+            if (['east-3', 'meeting', 'north-2'].includes(blindId)) {
+              const cameraPos = new T.Vector3(-1.48, 0.22, 0.01).applyAxisAngle(new T.Vector3(0, 1, 0), control.yaw).add(control.target)
+              capture(blindId, cameraPos.toArray(), control.target.clone().lerp(director.state.pos, 0.18).toArray())
+            }
+          }
+        }
+        results[blindId] = { started, presses, gap, finished: !director.state.blindMotion }
+        if (!started || presses !== 1 || gap === null || gap > 0.06 || director.state.blindMotion) {
+          throw new Error(`Failed to reach ${blindId}: ${JSON.stringify(results[blindId])}`)
+        }
+        if (blindId === 'east-3') capture('release', [8.66, 1.43, 1.10], control.target.clone().add(new T.Vector3(-0.25, -0.22, 0)).toArray())
+        director.teleport(pos)
+        director.operateBlind(control, () => { throw new Error('Cancelled pull activated') })
+        director.step(1 / 60, 1, 0, 0, 0, false)
+        if (director.state.blindMotion) throw new Error('Walking did not cancel blind motion')
+      }
+      if (Object.keys(results).length !== 11) throw new Error('Expected ten window controls and one meeting room control')
+      return { shots, results }
+    }
     if (roomPreview === 'river-light') {
       const { buildSaigon } = await import('/saigon.js')
       const city = buildSaigon(scene, layout.sunlightDirection)
@@ -2681,7 +2721,7 @@ try {
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
   const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
-  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|sunlight|river-light|board|scale|palette|chair-types|meeting-fitout|facade-blinds)-(before|after)$/.exec(prefix)?.[1] || ''
+  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|sunlight|river-light|blind-reach|board|scale|palette|chair-types|meeting-fitout|facade-blinds)-(before|after)$/.exec(prefix)?.[1] || ''
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
