@@ -331,6 +331,30 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       shots[name] = renderer.domElement.toDataURL('image/png').split(',')[1]
       renderStats[name] = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }
     }
+    if (roomPreview === 'lighting') {
+      const views = {
+        riverDesks: [[-0.45, 2.21, 5.15], [5.89, 0.47, -2.09]],
+        entrance: [[-1.48, 2.28, 9.17], [4.20, 0.49, 5.72]],
+        executive: [[-5.37, 5.86, -2.11], [-8.44, 4.20, -5.03]],
+        finishes: [[6.64, 1.64, 5.05], [8.28, 0.83, 7.98]],
+      }
+      const fallback = layout.root.getObjectByName('shadowless-window-light')
+      layout.setGraphics('high', 1536)
+      const highUsesWindowShadows = fallback?.visible === false
+      for (const [name, [position, aim]] of Object.entries(views)) capture(`${name}-day`, position, aim)
+      layout.setNight(true)
+      for (const [name, [position, aim]] of Object.entries(views)) capture(`${name}-night`, position, aim)
+      renderer.shadowMap.enabled = false
+      layout.setGraphics('performance', 0)
+      layout.setNight(false)
+      capture('riverDesks-low', ...views.riverDesks)
+      const lowUsesFallback = fallback?.visible === true
+      layout.setNight(true)
+      const nightDisablesFallback = fallback?.visible === false
+      capture('riverDesks-low-night', ...views.riverDesks)
+      renderStats.behavior = { highUsesWindowShadows, lowUsesFallback, nightDisablesFallback }
+      return { shots, results: renderStats }
+    }
     if (roomPreview === 'lobby') {
       const views = {
         elevators: [[-2.55, 1.72, 10.87], [-0.23, 1.54, 14.02]],
@@ -1770,6 +1794,29 @@ try {
     await writeFile(new URL('verify-titlebar.json', output), JSON.stringify({ ...metrics, calls, restoreIconVerified: true }, null, 2) + '\n')
     return
   }
+  if (prefix === 'lighting-app') {
+    await waitFor(`window.__crewdeckFocusPose && !document.querySelector('#views')?.hidden`, 'lighting scene ready')
+    const { nightMode: originalNight, quality } = await evaluate(`window.__crewdeckPerf()`)
+    const pose = { pos: [-0.45, 2.21, 5.15], target: [5.89, 0.47, -2.09], fov: 54 }
+    await evaluate(`document.querySelector('#inspect-close').click(); window.__crewdeckFocusPose(${JSON.stringify(pose)})`)
+    await waitFor(`Math.abs(window.__crewdeckPerf().cameraPosition[2] - 5.15) < 0.02`, 'lighting camera matches preview')
+    async function selectNight(enabled) {
+      await evaluate(`if (window.__crewdeckPerf().nightMode !== ${enabled}) document.querySelector('#daylight-toggle').click()`)
+      await waitFor(`window.__crewdeckPerf().nightMode === ${enabled} && document.querySelector('#daylight-toggle').getAttribute('aria-pressed') === '${enabled}'`, `daylight selects ${enabled ? 'night' : 'day'}`)
+      await waitFor(`fetch('/api/state').then(r => r.json()).then(s => s.settings?.nightMode === ${enabled})`, 'lighting setting saved')
+    }
+    try {
+      await selectNight(false)
+      await capture('final-lighting-day')
+      await selectNight(true)
+      await capture('final-night')
+      await selectNight(false)
+    } finally {
+      await selectNight(originalNight)
+    }
+    await writeFile(new URL('verify-lighting-app.json', output), JSON.stringify({ dayAndNightToggle: true, quality, viewport: [1120, 720], restoredNight: originalNight }, null, 2) + '\n')
+    return
+  }
   if (prefix === 'executive-app') {
     await waitFor(`window.__crewdeckFocusPose && !document.querySelector('#views')?.hidden`, 'office ready')
     await evaluate(`document.querySelector('#inspect-close').click(); document.querySelector('[data-view="director"]').click()`)
@@ -2064,7 +2111,7 @@ try {
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
   const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
-  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby)-(before|after)$/.exec(prefix)?.[1] || ''
+  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting)-(before|after)$/.exec(prefix)?.[1] || ''
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
@@ -2181,6 +2228,9 @@ try {
     if (prefix === 'lobby-after') {
       const lobby = preview.results.lobby
       if (!lobby?.flushAtThreshold || !lobby.walkableFloor || !lobby.pairedLeaves || lobby.elevatorSurrounds !== 2) throw new Error(`Lobby setup is incomplete: ${JSON.stringify(lobby)}`)
+    }
+    if (prefix === 'lighting-after' && !Object.values(preview.results.behavior).every(Boolean)) {
+      throw new Error(`Window light mode did not follow the scene: ${JSON.stringify(preview.results.behavior)}`)
     }
     for (const [name, data] of Object.entries(preview.shots)) await writeFile(new URL(`${prefix}-${name}.png`, output), Buffer.from(data, 'base64'))
     await writeFile(new URL(`verify-${prefix}.json`, output), JSON.stringify(preview.results, null, 2) + '\n')

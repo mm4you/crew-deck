@@ -345,7 +345,8 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   // Ground slab & double-height ceiling
   const groundFloorMesh = addBox(root, surfaces.floorGround, cx, -0.1, cz, width, 0.2, depth, 0, true)
   walkSurfaces.push(groundFloorMesh)
-  addBox(root, surfaces.ceiling, cx, roofY + 0.08, cz, width, 0.16, depth, 0, false)
+  const roof = addBox(root, surfaces.ceiling, cx, roofY + 0.08, cz, width, 0.16, depth, 0, false)
+  roof.castShadow = true
 
   // West solid wall
   addBox(root, surfaces.plaster, left - 0.1, roofY / 2, cz, 0.2, roofY, depth)
@@ -361,7 +362,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     const bx = 2.0 + (i + 0.5) * neBayW
     addBox(root, surfaces.frame, bx, 0.11, back, neBayW, 0.22, 0.14, 0, false)
     addBox(root, surfaces.frame, bx, roofY - 0.08, back, neBayW, 0.16, 0.14, 0, false)
-    addBox(root, surfaces.frame, bx, upperY, back, neBayW, 0.14, 0.14, 0, false)
+    addBox(root, surfaces.frame, bx, upperY, back, neBayW, 0.14, 0.14)
     const pane = addPlane(root, surfaces.glass, bx, roofY / 2, back, neBayW - 0.06, roofY - 0.3)
     pane.renderOrder = 2
   }
@@ -374,7 +375,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   const eastBayW = depth / eastBays
   addBox(root, surfaces.frame, right, 0.11, cz, 0.16, 0.22, depth, 0, false)
   addBox(root, surfaces.frame, right, roofY - 0.08, cz, 0.18, 0.16, depth, 0, false)
-  addBox(root, surfaces.frame, right, upperY, cz, 0.14, 0.14, depth, 0, false)
+  addBox(root, surfaces.frame, right, upperY, cz, 0.14, 0.14, depth)
   for (let i = 0; i <= eastBays; i++) {
     addBox(root, surfaces.frame, right, roofY / 2, back + i * eastBayW, 0.16, roofY, 0.08, 0, true)
   }
@@ -2087,16 +2088,63 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   const hemi = new THREE.HemisphereLight(0xf2f7ff, 0xd8cec0, 1.15)
   root.add(hemi)
 
-  const sun = new THREE.DirectionalLight(0xffe7c3, 2.45)
-  sun.position.set(16, 11, -3.5)
+  const sun = new THREE.DirectionalLight(0xffe0b4, 2.72)
+  sun.position.set(16, 10.7, -7.45)
   sun.target.position.set(-2.5, 0, 0)
   sun.castShadow = true
   sun.shadow.mapSize.set(1536, 1536)
   Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 14, bottom: -14, near: 1, far: 42 })
   sun.shadow.bias = -0.00018
   sun.shadow.normalBias = 0.024
-  sun.shadow.radius = 2
+  sun.shadow.radius = 2.5
   root.add(sun, sun.target)
+
+  // On renderers without shadow maps, keep the footprint of the same east/north glazing.
+  const sunlightDirection = sun.position.clone().sub(sun.target.position).normalize()
+  const daylightMap = canvasTexture(512, 416, (ctx, w, h) => {
+    const pixels = ctx.createImageData(w, h)
+    function interiorBand(value, start, end, softness) {
+      return THREE.MathUtils.smoothstep(value, start, start + softness) * (1 - THREE.MathUtils.smoothstep(value, end - softness, end))
+    }
+    function clearOfFrame(value, start, pitch, softness) {
+      const fraction = THREE.MathUtils.euclideanModulo((value - start) / pitch, 1)
+      return THREE.MathUtils.smoothstep(Math.min(fraction, 1 - fraction) * pitch, 0.045, 0.045 + softness)
+    }
+    for (let py = 0; py < h; py++) {
+      const z = back + depth * (py + 0.5) / h
+      for (let px = 0; px < w; px++) {
+        const x = left + width * (px + 0.5) / w
+        const eastTime = (right - x) / sunlightDirection.x
+        const northTime = (back - z) / sunlightDirection.z
+        const east = eastTime < northTime
+        const distance = Math.min(eastTime, northTime)
+        const paneHeight = distance * sunlightDirection.y
+        const lateral = east ? z + distance * sunlightDirection.z : x + distance * sunlightDirection.x
+        const softness = 0.078 + 0.01 * distance
+        const opening = east
+          ? interiorBand(lateral, back + 0.08, front - 0.08, softness)
+          : interiorBand(lateral, 2.08, right - 0.08, softness)
+        const rails = clearOfFrame(lateral, east ? back : 2.0, east ? eastBayW : neBayW, softness)
+        const sash = interiorBand(paneHeight, 0.18, roofY - 0.14, 0.26) * THREE.MathUtils.smoothstep(Math.abs(paneHeight - upperY), 0.05, 0.22)
+        const index = (py * w + px) * 4
+        pixels.data[index] = 255
+        pixels.data[index + 1] = 208
+        pixels.data[index + 2] = 150
+        pixels.data[index + 3] = Math.round(202 * opening * rails * sash * Math.exp(-distance * 0.048))
+      }
+    }
+    ctx.putImageData(pixels, 0, 0)
+  }).texture
+  const daylightWash = addPlane(root, new THREE.MeshBasicMaterial({ map: daylightMap, opacity: 0.18, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, alphaTest: 0.003 }), cx, 0.008, cz, width, depth)
+  daylightWash.name = 'shadowless-window-light'
+  daylightWash.rotation.x = -Math.PI / 2
+  daylightWash.visible = false
+  let officeNight = false
+  let hasShadowMap = true
+  function updateDirectLight() {
+    sun.intensity = officeNight ? 0.11 : hasShadowMap ? 2.72 : 1.68
+    daylightWash.visible = !officeNight && !hasShadowMap
+  }
 
   const fillLight = new THREE.DirectionalLight(0xfff1dc, 0.45)
   fillLight.position.set(-10, 5.2, 8.0)
@@ -2292,16 +2340,17 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   }
 
   function setNight(night) {
+    officeNight = night
     surfaces.ceiling.emissiveIntensity = night ? 0.14 : 0.22
     ceilingDiffuser.color.setHex(night ? 0xffdda9 : 0xfff1d7)
-    hemi.intensity = night ? 0.68 : 1.15
+    hemi.intensity = night ? 0.67 : 0.91
     hemi.color.setHex(night ? 0xd2dcf8 : 0xf2f7ff)
-    sun.intensity = night ? 0.16 : 2.45
-    fillLight.intensity = night ? 1.32 : 0.45
+    updateDirectLight()
+    fillLight.intensity = night ? 1.28 : 0.57
     fillLight.color.setHex(night ? 0xffdfb4 : 0xfff1dc)
     bounceLight.intensity = night ? 0.32 : 0.35
     windowArea.color.setHex(night ? 0x6c8cc2 : 0xdff0ff)
-    windowArea.intensity = night ? 0.85 : 2.4
+    windowArea.intensity = night ? 0.68 : 1.58
     directorArea.intensity = night ? 4.2 : 2.2
     pantryArea.intensity = night ? 2.6 : 1.5
   }
@@ -2337,6 +2386,8 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     updateDoors,
     setNight,
     setGraphics(quality, shadowSize) {
+      hasShadowMap = Boolean(shadowSize)
+      updateDirectLight()
       for (const details of deskDetails) details.visible = quality !== 'performance'
       ceilingDetails.visible = quality !== 'performance'
       windowArea.visible = quality !== 'performance'
