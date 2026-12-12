@@ -658,6 +658,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
       label: 'Ngồi thử ghế làm việc',
       pos: seatPos.clone(),
       rotY: rotY + Math.PI,
+      chair,
       floor: 0,
       radius: 1.35,
     })
@@ -1015,13 +1016,14 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   const gamePlane = addPlane(root, new THREE.MeshBasicMaterial({ map: gameCanvas.texture, toneMapped: false }), 8.312, 1.15, 8.2, 1.04, 0.54)
   gamePlane.rotation.y = -Math.PI / 2
 
-  cloneModel(assets.work, '001-task-chair-mesh', root, 7.45, 0.01, 8.2, Math.PI / 2, 1.02)
+  const gameChair = cloneModel(assets.work, '001-task-chair-mesh', root, 7.45, 0.01, 8.2, Math.PI / 2, 1.02)
   const gameSeat = { pos: vec(7.45, 0, 8.2), rotY: Math.PI / 2 }
   chairSpots.push({
     id: 'game-chair',
     label: 'Ngồi ở góc trò chơi',
     pos: gameSeat.pos.clone(),
     rotY: gameSeat.rotY,
+    chair: gameChair,
     floor: 0,
     radius: 1.5,
   })
@@ -1185,6 +1187,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
       seatPos: cs.pos,
       seatRotY: cs.rotY,
       standPos: cs.standPos,
+      chair: cs.chair,
       seatPose: cs.seatPose,
       label: cs.label,
       pos: cs.pos,

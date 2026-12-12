@@ -342,17 +342,31 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
   }
   if (verifySeatExit) {
     const director = createDirectorController(scene, layout, assets.getAvatar)
+    await director.rig.setModel()
     const results = []
+    const shots = {}
+    const camera = new T.PerspectiveCamera(40, 1120 / 720, 0.05, 50)
+    const seatReference = layout.interactables.find(item => item.id === 'lounge-sofa').seatPos
+    camera.position.copy(seatReference).add(new T.Vector3(-2.5, 1.65, -2.1))
+    camera.lookAt(seatReference.clone().add(new T.Vector3(0, 0.8, -0.25)))
+    function shot(name) {
+      renderer.render(scene, camera)
+      shots[name] = renderer.domElement.toDataURL('image/png').split(',')[1]
+    }
     for (const id of ['lounge-sofa', 'director-guest-sofa']) {
       const sofa = layout.interactables.find(item => item.id === id)
       const seat = { pos: sofa.seatPos, rotY: sofa.seatRotY, standPos: sofa.standPos, pose: sofa.seatPose }
       const { x, y, z } = sofa.standPos
       const direction = id === 'lounge-sofa' ? -1 : 1
       const destination = new T.Vector3(x + direction * 0.36, y, z)
-      function sit() {
+      function sit(capture = false) {
         director.teleport(sofa.standPos)
         if (!director.sitAt(seat)) throw new Error(`${id}: could not sit`)
-        director.step(0.02, 0, 0, 0, 0)
+        for (let frame = 0; frame < 110; frame++) {
+          director.step(0.02, 0, 0, 0, frame * 0.02)
+          if (capture && frame === 22) shot('lowering')
+        }
+        if (capture) shot('seated')
         if (!director.state.sitSpot || !director.state.pos.equals(sofa.seatPos)) throw new Error(`${id}: incorrect seat position`)
       }
       function assertExit(method) {
@@ -364,20 +378,25 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
         if (director.state.sitSpot || overlaps || pos.distanceTo(sofa.seatPos) < 0.3) throw new Error(`${id}: stuck after ${method}`)
         results.push({ id, method, clear: true, position: pos.toArray() })
       }
-      sit()
+      sit(id === 'lounge-sofa')
       director.standUp()
+      for (let frame = 0; frame < 100; frame++) {
+        director.step(0.02, 0, 0, 0, frame * 0.02)
+        if (id === 'lounge-sofa' && frame === 23) shot('rising')
+      }
       assertExit('E')
       sit()
-      director.step(0.02, 0, direction, 0, 0)
+      for (let frame = 0; frame < 80 && director.state.sitSpot; frame++) director.step(0.02, 0, direction, 0, frame * 0.02)
+      for (let frame = 0; frame < 8; frame++) director.step(0.02, 0, direction, 0, frame * 0.02)
       if (director.state.pos.equals(sofa.standPos)) throw new Error(`${id}: keyboard did not move`)
       assertExit('WASD')
       sit()
       director.walkTo(destination)
-      for (let frame = 0; frame < 20; frame++) director.step(0.02, 0, 0, 0, frame * 0.02)
+      for (let frame = 0; frame < 100; frame++) director.step(0.02, 0, 0, 0, frame * 0.02)
       if (director.state.pos.distanceTo(destination) > 0.17) throw new Error(`${id}: floor click did not move`)
       assertExit('floor click')
     }
-    return results
+    return { results, shots }
   }
   const camera = new T.PerspectiveCamera(36, 1120 / 720, 0.05, 180)
   const up = new T.Vector3(0, 1, 0)
@@ -1256,7 +1275,10 @@ try {
   }
   const preview = officeViews || verifyNavigation ? null : await evaluate(`(${preparePreview})(${showAssets}, ${verifySeatExit}, ${JSON.stringify(riggedModels)})`)
   if (verifySeatExit) {
-    const report = JSON.stringify(preview, null, 2) + '\n'
+    const report = JSON.stringify(preview.results, null, 2) + '\n'
+    for (const [name, data] of Object.entries(preview.shots)) {
+      await writeFile(new URL(`b5-seat-${name}.png`, output), Buffer.from(data, 'base64'))
+    }
     await writeFile(new URL('verify-seat-exit.json', output), report)
     console.log(report)
   }

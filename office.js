@@ -448,7 +448,7 @@ export async function mountOffice(container, callbacks) {
 
     const agentsWalking = agentManager.hasWalkingAgents()
     const camMoving = current.pos.distanceToSquared(aim.pos) > 0.0005 || Math.abs(current.yaw - aim.yaw) > 0.001 || Math.abs(current.pitch - aim.pitch) > 0.001
-    const activeInteraction = movement.size > 0 || buttonStep || director.state.moving || director.state.walkQueue.length > 0 || drag !== null || camMoving || agentsWalking
+    const activeInteraction = movement.size > 0 || buttonStep || director.state.moving || director.state.seatMotion || director.state.walkQueue.length > 0 || drag !== null || camMoving || agentsWalking
     if (activeInteraction) markActive()
 
     idleThrottled = now - lastActiveAt > 2500
@@ -559,7 +559,7 @@ export async function mountOffice(container, callbacks) {
     if (!nearest) return false
     if (nearest.kind === 'standup') {
       const stood = director.standUp()
-      onNotice?.(stood ? 'Đã đứng dậy.' : 'Chưa tìm được chỗ đứng cạnh ghế.')
+      onNotice?.(stood ? 'Đang đứng dậy.' : 'Chưa tìm được chỗ đứng cạnh ghế.')
       return true
     }
     if (nearest.kind === 'agent') {
@@ -586,8 +586,8 @@ export async function mountOffice(container, callbacks) {
       return true
     }
     if (nearest.kind === 'sit') {
-      const { seatPos, seatRotY, standPos, seatPose } = nearest.item
-      const sat = director.sitAt({ pos: seatPos, rotY: seatRotY, standPos, pose: seatPose })
+      const { seatPos, seatRotY, standPos, seatPose, chair } = nearest.item
+      const sat = director.sitAt({ pos: seatPos, rotY: seatRotY, standPos, pose: seatPose, chair })
       onNotice?.(sat ? `${nearest.item.label}. Nhấn E hoặc di chuyển để đứng dậy.` : 'Chưa tìm được chỗ đứng cạnh ghế.')
       return true
     }

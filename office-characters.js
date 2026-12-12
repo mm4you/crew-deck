@@ -553,6 +553,8 @@ export function createDirectorController(scene, layout, getAvatar) {
     yaw: 0,
     floor: 0,
     sitSpot: null,
+    seatMotion: null,
+    seatApproach: null,
     coffeeTimer: 0,
     walkQueue: [],
     moving: false,
@@ -590,8 +592,23 @@ export function createDirectorController(scene, layout, getAvatar) {
 
   function step(dt, forward, strafe, cameraYaw, elapsed, reduceMotion) {
     state.moving = false
-    if (forward !== 0 || strafe !== 0) {
+    const walkingByKey = forward !== 0 || strafe !== 0
+    if (walkingByKey) {
       state.walkQueue.length = 0
+      state.seatApproach = null
+    }
+    if (state.seatMotion) {
+      stepSeatMotion(dt, elapsed)
+      return
+    }
+    if (state.seatApproach && !state.walkQueue.length) {
+      const { seat, access } = state.seatApproach
+      state.seatApproach = null
+      if (state.pos.distanceTo(access) <= 0.15) {
+        startSeatMotion(seat, state.pos, seat.pos, true)
+        stepSeatMotion(dt, elapsed)
+        return
+      }
     }
     if (state.coffeeTimer > 0) {
       state.coffeeTimer = Math.max(0, state.coffeeTimer - dt)
@@ -603,7 +620,7 @@ export function createDirectorController(scene, layout, getAvatar) {
     }
 
     if (state.sitSpot) {
-      const wantsToStand = forward !== 0 || strafe !== 0 || state.walkQueue.length > 0
+      const wantsToStand = walkingByKey || state.walkQueue.length > 0
       if (!wantsToStand || !standUp()) {
         state.vel.set(0, 0, 0)
         state.speed = 0
@@ -612,6 +629,8 @@ export function createDirectorController(scene, layout, getAvatar) {
         rig.applyPose(state.sitSpot.pose || 'sit_idle', elapsed, dt, reduceMotion)
         return
       }
+      stepSeatMotion(dt, elapsed)
+      return
     }
 
     let desiredVx = 0
@@ -696,6 +715,7 @@ export function createDirectorController(scene, layout, getAvatar) {
   }
 
   function walkTo(point) {
+    state.seatApproach = null
     if (state.sitSpot && !standUp()) return
     state.coffeeTimer = 0
     const destFloor = point.y > 1.85 ? 1 : 0
@@ -711,6 +731,7 @@ export function createDirectorController(scene, layout, getAvatar) {
   }
 
   function teleport(pos, yaw = 0) {
+    cancelSeatMotion()
     state.sitSpot = null
     state.coffeeTimer = 0
     state.walkQueue.length = 0
@@ -726,7 +747,6 @@ export function createDirectorController(scene, layout, getAvatar) {
   function getSeatExit(spot) {
     const isClear = point => point && Math.abs(point.y - spot.pos.y) < 0.4 && canStand(point.x, point.y, point.z)
     if (isClear(spot.standPos)) return spot.standPos
-    if (isClear(spot.entryPos)) return spot.entryPos
     const candidate = new THREE.Vector3()
     for (const distance of [0.45, 0.65, 0.85, 1.05]) {
       for (let i = 0; i < 8; i++) {
@@ -737,35 +757,73 @@ export function createDirectorController(scene, layout, getAvatar) {
         if (isClear(candidate)) return candidate
       }
     }
-    return null
+    return isClear(spot.entryPos) ? spot.entryPos : null
+  }
+
+  function cancelSeatMotion() {
+    const motion = state.seatMotion
+    if (motion?.chairOrigin) motion.seat.chair.position.copy(motion.chairOrigin)
+    state.seatMotion = null
+    state.seatApproach = null
+  }
+
+  function startSeatMotion(seat, from, to, sitting) {
+    const angle = seat.rotY - rig.root.rotation.y
+    const turn = Math.atan2(Math.sin(angle), Math.cos(angle))
+    state.seatMotion = {
+      seat, from: from.clone(), to: to.clone(), sitting, time: 0,
+      initialYaw: rig.root.rotation.y,
+      turn, turnTime: sitting ? Math.abs(turn) / 7 : 0,
+      slideTime: Math.max(0.62, from.distanceTo(to) / 1.3),
+      chairOrigin: seat.chair?.position.clone(),
+    }
+    state.vel.set(0, 0, 0)
+    state.speed = 0
+  }
+
+  function stepSeatMotion(dt, elapsed) {
+    const motion = state.seatMotion
+    const { seat, from, to, sitting, turnTime, slideTime, chairOrigin } = motion
+    motion.time += dt
+    const turn = THREE.MathUtils.smoothstep(motion.time, 0, Math.max(turnTime, 0.001))
+    const slide = THREE.MathUtils.smoothstep(motion.time - turnTime, 0, slideTime)
+    rig.root.rotation.y = motion.initialYaw + motion.turn * turn
+    if (slide >= 1) state.pos.copy(to)
+    else state.pos.lerpVectors(from, to, slide)
+    if (chairOrigin) {
+      const travel = Math.sin(slide * Math.PI) * 0.075
+      seat.chair.position.set(chairOrigin.x - Math.sin(seat.rotY) * travel, chairOrigin.y, chairOrigin.z - Math.cos(seat.rotY) * travel)
+    }
+    rig.root.position.copy(state.pos)
+    const lowering = motion.time > turnTime + slideTime * 0.18
+    rig.applyPose(sitting === lowering ? seat.pose || 'sit_idle' : 'stand', elapsed, dt)
+    if (slide < 1) return
+    state.sitSpot = sitting ? seat : null
+    cancelSeatMotion()
   }
 
   function standUp() {
+    if (state.seatMotion) return !state.seatMotion.sitting
     if (!state.sitSpot) return false
     const exit = getSeatExit(state.sitSpot)
     if (!exit) return false
-    state.sitSpot = null
-    state.vel.set(0, 0, 0)
-    state.speed = 0
-    state.pos.copy(exit)
-    rig.root.position.copy(exit)
+    startSeatMotion(state.sitSpot, state.pos, exit, false)
     return true
   }
 
   function sitAt(spot) {
+    if (state.seatMotion || state.sitSpot || Math.abs(spot.pos.y - state.pos.y) > 0.4) return false
     const seat = { ...spot, entryPos: state.pos.clone() }
-    if (!getSeatExit(seat)) return false
-    state.sitSpot = seat
-    state.walkQueue.length = 0
-    state.vel.set(0, 0, 0)
-    state.speed = 0
+    const access = getSeatExit(seat)
+    if (!access) return false
+    walkTo(access)
+    state.seatApproach = { seat, access }
     state.coffeeTimer = 0
-    state.pos.copy(spot.pos)
-    state.floor = spot.pos.y > 1.85 ? 1 : 0
     return true
   }
 
   function brewCoffee() {
+    cancelSeatMotion()
     state.sitSpot = null
     state.walkQueue.length = 0
     state.vel.set(0, 0, 0)
