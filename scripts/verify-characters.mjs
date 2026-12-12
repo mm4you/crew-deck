@@ -2320,13 +2320,13 @@ try {
     }
     return
   }
-  if (['meeting-door', 'pantry-coffee', 'lobby-door', 'board-route', 'blind-controls', 'meeting-booking-app', 'ceiling-switch'].includes(prefix)) {
+  if (['meeting-door', 'director-door', 'pantry-coffee', 'lobby-door', 'board-route', 'blind-controls', 'meeting-booking-app', 'ceiling-switch'].includes(prefix)) {
     await waitFor(`window.__crewdeckFocusPose && !document.querySelector('#views')?.hidden`, 'office ready')
     await evaluate(`document.querySelector('#inspect-close').click()`)
-    async function clickFloor(x, z) {
+    async function clickFloor(x, z, y = 0) {
       const byEntrance = prefix === 'lobby-door' || prefix === 'ceiling-switch'
       const camZ = byEntrance ? z + (z > 10.5 && z < 12.25 ? 1.7 : -1.7) : z + 2.1
-      await evaluate(`window.__crewdeckFocusPose({ pos: [${x + 0.4}, 2.3, ${camZ}], target: [${x}, 0, ${z}], fov: 48 })`)
+      await evaluate(`window.__crewdeckFocusPose({ pos: [${x + 0.4}, ${y + 2.3}, ${camZ}], target: [${x}, ${y}, ${z}], fov: 48 })`)
       await waitFor(`Math.abs(window.__crewdeckPerf().cameraPosition[2] - (${camZ})) < 0.02`, 'camera aimed at floor')
       const point = await evaluate(`(() => { const r = document.querySelector('.office-input').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`)
       await send('Input.dispatchMouseEvent', { ...point, type: 'mousePressed', button: 'left', clickCount: 1 })
@@ -2336,6 +2336,37 @@ try {
     const prompt = label => `!document.querySelector('#interact-prompt').hidden && document.querySelector('#interact-label').textContent === ${JSON.stringify(label)}`
     async function interact() {
       for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'e', code: 'KeyE', windowsVirtualKeyCode: 69 })
+    }
+    if (prefix === 'director-door') {
+      await evaluate("document.querySelector('[data-view=director]').click()")
+      await waitFor('window.__crewdeckPerf().directorFloor === 1', 'reach mezzanine')
+      const open = prompt('Mở cửa phòng giám đốc')
+      const close = prompt('Đóng cửa phòng giám đốc')
+      await clickFloor(-4.75, 0.54, 3.7)
+      await waitFor(close, 'open director door offers close')
+      await evaluate('window.__crewdeckFocusPose({pos:[-6.8,5.22,-0.55],target:[-4.75,4.97,1.03],fov:62})')
+      await waitFor('Math.abs(window.__crewdeckPerf().cameraPosition[0] + 6.8) < 0.02', 'gesture view')
+      await interact()
+      await waitFor(open, 'close door from suite')
+      await capture('c16-director-door-gesture')
+      await clickFloor(-4.75, 3.07, 3.7)
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      const blocked = await evaluate(position)
+      if (blocked[2] >= 1.5) throw new Error('Walked through closed director door')
+      await interact()
+      await waitFor(close, 'open door from suite')
+      await clickFloor(-4.75, 3.07, 3.7)
+      await waitFor(`${position}[2] > 2.85`, 'step onto landing')
+      await interact()
+      await waitFor(open, 'close door from landing')
+      await capture('c16-director-door-landing')
+      await new Promise(resolve => setTimeout(resolve, 800))
+      await interact()
+      await waitFor(close, 'open door from landing')
+      await clickFloor(-4.75, 0.54, 3.7)
+      await waitFor(`${position}[2] < 0.78`, 'return to suite')
+      await writeFile(new URL('verify-director-door.json', output), JSON.stringify({ blocked, returned: await evaluate(position), bothSides: true }, null, 2) + '\n')
+      return
     }
     if (prefix === 'ceiling-switch') {
       const originalNight = await evaluate('window.__crewdeckPerf().nightMode')
@@ -2529,8 +2560,11 @@ try {
       await clickFloor(0.01, 9.47)
       await waitFor(`Math.abs(${position}[0]) < 0.2 && Math.abs(${position}[2] - 9.47) < 0.20`, 'director approaches the front door')
       await waitFor(close, 'open door offers the close action')
+      await evaluate('window.__crewdeckFocusPose({pos:[-2.42,1.59,8.05],target:[0,1.22,9.68],fov:64})')
+      await waitFor('Math.abs(window.__crewdeckPerf().cameraPosition[0] + 2.42) < 0.02', 'entrance camera')
       await interact()
       await waitFor(open, 'E closes both entrance leaves')
+      await capture('c16-lobby-door-gesture')
       await clickFloor(0, 11.74)
       await new Promise(resolve => setTimeout(resolve, 650))
       const blockedFromOffice = await evaluate(position)
@@ -2542,7 +2576,7 @@ try {
       const enteredLobby = await evaluate(position)
       await capture('lobby-door-entered')
       await clickFloor(0, 13.60)
-      await waitFor(`${position}[2] > 13.25`, 'director reaches the elevator hall')
+      await waitFor(`${position}[2] > 13.25 && window.__crewdeckPerf().directorSpeed === 0`, 'director stops in the elevator hall')
       const reachedElevators = await evaluate(position)
       await clickFloor(0, 11.55)
       await waitFor(`Math.abs(${position}[2] - 11.55) < 0.22`, 'director returns to the entrance from the elevators')
@@ -2578,8 +2612,11 @@ try {
     await clickFloor(-8.29, -0.82)
     await waitFor(`Math.abs(${position}[0] + 8.29) < 0.2 && Math.abs(${position}[2] + 0.82) < 0.2`, 'director approaches meeting door')
     await waitFor(prompt('Mở cửa phòng họp kính'), 'open prompt at closed door')
+    await evaluate('window.__crewdeckFocusPose({pos:[-6.16,1.52,1.13],target:[-8.35,1.19,-0.85],fov:60})')
+    await waitFor('Math.abs(window.__crewdeckPerf().cameraPosition[0] + 6.16) < 0.02', 'meeting door camera')
     await interact()
     await waitFor(prompt('Đóng cửa phòng họp kính'), 'E opens meeting door')
+    await capture('c16-meeting-door-gesture')
     await clickFloor(-8.20, -2.85)
     await waitFor(`${position}[2] < -2.65`, 'director walks through the open door')
     await interact()

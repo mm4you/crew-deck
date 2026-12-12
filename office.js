@@ -591,9 +591,14 @@ export async function mountOffice(container, callbacks) {
       return true
     }
     if (nearest.kind === 'door') {
-      const opened = layout.toggleDoor(nearest.item.door)
-      renderer.shadowMap.needsUpdate = true
-      onNotice?.(opened ? 'Đã mở cửa kính.' : 'Đã đóng cửa kính.')
+      if (director.state.controlMotion) return true
+      const toggle = () => {
+        const opened = layout.toggleDoor(nearest.item.door)
+        renderer.shadowMap.needsUpdate = true
+        onNotice?.(opened ? 'Đã mở cửa kính.' : 'Đã đóng cửa kính.')
+      }
+      if (reducedMotion.matches) toggle()
+      else if (!director.signalDoor(nearest.item, toggle)) onNotice?.('Chưa tới được vị trí trước cửa.')
       return true
     }
     if (nearest.kind === 'meeting-booking') {

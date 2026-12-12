@@ -656,6 +656,20 @@ export function createDirectorController(scene, layout, getAvatar) {
     return true
   }
 
+  function signalDoor({ pos: position, door }, activate) {
+    if (state.controlMotion || state.sitSpot || state.seatMotion) return false
+    const side = state.pos.z >= position.z ? 1 : -1
+    const access = position.clone()
+    // The entrance swings inward, both room doors swing toward the corridor.
+    const swingsTowardDirector = door.pairedPivot ? side < 0 : side > 0
+    access.z += side * (swingsTowardDirector ? 1.48 : 0.84)
+    const target = access.clone()
+    target.y += 1.41
+    target.z -= side * 0.37
+    target.x += side * 0.18
+    return operateControl({ access, target, yaw: side > 0 ? Math.PI : 0, wave: side }, activate)
+  }
+
   function stepControlMotion(dt, elapsed, reduceMotion) {
     const motion = state.controlMotion
     const { control, hand } = motion
@@ -674,6 +688,7 @@ export function createDirectorController(scene, layout, getAvatar) {
     const pull = control.move ? 0.26 * smooth(time, 0.44, 0.76) * (1 - smooth(time, 0.81, 1.10)) : 0
     control.move?.(pull)
     hand.copy(control.target)
+    if (control.wave) hand.x += control.wave * 0.12 * Math.sin((time - 0.46) * 12)
     hand.y -= pull
     rig.reach(hand, reach)
     if (motion.activate && (reduceMotion || time >= 0.46)) {
@@ -943,6 +958,7 @@ export function createDirectorController(scene, layout, getAvatar) {
     standUp,
     brewCoffee,
     operateControl,
+    signalDoor,
     getLabelPosition,
   }
 }

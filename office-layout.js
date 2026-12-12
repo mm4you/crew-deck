@@ -2165,8 +2165,8 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     id: 'director-door',
     type: 'door',
     door: dirDoorEntry,
-    label: 'Đóng cửa phòng giám đốc',
-    altLabel: 'Mở cửa phòng giám đốc',
+    label: 'Mở cửa phòng giám đốc',
+    altLabel: 'Đóng cửa phòng giám đốc',
     pos: vec(-4.75, upperY, 1.5),
     floor: 1,
     radius: 2.0,
@@ -2679,8 +2679,18 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     }
   }
 
+  for (const item of interactables.filter(item => item.type === 'door')) {
+    const { x, y, z } = item.pos
+    const height = y + (item.door.pairedPivot ? 2.305 : partitionDoorHeight + 0.044)
+    const sensor = addBox(root, surfaces.graphite, x, height, z, 0.25, 0.073, 0.128, 0.012, false)
+    const indicator = new THREE.MeshBasicMaterial({ color: item.door.open ? 0x59e3c5 : 0xffb456, toneMapped: false })
+    addBox(sensor, indicator, 0, 0, 0, 0.072, 0.012, 0.131, 0.003, false)
+    item.door.indicator = indicator
+  }
+
   function toggleDoor(doorEntry) {
     doorEntry.open = !doorEntry.open
+    doorEntry.indicator.color.setHex(doorEntry.open ? 0x59e3c5 : 0xffb456)
     if (doorEntry.collider) {
       if (doorEntry.open) {
         doorEntry.collider.disabled = true
