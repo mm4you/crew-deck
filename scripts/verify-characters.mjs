@@ -300,7 +300,7 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
   const T = await import('three')
   const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js')
   const { RectAreaLightUniformsLib } = await import('three/addons/lights/RectAreaLightUniformsLib.js')
-  const { buildOfficeLayout, createSurfaces, loadOfficeAssets } = await import('/office-layout.js')
+  const { buildOfficeLayout, createSurfaces, loadOfficeAssets, OFFICE_BOUNDS } = await import('/office-layout.js')
   const { createCharacterRig, createDirectorController, createAgentManager } = await import('/office-characters.js')
   RectAreaLightUniformsLib.init()
   const renderer = new T.WebGLRenderer({ antialias: true })
@@ -461,6 +461,49 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       for (let frame = 0; frame < 100; frame++) director.step(0.02, 0, 0, 0, frame * 0.02)
       if (director.state.pos.distanceTo(destination) > 0.17) throw new Error(`${id}: floor click did not move`)
       assertExit('floor click')
+    }
+    for (const item of layout.interactables.filter(item => item.type === 'sit')) {
+      const { id, seatPos: pos, seatRotY: rotY, standPos, seatPose: pose, chair, floor, radius } = item
+      const seat = { pos, rotY, standPos, pose, chair }
+      let attempts = 0
+      let detours = 0
+      const failures = []
+      for (let heading = 0; heading < 8; heading++) {
+        const angle = heading * Math.PI / 4
+        const start = pos.clone().add(new T.Vector3(Math.sin(angle), 0, Math.cos(angle)).multiplyScalar(radius - 0.12))
+        const { left, right, back, front, mezzRight, mezzFront } = OFFICE_BOUNDS
+        if (start.x < left + 0.28 || start.x > (floor ? mezzRight : right) - 0.28 || start.z < back + 0.28 || start.z > (floor ? mezzFront : front) - 0.28) continue
+        if (layout.colliders.some(box => !box.disabled && box.floor === floor && start.x > box.minX - 0.28 && start.x < box.maxX + 0.28 && start.z > box.minZ - 0.28 && start.z < box.maxZ + 0.28)) continue
+        attempts++
+        director.teleport(start)
+        const accepted = director.sitAt(seat)
+        if (director.state.walkQueue.length > 1) detours++
+        let previous = start
+        let largestStep = 0
+        for (let frame = 0; accepted && frame < 490 && !director.state.sitSpot; frame++) {
+          director.step(0.02, 0, 0, 0, frame * 0.02)
+          largestStep = Math.max(largestStep, previous.distanceTo(director.state.pos))
+          previous = director.state.pos.clone()
+        }
+        if (!director.state.sitSpot || largestStep > 0.09) failures.push({ heading, accepted, largestStep, end: director.state.pos.toArray() })
+        else if (['desk-chair-0', 'game-chair', 'director-desk-chair', 'director-guest-sofa'].includes(id) && !shots[id]) {
+          for (let frame = 0; frame < 30; frame++) director.step(0.02, 0, 0, 0, frame * 0.02)
+          camera.position.copy(pos).add(new T.Vector3(-1.8, 1.55, 1.6))
+          camera.lookAt(pos.clone().add(new T.Vector3(0, 0.85, 0)))
+          shot(id)
+          if (id === 'director-desk-chair') {
+            camera.position.copy(pos).add(new T.Vector3(2.45, 1.37, 0.1))
+            camera.lookAt(pos.clone().add(new T.Vector3(0, 0.72, 0.24)))
+            shot('director-desk-side')
+          }
+        }
+        if (!director.state.sitSpot) continue
+        if (director.standUp()) {
+          for (let frame = 0; frame < 150 && director.state.sitSpot; frame++) director.step(0.02, 0, 0, 0, frame * 0.02)
+        }
+        if (director.state.sitSpot || director.state.pos.distanceTo(pos) < 0.3) failures.push({ heading, reason: 'could not leave seat' })
+      }
+      results.push({ id, attempts, detours, failures })
     }
     return { results, shots }
   }
@@ -1348,6 +1391,7 @@ try {
     }
     await writeFile(new URL(`verify-${prefix}.json`, output), report)
     console.log(report)
+    if (preview.results.some(item => item.failures?.length)) throw new Error('One or more seat approaches failed')
   }
   const poses = verifySeatExit || verifyAgentSeat || officeViews || verifyNavigation ? [] : riggedModels.length ? ['idle', 'walk', 'sit_desk'] : showAssets ? ['walk'] : ['work', 'game', 'nap', 'movie', 'coffee', 'walk']
   for (const name of poses) {

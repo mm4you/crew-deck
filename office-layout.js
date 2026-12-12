@@ -1103,11 +1103,20 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   cloneModel(assets.work, '030-mug-and-coaster-set', upperGroup, -8.95, 0.74, -3.85, 0, 1, false, false)
   addFootShadow(upperGroup, -8.3, -4.1, 2.2, 2.2)
   blockWalk(-9.35, -7.25, -4.95, -3.15, 1)
+  const executiveChair = cloneModel(assets.work, '001-task-chair-mesh', upperGroup, -8.3, 0.01, -5.12, 0, 1.02, false, true)
+  executiveChair?.traverse(node => {
+    if (!node.isMesh) return
+    node.material = node.material.clone()
+    node.material.color.multiplyScalar(0.32)
+    node.material.roughness = 0.76
+  })
   chairSpots.push({
     id: 'director-desk-chair',
     label: 'Ngồi vào bàn làm việc giám đốc',
-    pos: vec(-8.3, upperY, -5.05),
+    pos: vec(-8.3, upperY, -5.12),
     rotY: 0,
+    standPos: vec(-7.72, upperY, -5.57),
+    chair: executiveChair,
     floor: 1,
     radius: 1.8,
   })

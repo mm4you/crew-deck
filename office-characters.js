@@ -597,8 +597,9 @@ export function createDirectorController(scene, layout, getAvatar) {
   rig.root.position.copy(state.pos)
   rig.root.rotation.y = Math.PI
 
+  const clearance = 0.28
   function canStand(px, py, pz) {
-    const r = 0.28
+    const r = clearance
     const { left, right, back, front, upperY, mezzRight, mezzFront } = OFFICE_BOUNDS
     const onStair = px >= -6.32 && px <= -4.68 && pz >= 4.1 && pz <= 9.35
     const level = py > 1.85 ? 1 : 0
@@ -794,6 +795,59 @@ export function createDirectorController(scene, layout, getAvatar) {
     return isClear(spot.entryPos) ? spot.entryPos : null
   }
 
+  function findSeatRoute(start, end) {
+    const floor = state.floor
+    const blocked = layout.colliders.filter(box => !box.disabled && box.floor === floor)
+    const lineClear = (from, to) => {
+      const dx = to.x - from.x
+      const dz = to.z - from.z
+      const count = Math.ceil(Math.hypot(dx, dz) / 0.055)
+      for (let i = 1; i <= count; i++) {
+        if (!canStand(from.x + dx * i / count, end.y, from.z + dz * i / count)) return false
+      }
+      return true
+    }
+    if (lineClear(start, end)) return [end.clone()]
+
+    // Use corners just outside padded obstacles so the walking controller can round them.
+    const nodes = [start, end]
+    const margin = clearance + 0.22
+    for (const box of blocked) {
+      for (const x of [box.minX - margin, box.maxX + margin]) {
+        for (const z of [box.minZ - margin, box.maxZ + margin]) {
+          if (canStand(x, end.y, z)) nodes.push(new THREE.Vector3(x, end.y, z))
+        }
+      }
+    }
+    const cost = nodes.map(() => Infinity)
+    const previous = nodes.map(() => -1)
+    const visited = new Set()
+    cost[0] = 0
+    while (visited.size < nodes.length) {
+      let current = -1
+      let estimate = Infinity
+      for (let i = 0; i < nodes.length; i++) {
+        const total = cost[i] + nodes[i].distanceTo(end)
+        if (!visited.has(i) && total < estimate) { current = i; estimate = total }
+      }
+      if (current === -1) return null
+      if (current === 1) {
+        const route = []
+        for (let i = current; i > 0; i = previous[i]) route.unshift(nodes[i].clone())
+        return route
+      }
+      visited.add(current)
+      for (let i = 1; i < nodes.length; i++) {
+        const nextCost = cost[current] + nodes[current].distanceTo(nodes[i])
+        if (!visited.has(i) && nextCost < cost[i] && lineClear(nodes[current], nodes[i])) {
+          cost[i] = nextCost
+          previous[i] = current
+        }
+      }
+    }
+    return null
+  }
+
   function cancelSeatMotion() {
     resetSeatChair(state.seatMotion)
     state.seatMotion = null
@@ -827,7 +881,9 @@ export function createDirectorController(scene, layout, getAvatar) {
     const seat = { ...spot, entryPos: state.pos.clone() }
     const access = getSeatExit(seat)
     if (!access) return false
-    walkTo(access)
+    const path = findSeatRoute(state.pos, access)
+    if (!path) return false
+    state.walkQueue = path
     state.seatApproach = { seat, access }
     state.coffeeTimer = 0
     return true
