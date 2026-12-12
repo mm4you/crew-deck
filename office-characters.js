@@ -895,34 +895,26 @@ export function createAgentManager(scene, layout, getAvatar) {
     return true
   }
 
-  function pickLeisure(agentId, prevMode, occupiedSeat) {
+  function pickLeisure(prevMode) {
     const choices = []
     if (!leisureClaims.coffee) choices.push('coffee')
     choices.push('nap')
     if (!leisureClaims.movie0 || !leisureClaims.movie1) choices.push('movie')
     if (!leisureClaims.game) choices.push('game')
-    const filtered = choices.filter(c => c !== prevMode)
-    const pool = filtered.length ? filtered : choices
-    const pick = pool[Math.floor(Math.random() * pool.length)] || 'nap'
+    const pool = choices.filter(choice => choice !== prevMode)
+    const pick = pool[Math.floor(Math.random() * pool.length)] || 'rest'
 
-    releaseClaims(agentId, occupiedSeat)
     if (pick === 'coffee') {
-      leisureClaims.coffee = agentId
-      return { activity: 'coffee', targetPos: layout.coffeeSpot.agentWaitPos, targetRotY: layout.coffeeSpot.agentWaitRotY }
+      return { activity: 'coffee', claim: 'coffee', targetPos: layout.coffeeSpot.agentWaitPos, targetRotY: layout.coffeeSpot.agentWaitRotY }
     }
     if (pick === 'movie') {
-      if (!leisureClaims.movie0) {
-        leisureClaims.movie0 = agentId
-        return { activity: 'movie', seat: layout.movieSeats[0] }
-      }
-      leisureClaims.movie1 = agentId
-      return { activity: 'movie', seat: layout.movieSeats[1] }
+      const claim = leisureClaims.movie0 ? 'movie1' : 'movie0'
+      return { activity: 'movie', claim, seat: leisureSeats[claim] }
     }
     if (pick === 'game') {
-      leisureClaims.game = agentId
-      return { activity: 'game', seat: layout.gameSeat }
+      return { activity: 'game', claim: 'game', seat: layout.gameSeat }
     }
-    return { activity: 'nap', targetPos: null, targetRotY: null }
+    return { activity: pick }
   }
 
   function syncAgents(agentList) {
@@ -971,7 +963,7 @@ export function createAgentManager(scene, layout, getAvatar) {
           nextSeat: deskSeat,
           seatMotion: null,
           activity: 'work',
-          leisureTimer: 3 + (orderIdx % 4) * 2.2,
+          leisureTimer: 3 + Math.random() * 7,
           seed: (orderIdx + 1) * 1.37,
           sceneActivityLabel: info.statusText || 'Chưa có tín hiệu',
         }
@@ -980,6 +972,7 @@ export function createAgentManager(scene, layout, getAvatar) {
 
       const prevStatus = entry.info.status
       entry.info = info
+      if (info.status === 'idle' && prevStatus !== 'idle') entry.leisureTimer = 3 + Math.random() * 7
       entry.appearance = appearance
       entry.rig.setModel(info.model, appearance)
       entry.station.updateScreen({ ...info, accentColor: appearance?.accent?.hex || '' })
@@ -1022,17 +1015,19 @@ export function createAgentManager(scene, layout, getAvatar) {
       }
 
       if (status === 'idle') {
-        entry.leisureTimer -= dt
-        if (entry.leisureTimer <= 0 && !entry.path.length && !entry.seatMotion) {
-          const picked = pickLeisure(entry.id, entry.activity, entry.sitSpot)
-          const seat = picked.seat || (picked.activity === 'nap' ? entry.deskSeat : null)
+        const settled = !entry.path.length && !entry.seatMotion && entry.sitSpot === entry.nextSeat
+        if (settled) entry.leisureTimer -= dt
+        if (settled && entry.leisureTimer <= 0) {
+          const picked = pickLeisure(entry.activity)
+          const seat = picked.seat || (picked.targetPos ? null : entry.deskSeat)
           if (!routeAgent(entry, seat?.standPos || picked.targetPos, seat)) {
-            releaseClaims(entry.id, entry.sitSpot)
-            entry.leisureTimer = 2
+            entry.leisureTimer = 2 + Math.random() * 2
             continue
           }
+          releaseClaims(entry.id, entry.sitSpot)
+          if (picked.claim) leisureClaims[picked.claim] = entry.id
           entry.activity = picked.activity
-          entry.leisureTimer = 14 + Math.random() * 10
+          entry.leisureTimer = picked.activity === 'rest' ? 3 + Math.random() * 4 : 14 + Math.random() * 10
           entry.destRotY = picked.targetRotY
         }
       } else if (status === 'working') {
@@ -1044,7 +1039,7 @@ export function createAgentManager(scene, layout, getAvatar) {
         }
       }
 
-      const deskPose = status === 'working' ? 'sit_work' : status === 'idle' ? 'sit_nap' : 'sit_idle'
+      const deskPose = status === 'working' ? 'sit_work' : status === 'idle' && entry.activity === 'nap' ? 'sit_nap' : 'sit_idle'
       const seatPose = seat => seat === entry.deskSeat ? deskPose : seat === layout.gameSeat ? 'sit_game' : 'sit_movie'
       if (!entry.seatMotion) {
         if (entry.sitSpot && entry.sitSpot !== entry.nextSeat) {
@@ -1157,8 +1152,8 @@ export function createAgentManager(scene, layout, getAvatar) {
         } else {
           rig.root.position.copy(station.seatPos)
           rig.root.rotation.y = dampAngle(rig.root.rotation.y, station.seatRotY, 10, dt)
-          rig.applyPose('sit_nap', elapsed + entry.seed, dt)
-          entry.sceneActivityLabel = 'Đang ngủ gục trên ghế'
+          rig.applyPose(deskPose, elapsed + entry.seed, dt)
+          entry.sceneActivityLabel = entry.activity === 'nap' ? 'Đang ngủ gục trên ghế' : info.statusText || 'Đang rảnh'
         }
       } else {
         rig.root.position.copy(station.seatPos)

@@ -296,7 +296,7 @@ async function verifyActivityDiff() {
 }
 
 // Use the same furniture, lighting, and character rig as the app, with a fixed clip time and camera.
-async function preparePreview(showAssets, verifySeatExit, riggedModels, workstationPreview = false, verifyAgentSeat = false, verifyAgentRoutes = false) {
+async function preparePreview(showAssets, verifySeatExit, riggedModels, workstationPreview = false, verifyAgentSeat = false, verifyAgentRoutes = false, verifyLeisure = false) {
   const T = await import('three')
   const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js')
   const { RectAreaLightUniformsLib } = await import('three/addons/lights/RectAreaLightUniformsLib.js')
@@ -319,6 +319,71 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
   pmrem.dispose()
   const assets = await loadOfficeAssets(4)
   const layout = buildOfficeLayout(scene, assets, createSurfaces(assets))
+  if (verifyLeisure) {
+    const manager = createAgentManager(scene, layout, assets.getAvatar)
+    const names = {
+      'Đang pha cà phê tại quầy': 'coffee', 'Đang ngủ gục trên ghế': 'nap',
+      'Đang xem phim ở khu thư giãn': 'movie', 'Đang chơi ở góc trò chơi': 'game',
+    }
+    const offsets = { coffee: [2.35, 1.60, -1.50], nap: [-1.7, 1.65, 1.55], movie: [-2.1, 1.55, -2.0], game: [-1.28, 1.45, -2.15] }
+    const camera = new T.PerspectiveCamera(42, 1120 / 720, 0.05, 70)
+    const shots = {}
+    const results = []
+    for (const seed of [74519, 95507]) {
+      let rng = seed
+      const originalRandom = Math.random
+      Math.random = () => (rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0) / 4294967296
+      try {
+        const agents = ['idle', 'idle', 'idle', 'idle', 'idle', 'idle', 'working', 'last_seen', 'no_signal']
+          .map((status, i) => ({ id: `b7-${i}`, name: `Codex ${i + 1}`, provider: 'codex', status }))
+        manager.syncAgents(agents)
+        await assets.getAvatar({ role: 'codex' })
+        const runs = new Map(agents.map(agent => [agent.id, []]))
+        for (let frame = 0; frame < 7500; frame++) {
+          const time = frame * 0.04
+          const ambient = manager.step(0.04, time, false)
+          const concurrent = { game: 0, movie: 0, coffee: 0 }
+          const states = manager.getAgentStates()
+          for (const agent of states) {
+            const history = runs.get(agent.id)
+            const previous = history.at(-1)
+            const kind = names[agent.sceneActivityLabel]
+            if (!kind) {
+              if (previous && previous.end == null) previous.end = time
+              continue
+            }
+            if (agent.status !== 'idle') throw new Error(`${agent.id}: leisure without idle status`)
+            if (kind in concurrent) concurrent[kind]++
+            if (!previous || previous.end != null || previous.kind !== kind) {
+              if (previous && previous.end == null) previous.end = time
+              history.push({ kind, start: time })
+            } else if (!shots[kind] && time - previous.start >= 1.5) {
+              if (kind !== 'movie' && states.some(other => other.id !== agent.id && other.pos.distanceTo(agent.pos) < 1.35)) continue
+              const offset = new T.Vector3(...offsets[kind])
+              if (kind === 'nap') offset.applyAxisAngle(new T.Vector3(0, 1, 0), agent.rotY)
+              camera.position.copy(agent.pos).add(offset)
+              camera.lookAt(agent.pos.clone().add(new T.Vector3(0, kind === 'coffee' ? 1.0 : 0.85, 0)))
+              layout.updateAmbientScreens(time, ambient.gameActive, ambient.coffeeActive)
+              renderer.render(scene, camera)
+              shots[kind] = renderer.domElement.toDataURL('image/png').split(',')[1]
+            }
+          }
+          if (concurrent.coffee > 1 || concurrent.game > 1 || concurrent.movie > 2) throw new Error(`Conflicting leisure reservations at ${time}`)
+        }
+        const idleRuns = agents.filter(agent => agent.status === 'idle').map(agent => runs.get(agent.id))
+        const firstStarts = idleRuns.map(history => history[0]?.start)
+        const durations = idleRuns.flatMap(history => history.filter(run => run.end != null).map(run => run.end - run.start))
+        const kinds = [...new Set(idleRuns.flatMap(history => history.map(run => run.kind)))].sort()
+        if (idleRuns.some(history => history.length < 3) || kinds.length !== 4 || new Set(firstStarts).size < 5
+          || durations.some(duration => duration < 13.9 || duration > 24.1) || Math.max(...durations) - Math.min(...durations) < 5) {
+          throw new Error(JSON.stringify({ seed, kinds, firstStarts, counts: idleRuns.map(runs => runs.length), durations }))
+        }
+        results.push({ seed, kinds, firstStarts, durations: { min: Math.min(...durations), max: Math.max(...durations) }, activityCounts: idleRuns.map(history => history.length) })
+        manager.syncAgents([])
+      } finally { Math.random = originalRandom }
+    }
+    return { results, shots }
+  }
   if (verifyAgentRoutes) {
     const manager = createAgentManager(scene, layout, assets.getAvatar)
     const obstacles = [...layout.colliders, ...layout.agentFurniture].filter(box => !box.disabled && !box.floor)
@@ -1356,6 +1421,7 @@ try {
   const verifySeatExit = prefix === 'seat-exit'
   const verifyAgentSeat = prefix === 'agent-seat'
   const verifyAgentRoutes = prefix === 'agent-routes'
+  const verifyLeisure = prefix === 'agent-leisure'
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
@@ -1449,11 +1515,11 @@ try {
       console.log(filename)
     }
   }
-  const preview = officeViews || verifyNavigation ? null : await evaluate(`(${preparePreview})(${showAssets}, ${verifySeatExit}, ${JSON.stringify(riggedModels)}, false, ${verifyAgentSeat}, ${verifyAgentRoutes})`)
-  if (verifySeatExit || verifyAgentSeat || verifyAgentRoutes) {
+  const preview = officeViews || verifyNavigation ? null : await evaluate(`(${preparePreview})(${showAssets}, ${verifySeatExit}, ${JSON.stringify(riggedModels)}, false, ${verifyAgentSeat}, ${verifyAgentRoutes}, ${verifyLeisure})`)
+  if (verifySeatExit || verifyAgentSeat || verifyAgentRoutes || verifyLeisure) {
     const report = JSON.stringify(preview.results, null, 2) + '\n'
     for (const [name, data] of Object.entries(preview.shots)) {
-      const imagePrefix = verifyAgentRoutes ? 'b6-route' : verifyAgentSeat ? 'b5-agent' : 'b5-seat'
+      const imagePrefix = verifyLeisure ? 'b7-leisure' : verifyAgentRoutes ? 'b6-route' : verifyAgentSeat ? 'b5-agent' : 'b5-seat'
       await writeFile(new URL(`${imagePrefix}-${name}.png`, output), Buffer.from(data, 'base64'))
     }
     await writeFile(new URL(`verify-${prefix}.json`, output), report)
