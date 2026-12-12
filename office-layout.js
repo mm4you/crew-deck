@@ -238,6 +238,7 @@ export function createSurfaces({ oak, floor, normal }) {
       opacity: 0.19,
       depthWrite: false,
       side: THREE.DoubleSide,
+      forceSinglePass: true,
       envMapIntensity: 1.05,
     }),
     lightStrip: new THREE.MeshBasicMaterial({ color: 0xffefd2, toneMapped: false }),
@@ -306,6 +307,10 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   rollerWeave.wrapS = rollerWeave.wrapT = THREE.RepeatWrapping
   rollerWeave.repeat.set(6, 7)
   const blindFabric = new THREE.MeshStandardMaterial({ map: rollerWeave, roughness: 0.96, opacity: 0.86, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 })
+  // Each panel has only one surface. Both sides can share a draw, including in reflections.
+  blindFabric.forceSinglePass = true
+  const windowGlass = surfaces.glass.clone()
+  windowGlass.forceSinglePass = true
   function addRollerBlind(id, x, top, z, yaw, width, drop, pull = true) {
     // Trim only the end against the LED housing or the perpendicular roller.
     // Keep the opposite jamb aligned on both storeys.
@@ -492,7 +497,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     addBox(root, surfaces.frame, bx, 0.11, back, neBayW, 0.22, 0.14, 0, false)
     addBox(root, surfaces.frame, bx, roofY - 0.08, back, neBayW, 0.16, 0.14, 0, false)
     addBox(root, surfaces.frame, bx, upperY, back, neBayW, 0.14, 0.14)
-    const pane = addPlane(root, surfaces.glass, bx, roofY / 2, back, neBayW - 0.06, roofY - 0.3)
+    const pane = addPlane(root, windowGlass, bx, roofY / 2, back, neBayW - 0.06, roofY - 0.3)
     pane.renderOrder = 2
     const id = `north-${i + 1}`
     addRollerBlind(id, bx, upperY - 0.061, back + 0.102, 0, neBayW - 0.14, upperY - 0.24)
@@ -514,7 +519,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   }
   for (let i = 0; i < eastBays; i++) {
     const bz = back + (i + 0.5) * eastBayW
-    const pane = addPlane(root, surfaces.glass, right, roofY / 2, bz, eastBayW - 0.08, roofY - 0.3)
+    const pane = addPlane(root, windowGlass, right, roofY / 2, bz, eastBayW - 0.08, roofY - 0.3)
     pane.rotation.y = -Math.PI / 2
     pane.renderOrder = 2
     const id = `east-${i + 1}`
@@ -2936,6 +2941,10 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     updateMeetingDisplay,
     meetingBookingScreen,
     updateBlinds,
+    prepareBlindMaterial(renderer, camera) {
+      renderer.initTexture(rollerWeave)
+      renderer.compile(blinds.get('east-1').panels[0].cloth, camera, scene)
+    },
     updateSun,
     sunlightDirection,
     getBlindLevel: id => blinds.get(id)?.target ?? 0,

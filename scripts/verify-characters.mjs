@@ -54,6 +54,80 @@ async function capture(name) {
   console.log(name + '.png')
 }
 
+async function measureBlindApp() {
+  const preset = prefix.split('-')[2] === 'performance' ? 'performance' : prefix.includes('-balanced-') ? 'balanced' : 'high'
+  const previous = (await fetch(new URL('/api/state', devUrl)).then(r => r.json())).settings
+  const patch = async settings => {
+    const res = await fetch(new URL('/api/settings', devUrl), {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: new URL(devUrl).origin },
+      body: JSON.stringify(settings),
+    })
+    if (!res.ok) throw Error('Graphics test settings failed ' + res.status)
+  }
+  const settings = {
+    qualityPreset: preset, graphicsFps: null, graphicsScale: null, graphicsReflections: null, graphicsShadows: null,
+    nightMode: false, facadeBlindAuto: false, meetingBlindAuto: false,
+    blinds: Object.fromEntries(Object.keys(previous.blinds).map(id => [id, 0])),
+  }
+  try {
+    await patch(settings)
+    await send('Emulation.setDeviceMetricsOverride', { width: 1120, height: 720, deviceScaleFactor: 1, mobile: false })
+    await send('Page.navigate', { url: devUrl })
+    await waitFor(`window.__crewdeckPerf?.().quality === "${preset}" && !document.querySelector("#office-blinds").disabled`, 'graphics preset in app')
+    await evaluate(`document.querySelector('#inspect-close').click()
+      window.__crewdeckFocusPose({pos:[-5.6,5.42,-1.62], target:[8.75,4.72,-4.63], fov:54})
+      document.querySelector('#office-blinds').click()`)
+    await waitFor('!document.querySelector("#blind-panel").hidden && window.__crewdeckPerf().frameCounter > 30', 'ready to pull')
+    const result = await evaluate(`(async () => {
+      const read = window.__crewdeckPerf
+      const { quality, water, shadowSize, renderPixelRatio, fpsLimit, reducedMotion, agentsCount } = read()
+      const canvas = document.querySelector('#office canvas')
+      const gl = canvas.getContext('webgl2')
+      const debug = gl.getExtension('WEBGL_debug_renderer_info')
+      const runs = []
+      for (const level of [1, 0, 1, 0, 1, 0]) {
+        const button = document.querySelector('[data-blind-scope="facade"][data-blind-level="' + level + '"]')
+        if (!button || button.disabled || reducedMotion) throw Error('Cannot animate facade blinds')
+        let frame = read().frameCounter
+        const start = performance.now()
+        let previous = start, moving = false, arrived = false
+        const times = []
+        button.click()
+        while (performance.now() - start < 6000) {
+          await new Promise(resolve => requestAnimationFrame(resolve))
+          const p = read()
+          if (p.frameCounter === frame) continue
+          frame = p.frameCounter
+          const now = performance.now()
+          times.push(now - previous)
+          previous = now
+          const rows = Object.entries(p.blinds).filter(([id]) => id !== 'meeting')
+          if (rows.some(([, b]) => b.travel > 0 && b.travel < 1)) moving = true
+          if (rows.length === 10 && rows.every(([, b]) => b.travel === level) && !button.disabled) {
+            arrived = true
+            break
+          }
+        }
+        if (!moving || !arrived || gl.isContextLost()) throw Error('Incomplete movement')
+        runs.push({level, times})
+      }
+      return { quality, water, shadowSize, renderPixelRatio, fpsLimit, agentsCount, viewport:[canvas.width,canvas.height],
+        gpu: debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL), runs }
+    })()`)
+    for (const [name, runs] of [['first', result.runs.slice(0, 1)], ['repeat', result.runs.slice(1)]]) {
+      const times = runs.flatMap(run => run.times).sort((a,b) => a-b)
+      result[name] = { frames: times.length, fps: 1000 * times.length / times.reduce((a,b) => a+b, 0),
+        p95ms: times[Math.ceil(times.length * 0.95) - 1], maxMs: times.at(-1) }
+    }
+    await writeFile(new URL('verify-' + prefix + '.json', output), JSON.stringify(result, null, 2) + '\n')
+    await capture(prefix + '-open')
+    console.log(result.first, result.repeat)
+  } finally {
+    await patch(Object.fromEntries(Object.keys(settings).map(key => [key, previous[key]])))
+    await send('Emulation.clearDeviceMetricsOverride')
+  }
+}
+
 async function verifyRealtime() {
   const { createCrewDeckServer } = await import('../server/app-server.mjs')
   const dataDir = await mkdtemp(fileURLToPath(new URL('../test-install/realtime-verification-', import.meta.url)))
@@ -919,11 +993,43 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       }
       scene.traverse(child => { if (child.isWater) water.push(child) })
       if (water.length !== 1 || water[0].material.uniforms.sunDirection.value !== layout.sunlightDirection) throw new Error('River reflection lost sunlight direction')
+      const reflections = {}
+      const originalTarget = renderer.setRenderTarget
+      let passes = 0
+      renderer.setRenderTarget = function (target, ...args) {
+        if (target?.texture === water[0].material.uniforms.mirrorSampler.value) passes++
+        return originalTarget.call(this, target, ...args)
+      }
+      function checkMirror(name, time, expected) {
+        const before = passes
+        city.frame(time)
+        renderer.render(scene, camera)
+        reflections[name] = passes - before
+        if (reflections[name] !== expected) throw Error(name + ': unexpected mirror pass count ' + reflections[name])
+      }
+      checkMirror('stationary', 1.01, 0)
+      checkMirror('refresh', 1.05, 1)
+      camera.rotation.y += 0.05
+      checkMirror('rotate', 1.051, 1)
+      camera.fov -= 3
+      camera.updateProjectionMatrix()
+      checkMirror('zoom', 1.052, 1)
+      camera.position.x += 0.2
+      checkMirror('move', 1.053, 1)
+      layout.updateSun(Date.UTC(2026, 5, 21, 9, 1))
+      checkMirror('sun', 1.054, 1)
+      city.setWaterMode('static')
+      city.setWaterMode('reflections')
+      checkMirror('restore', 1.055, 1)
       city.setNight(true)
       layout.setNight(true)
+      checkMirror('night', 1.056, 1)
+      renderer.setRenderTarget = originalTarget
+      camera.fov = 68
+      camera.updateProjectionMatrix()
       capture('night', ...view)
       if (renderer.info.programs.some(program => program.diagnostics?.runnable === false)) throw new Error('River shader failed to compile')
-      return { shots, results: { renderStats, directions } }
+      return { shots, results: { renderStats, directions, reflections } }
     }
     if (roomPreview === 'sunlight') {
       const view = [[-0.45, 2.21, 5.15], [5.89, 0.47, -2.09]]
@@ -2376,12 +2482,18 @@ try {
     })
     tauriDocHook = hook.identifier
   }
-  if (/^blind-perf-(before|after)$/.test(prefix)) {
+  if (/^blind-(perf|app(?:-performance|-balanced)?)-(before|after)$/.test(prefix)) {
+    const fullApp = prefix.startsWith('blind-app-')
     // Run one renderer. The baseline is the last office layout before batching.
     const baseline = prefix.endsWith('-before')
-    const source = baseline
-      ? (await promisify(execFile)('git', ['show', '685ba19:office-layout.js'], { maxBuffer: 1024 * 1024 })).stdout
-      : await readFile(new URL('../office-layout.js', import.meta.url), 'utf8')
+    const sources = new Map()
+    for (const file of ['office-layout.js', 'saigon.js']) {
+      const source = baseline
+        ? (await promisify(execFile)('git', ['show', '685ba19:' + file], { maxBuffer: 1024 * 1024 })).stdout
+        : await readFile(new URL('../' + file, import.meta.url), 'utf8')
+      sources.set('/' + file, source)
+    }
+    if (!fullApp) sources.set('/app.js', 'window.benchmarkOnly = true')
     const served = new Set()
     const intercept = async event => {
       const { method, params } = JSON.parse(event.data)
@@ -2391,17 +2503,23 @@ try {
       await send('Fetch.fulfillRequest', {
         requestId: params.requestId, responseCode: 200,
         responseHeaders: [{ name: 'Content-Type', value: 'text/javascript; charset=utf-8' }],
-        body: Buffer.from(path === '/app.js' ? 'window.benchmarkOnly = true' : source).toString('base64'),
+        body: Buffer.from(sources.get(path)).toString('base64'),
       })
     }
     socket.addEventListener('message', intercept)
     await send('Network.setCacheDisabled', { cacheDisabled: true })
-    await send('Fetch.enable', { patterns: ['/app.js', '/office-layout.js'].map(path => ({ urlPattern: new URL(path, devUrl).href })) })
+    const paths = [...sources.keys()]
+    await send('Fetch.enable', { patterns: paths.map(path => ({ urlPattern: new URL(path, devUrl).href })) })
     try {
+      if (fullApp) {
+        await measureBlindApp()
+        if (served.size !== paths.length) throw Error('Missing app layout')
+        return
+      }
       await send('Page.navigate', { url: devUrl })
       await waitFor('window.benchmarkOnly && document.readyState === "complete"', 'isolated renderer')
       const { results } = await evaluate(`(${preparePreview})(false,false,[],false,false,false,false,false,false,false,false,'blind-perf')`)
-      if (served.size !== 2) throw Error('Missing benchmark module')
+      if (served.size !== paths.length) throw Error('Missing benchmark module')
       results.source = baseline ? '685ba19' : 'workspace'
       await writeFile(new URL('verify-' + prefix + '.json', output), JSON.stringify(results, null, 2) + '\n')
     } finally {

@@ -840,6 +840,7 @@ export async function mountOffice(container, callbacks) {
     const next = resolveGraphics(settings, navigator)
     if (graphics && Object.keys(next).every(key => next[key] === graphics[key])) return
     const qualityChanged = next.quality !== graphics?.quality
+    const lightingChanged = qualityChanged || Boolean(graphics?.shadowSize) !== Boolean(next.shadowSize)
     graphics = next
     resize()
     renderer.shadowMap.enabled = Boolean(graphics.shadowSize)
@@ -847,6 +848,7 @@ export async function mountOffice(container, callbacks) {
     layout.setGraphics(graphics.quality, graphics.shadowSize)
     if (qualityChanged) onGraphicsQuality?.(graphics.quality)
     saigon.setWaterMode(graphics.water)
+    if (lightingChanged) layout.prepareBlindMaterial?.(renderer, camera)
     nextRenderAt = 0
     markActive()
   }
@@ -888,6 +890,7 @@ export async function mountOffice(container, callbacks) {
   }
 
   window.__crewdeckPerf = () => ({
+    frameCounter,
     drawCalls: renderer.info.render.calls,
     characterShadowUpdates,
     triangles: renderer.info.render.triangles,

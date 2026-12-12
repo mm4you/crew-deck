@@ -173,8 +173,11 @@ function makeRiver(city, sunlightDirection, skyMode) {
   city.add(flat)
   let reflective
   let night = false
+  let secondsNow = 0
+  let reflectedAt = -Infinity
 
   function setNight(value) {
+    if (night !== value) reflectedAt = -Infinity
     night = value
     surface.color.setHex(night ? 0x112737 : 0x4f7174)
     waves.color.copy(surface.color)
@@ -186,6 +189,7 @@ function makeRiver(city, sunlightDirection, skyMode) {
 
   return {
     frame(seconds) {
+      secondsNow = seconds
       time.value = seconds * 0.42
       if (reflective?.visible) reflective.material.uniforms.time.value = time.value
     },
@@ -203,10 +207,29 @@ function makeRiver(city, sunlightDirection, skyMode) {
         reflective.position.copy(flat.position)
         reflective.rotation.copy(flat.rotation)
         reflective.material.uniforms.size.value = 1.7
+        // Waves keep running every frame. Only reuse the reflected scene while the
+        // viewpoint is fixed, including projection changes on resize and zoom.
+        const reflect = reflective.onBeforeRender
+        const lastView = new THREE.Matrix4()
+        const lastProjection = new THREE.Matrix4()
+        const lastSun = new THREE.Vector3()
+        reflective.onBeforeRender = function (renderer, scene, camera, ...args) {
+          const age = secondsNow - reflectedAt
+          if (age >= 0 && age < 1 / 24 && lastView.equals(camera.matrixWorld)
+            && lastProjection.equals(camera.projectionMatrix) && lastSun.equals(sunlightDirection)) return
+          reflect.call(this, renderer, scene, camera, ...args)
+          lastView.copy(camera.matrixWorld)
+          lastProjection.copy(camera.projectionMatrix)
+          lastSun.copy(sunlightDirection)
+          reflectedAt = secondsNow
+        }
         city.add(reflective)
         setNight(night)
       }
-      if (reflective) reflective.visible = mode === 'reflections'
+      if (reflective) {
+        if (!reflective.visible) reflectedAt = -Infinity
+        reflective.visible = mode === 'reflections'
+      }
       flat.visible = mode !== 'reflections'
       flat.material = mode === 'waves' ? waves : surface
     },
