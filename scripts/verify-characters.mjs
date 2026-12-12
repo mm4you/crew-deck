@@ -331,6 +331,29 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       shots[name] = renderer.domElement.toDataURL('image/png').split(',')[1]
       renderStats[name] = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }
     }
+    if (roomPreview === 'chair-types') {
+      const types = [
+        ['ergonomic-work-chair', 'work', [-0.95, 1.22, 1.55], 12],
+        ['meeting-chair', 'meeting', [1.55, 1.19, -1.22], 6],
+        ['pantry-stool', 'bar', [-0.99, 1.36, 1.18], 2],
+        ['executive-guest-chair', 'guests', [-1.74, 1.28, -0.86], 2],
+        ['executive-chair', 'executive', [1.19, 1.27, 0.71], 1],
+      ]
+      const counts = {}
+      for (const [name, view, offset, expected] of types) {
+        const seats = layout.root.getObjectsByProperty('name', name)
+        if (seats.length !== expected) throw new Error(`${name}: expected ${expected}, found ${seats.length}`)
+        const sample = seats[0]
+        const center = sample.getWorldPosition(new T.Vector3())
+        capture(view, center.clone().add(new T.Vector3(...offset)).toArray(), center.clone().add(new T.Vector3(0, 0.52, 0)).toArray())
+        const height = new T.Box3().setFromObject(sample).getSize(new T.Vector3()).y
+        counts[view] = { count: seats.length, height, casters: sample.userData.casters ?? 0, meshBack: sample.userData.meshBack ?? false }
+      }
+      if (!counts.work.meshBack || counts.work.casters !== 5 || counts.bar.height < 0.70 || counts.executive.height <= counts.work.height) {
+        throw new Error(`Chair types no longer meet their intended proportions: ${JSON.stringify(counts)}`)
+      }
+      return { shots, results: counts }
+    }
     if (roomPreview === 'palette') {
       const views = {
         lobby: [[2.82, 1.85, 10.93], [-0.95, 1.52, 13.89]],
@@ -2253,7 +2276,7 @@ try {
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
   const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
-  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|board|scale|palette)-(before|after)$/.exec(prefix)?.[1] || ''
+  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|board|scale|palette|chair-types)-(before|after)$/.exec(prefix)?.[1] || ''
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {

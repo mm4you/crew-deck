@@ -1463,14 +1463,18 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   const footRing = new THREE.TorusGeometry(0.111, 0.012, 7, 18)
   for (const z of [7.96, 8.75]) {
     const x = -10.05
-    addCyl(root, surfaces.leatherDark, x, 0.714, z, 0.174, 0.173, 0.057, 16)
-    addCyl(root, surfaces.frame, x, 0.348, z, 0.028, 0.033, 0.69, 12)
-    addCyl(root, surfaces.frame, x, 0.017, z, 0.158, 0.169, 0.034, 16, false)
+    const stool = new THREE.Group()
+    stool.name = 'pantry-stool'
+    stool.position.set(x, 0, z)
+    root.add(stool)
+    addCyl(stool, surfaces.leatherDark, 0, 0.714, 0, 0.174, 0.173, 0.057, 16)
+    addCyl(stool, surfaces.frame, 0, 0.348, 0, 0.028, 0.033, 0.69, 12)
+    addCyl(stool, surfaces.frame, 0, 0.017, 0, 0.158, 0.169, 0.034, 16, false)
     const rest = new THREE.Mesh(footRing, surfaces.chrome)
-    rest.position.set(x, 0.29, z)
+    rest.position.y = 0.29
     rest.rotation.x = Math.PI / 2
-    root.add(rest)
-    addBox(root, surfaces.chrome, x, 0.29, z, 0.221, 0.017, 0.017, 0.004, false)
+    stool.add(rest)
+    addBox(stool, surfaces.chrome, 0, 0.29, 0, 0.221, 0.017, 0.017, 0.004, false)
     blockWalk(x - 0.17, x + 0.17, z - 0.17, z + 0.17, 0)
   }
   addCyl(root, surfaces.terrazzo, -9.35, 1.058, 8.34, 0.150, 0.096, 0.073, 16, false)
