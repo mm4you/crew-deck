@@ -529,12 +529,12 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       for (const { blindId, pos, control } of layout.interactables.filter(item => item.type === 'blind')) {
         director.teleport(pos)
         let presses = 0
-        const started = director.operateBlind(control, () => presses++)
+        const started = director.operateControl(control, () => presses++)
         let gap = null
         let pulled = false
-        for (let frame = 0; frame < 200 && director.state.blindMotion; frame++) {
+        for (let frame = 0; frame < 200 && director.state.controlMotion; frame++) {
           director.step(1 / 60, 0, 0, 0, frame / 60, false)
-          const time = director.state.blindMotion?.time
+          const time = director.state.controlMotion?.time
           if (time >= 0.76 && !pulled && blindId === 'east-3') {
             pulled = true
             capture('pull', [8.66, 1.43, 1.10], control.target.clone().add(new T.Vector3(-0.25, -0.22, 0)).toArray())
@@ -547,15 +547,15 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
             }
           }
         }
-        results[blindId] = { started, presses, gap, finished: !director.state.blindMotion }
-        if (!started || presses !== 1 || gap === null || gap > 0.06 || director.state.blindMotion) {
+        results[blindId] = { started, presses, gap, finished: !director.state.controlMotion }
+        if (!started || presses !== 1 || gap === null || gap > 0.06 || director.state.controlMotion) {
           throw new Error(`Failed to reach ${blindId}: ${JSON.stringify(results[blindId])}`)
         }
         if (blindId === 'east-3') capture('release', [8.66, 1.43, 1.10], control.target.clone().add(new T.Vector3(-0.25, -0.22, 0)).toArray())
         director.teleport(pos)
-        director.operateBlind(control, () => { throw new Error('Cancelled pull activated') })
+        director.operateControl(control, () => { throw new Error('Cancelled pull activated') })
         director.step(1 / 60, 1, 0, 0, 0, false)
-        if (director.state.blindMotion) throw new Error('Walking did not cancel blind motion')
+        if (director.state.controlMotion) throw new Error('Walking did not cancel blind motion')
       }
       if (Object.keys(results).length !== 11) throw new Error('Expected ten window controls and one meeting room control')
       return { shots, results }
@@ -2320,11 +2320,12 @@ try {
     }
     return
   }
-  if (['meeting-door', 'pantry-coffee', 'lobby-door', 'board-route', 'blind-controls', 'meeting-booking-app'].includes(prefix)) {
+  if (['meeting-door', 'pantry-coffee', 'lobby-door', 'board-route', 'blind-controls', 'meeting-booking-app', 'ceiling-switch'].includes(prefix)) {
     await waitFor(`window.__crewdeckFocusPose && !document.querySelector('#views')?.hidden`, 'office ready')
     await evaluate(`document.querySelector('#inspect-close').click()`)
     async function clickFloor(x, z) {
-      const camZ = prefix === 'lobby-door' ? z + (z > 10.5 && z < 12.25 ? 1.7 : -1.7) : z + 2.1
+      const byEntrance = prefix === 'lobby-door' || prefix === 'ceiling-switch'
+      const camZ = byEntrance ? z + (z > 10.5 && z < 12.25 ? 1.7 : -1.7) : z + 2.1
       await evaluate(`window.__crewdeckFocusPose({ pos: [${x + 0.4}, 2.3, ${camZ}], target: [${x}, 0, ${z}], fov: 48 })`)
       await waitFor(`Math.abs(window.__crewdeckPerf().cameraPosition[2] - (${camZ})) < 0.02`, 'camera aimed at floor')
       const point = await evaluate(`(() => { const r = document.querySelector('.office-input').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`)
@@ -2335,6 +2336,45 @@ try {
     const prompt = label => `!document.querySelector('#interact-prompt').hidden && document.querySelector('#interact-label').textContent === ${JSON.stringify(label)}`
     async function interact() {
       for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'e', code: 'KeyE', windowsVirtualKeyCode: 69 })
+    }
+    if (prefix === 'ceiling-switch') {
+      const originalNight = await evaluate('window.__crewdeckPerf().nightMode')
+      async function night(enabled) {
+        await evaluate(`if (window.__crewdeckPerf().nightMode !== ${enabled}) document.querySelector('#daylight-toggle').click()`)
+        await waitFor(`window.__crewdeckPerf().nightMode === ${enabled} && fetch('/api/state').then(r => r.json()).then(s => s.settings.nightMode === ${enabled})`, 'night selection')
+      }
+      async function aim(pos, target) {
+        await evaluate(`window.__crewdeckFocusPose(${JSON.stringify({ pos, target, fov: 61 })})`)
+        await waitFor(`Math.abs(window.__crewdeckPerf().cameraPosition[0] - (${pos[0]})) < 0.01`, 'switch camera')
+      }
+      const room = () => aim([-1.1, 1.54, 8.5], [4.0, 3.1, -2])
+      try {
+        await night(true)
+        await clickFloor(-2.31, 9.73)
+        await waitFor(prompt('Tắt đèn trần'), 'reach the light switch')
+        await room()
+        await capture('c16-ceiling-on')
+        const switchView = () => aim([-1.92, 1.3, 10.12], [-2.44, 1.21, 10.29])
+        await switchView()
+        await interact()
+        await waitFor(prompt('Bật đèn trần'), 'E turns off ceiling lights')
+        await capture('c16-ceiling-press')
+        await room()
+        await capture('c16-ceiling-off')
+        await night(false)
+        await waitFor(prompt('Bật đèn trần'), 'daylight preserves switch')
+        await capture('c16-ceiling-day-off')
+        await switchView()
+        await evaluate("document.querySelector('#interact-prompt').click()")
+        await waitFor(prompt('Tắt đèn trần'), 'mouse restores lights')
+        await capture('c16-ceiling-press-day')
+        await room()
+        await capture('c16-ceiling-day-on')
+        await writeFile(new URL('verify-ceiling-switch.json', output), JSON.stringify({ keyboard: true, mouse: true, independentOfNight: true, position: await evaluate(position) }, null, 2) + '\n')
+      } finally {
+        await night(originalNight)
+      }
+      return
     }
     if (prefix === 'meeting-booking-app') {
       const bookings = `fetch('/api/state').then(r => r.json()).then(s => s.settings.meetingBookings)`

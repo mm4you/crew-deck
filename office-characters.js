@@ -617,7 +617,7 @@ export function createDirectorController(scene, layout, getAvatar) {
     sitSpot: null,
     seatMotion: null,
     seatApproach: null,
-    blindMotion: null,
+    controlMotion: null,
     coffeeTimer: 0,
     walkQueue: [],
     moving: false,
@@ -641,26 +641,26 @@ export function createDirectorController(scene, layout, getAvatar) {
     return curY > 1.85 ? OFFICE_BOUNDS.upperY : 0
   }
 
-  function cancelBlindMotion() {
-    state.blindMotion?.control.move?.(0)
-    state.blindMotion = null
+  function cancelControlMotion() {
+    state.controlMotion?.control.move?.(0)
+    state.controlMotion = null
   }
 
-  function operateBlind(control, activate) {
-    if (state.blindMotion || state.sitSpot || state.seatMotion) return false
+  function operateControl(control, activate) {
+    if (state.controlMotion || state.sitSpot || state.seatMotion) return false
     const route = findWalkingRoute(groundLayout, state.pos, control.access)
     if (!route) return false
     state.walkQueue = route
     state.seatApproach = null
-    state.blindMotion = { control, activate, time: 0, hand: new THREE.Vector3() }
+    state.controlMotion = { control, activate, time: 0, hand: new THREE.Vector3() }
     return true
   }
 
-  function stepBlindMotion(dt, elapsed, reduceMotion) {
-    const motion = state.blindMotion
+  function stepControlMotion(dt, elapsed, reduceMotion) {
+    const motion = state.controlMotion
     const { control, hand } = motion
     if (state.pos.distanceTo(control.access) > 0.16) {
-      cancelBlindMotion()
+      cancelControlMotion()
       return
     }
     state.vel.set(0, 0, 0)
@@ -680,19 +680,19 @@ export function createDirectorController(scene, layout, getAvatar) {
       motion.activate()
       motion.activate = null
     }
-    if (reduceMotion || time >= 1.12) cancelBlindMotion()
+    if (reduceMotion || time >= 1.12) cancelControlMotion()
   }
 
   function step(dt, forward, strafe, cameraYaw, elapsed, reduceMotion) {
     state.moving = false
     const walkingByKey = forward !== 0 || strafe !== 0
     if (walkingByKey) {
-      cancelBlindMotion()
+      cancelControlMotion()
       state.walkQueue.length = 0
       state.seatApproach = null
     }
-    if (state.blindMotion && !state.walkQueue.length) {
-      stepBlindMotion(dt, elapsed, reduceMotion)
+    if (state.controlMotion && !state.walkQueue.length) {
+      stepControlMotion(dt, elapsed, reduceMotion)
       return
     }
     if (state.seatMotion) {
@@ -813,7 +813,7 @@ export function createDirectorController(scene, layout, getAvatar) {
   }
 
   function walkTo(point) {
-    cancelBlindMotion()
+    cancelControlMotion()
     state.seatApproach = null
     if (state.sitSpot && !standUp()) return
     state.coffeeTimer = 0
@@ -844,7 +844,7 @@ export function createDirectorController(scene, layout, getAvatar) {
   }
 
   function teleport(pos, yaw = 0) {
-    cancelBlindMotion()
+    cancelControlMotion()
     cancelSeatMotion()
     state.sitSpot = null
     state.coffeeTimer = 0
@@ -903,7 +903,7 @@ export function createDirectorController(scene, layout, getAvatar) {
   }
 
   function sitAt(spot) {
-    cancelBlindMotion()
+    cancelControlMotion()
     if (state.seatMotion || state.sitSpot || Math.abs(spot.pos.y - state.pos.y) > 0.4) return false
     const seat = { ...spot, entryPos: state.pos.clone() }
     const access = getSeatExit(seat)
@@ -917,7 +917,7 @@ export function createDirectorController(scene, layout, getAvatar) {
   }
 
   function brewCoffee() {
-    cancelBlindMotion()
+    cancelControlMotion()
     cancelSeatMotion()
     state.sitSpot = null
     state.walkQueue.length = 0
@@ -942,7 +942,7 @@ export function createDirectorController(scene, layout, getAvatar) {
     sitAt,
     standUp,
     brewCoffee,
-    operateBlind,
+    operateControl,
     getLabelPosition,
   }
 }

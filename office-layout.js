@@ -711,6 +711,19 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   }
   const drawEntranceSign = mountRoomSign(root, 2.9, 1.85, front - 0.084, Math.PI, 1.26, 0.41, 'SAIGON MARINA IFC · TẦNG 24')
   drawEntranceSign('CrewDeck')
+  const switchX = -2.45
+  const switchZ = front - 0.104
+  const switchIndicator = new THREE.MeshBasicMaterial({ color: 0x59e3c5, toneMapped: false })
+  addBox(root, surfaces.brass, switchX, 1.18, switchZ + 0.016, 0.138, 0.168, 0.024, 0.009, false)
+  addBox(root, surfaces.graphite, switchX, 1.18, switchZ, 0.127, 0.157, 0.014, 0.006, false)
+  const rocker = addBox(root, surfaces.frame, switchX, 1.18, switchZ - 0.012, 0.096, 0.119, 0.017, 0.006, false)
+  addBox(rocker, switchIndicator, 0, 0.033, -0.009, 0.046, 0.006, 0.002, 0, false)
+  const lightSwitch = {
+    id: 'ceiling-switch', type: 'light', label: 'Tắt đèn trần', floor: 0, radius: 0.94,
+    pos: vec(switchX, 0, front - 0.78),
+    control: { target: vec(switchX, 1.18, switchZ - 0.02), access: vec(switchX + 0.18, 0, switchZ - 0.37), yaw: 0 },
+  }
+  interactables.push(lightSwitch)
   // Baseboard trims along walls
   addBox(root, surfaces.frame, left + 0.02, 0.06, cz, 0.04, 0.12, depth, 0, false)
   // Block walking directly under stair waist from side
@@ -2686,24 +2699,34 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     }
   }
 
+  let ceilingOn = true
+  function updateCeiling() {
+    const night = officeNight
+    lightSwitch.label = ceilingOn ? 'Tắt đèn trần' : 'Bật đèn trần'
+    rocker.rotation.x = ceilingOn ? 0.12 : -0.12
+    switchIndicator.color.setHex(ceilingOn ? 0x59e3c5 : 0xffb456)
+    surfaces.ceiling.emissiveIntensity = ceilingOn ? (night ? 0.14 : 0.22) : 0.025
+    ceilingDiffuser.color.setHex(ceilingOn ? (night ? 0xffdda9 : 0xfff1d7) : (night ? 0x42474d : 0x91918c))
+    hemi.intensity = ceilingOn ? (night ? 0.67 : 0.91) : (night ? 0.24 : 0.68)
+    fillLight.intensity = ceilingOn ? (night ? 1.28 : 0.57) : 0.09
+    bounceLight.intensity = ceilingOn ? (night ? 0.32 : 0.35) : 0.12
+    directorArea.intensity = ceilingOn ? (night ? 4.2 : 2.2) : 0
+    pantryArea.intensity = ceilingOn ? (night ? 2.6 : 1.5) : 0
+  }
+
   function setNight(night) {
     officeNight = night
-    surfaces.ceiling.emissiveIntensity = night ? 0.14 : 0.22
-    ceilingDiffuser.color.setHex(night ? 0xffdda9 : 0xfff1d7)
-    hemi.intensity = night ? 0.67 : 0.91
+    updateCeiling()
     hemi.color.setHex(night ? 0xd2dcf8 : 0xf2f7ff)
     updateDirectLight()
-    fillLight.intensity = night ? 1.28 : 0.57
     fillLight.color.setHex(night ? 0xffdfb4 : 0xfff1dc)
-    bounceLight.intensity = night ? 0.32 : 0.35
     windowArea.color.setHex(night ? 0x6c8cc2 : 0xdff0ff)
     windowArea.intensity = night ? 0.68 : 1.58
-    directorArea.intensity = night ? 4.2 : 2.2
-    pantryArea.intensity = night ? 2.6 : 1.5
   }
 
   updateDirectorName('')
   updateSun(Date.now())
+  updateCeiling()
   updateAmbientScreens(0, false, false)
 
   const agentFurniture = [
@@ -2743,6 +2766,11 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     getBlindLevels: () => Object.fromEntries([...blinds].map(([id, blind]) => [id, { target: blind.target, travel: blind.travel }])),
     hasMovingBlinds: () => [...blinds.values()].some(blind => blind.travel !== blind.target),
     setNight,
+    toggleCeiling() {
+      ceilingOn = !ceilingOn
+      updateCeiling()
+      return ceilingOn
+    },
     setGraphics(quality, shadowSize) {
       hasShadowMap = Boolean(shadowSize)
       updateDirectLight()

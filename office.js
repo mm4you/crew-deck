@@ -600,6 +600,12 @@ export async function mountOffice(container, callbacks) {
       onMeetingBooking?.()
       return true
     }
+    if (nearest.kind === 'light') {
+      return useControl(nearest.item.control, () => {
+        const lit = layout.toggleCeiling()
+        onNotice?.(lit ? 'Đã bật đèn trần.' : 'Đã tắt đèn trần.')
+      })
+    }
     if (nearest.kind === 'blind') {
       const { blindId, title } = nearest.item
       const row = wholeRow && blindId !== 'meeting' ? blindId.split('-')[0] : null
@@ -621,10 +627,7 @@ export async function mountOffice(container, callbacks) {
           for (const id of ids) pendingBlinds.delete(id)
         }
       }
-      if (director.state.blindMotion) return true
-      if (reducedMotion.matches) void activate()
-      else if (!director.operateBlind(nearest.item.control, activate)) onNotice?.('Chưa đến được rèm. Dùng bảng Rèm để điều khiển.')
-      return true
+      return useControl(nearest.item.control, activate)
     }
     if (nearest.kind === 'coffee') {
       director.brewCoffee()
@@ -638,6 +641,13 @@ export async function mountOffice(container, callbacks) {
       return true
     }
     return false
+  }
+
+  function useControl(control, activate) {
+    if (director.state.controlMotion) return true
+    if (reducedMotion.matches) void activate()
+    else if (!director.operateControl(control, activate)) onNotice?.('Chưa đến được vị trí điều khiển.')
+    return true
   }
 
   document.addEventListener('keydown', event => {
