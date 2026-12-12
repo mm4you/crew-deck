@@ -629,8 +629,36 @@ export function buildOfficeLayout(scene, assets, surfaces) {
 
   // ================= 4. THREE OPEN-PLAN DESK PODS (12 WORKSTATIONS) =================
   const stations = []
+  const deskDetails = []
+  const leafShape = new THREE.SphereGeometry(1, 7, 5)
+  const leafMaterial = new THREE.MeshStandardMaterial({ color: 0x40664c, roughness: 0.84 })
+  const deskLeaves = []
+  const headsetBand = new THREE.TorusGeometry(0.052, 0.004, 6, 13, Math.PI)
+  const monitorCable = new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(
+    vec(0, 0.837, -0.294), vec(0.105, 0.78, -0.349), vec(0.04, 0.756, -0.329),
+  ), 5, 0.003, 5, false)
+  const deskCoverMaterials = [surfaces.sageWall, surfaces.fabricWarm, surfaces.graphite]
+
+  function addDeskPlant(parent, x, z, turn) {
+    addCyl(parent, surfaces.terrazzo, x, 0.781, z, 0.053, 0.04, 0.082, 10, false).name = 'desk-plant'
+    addCyl(parent, surfaces.walnut, x, 0.822, z, 0.046, 0.046, 0.006, 10, false)
+    for (let i = 0; i < 5; i++) {
+      const angle = turn + i * 2.4
+      const leaf = new THREE.Object3D()
+      leaf.scale.set(0.025, 0.063, 0.009)
+      leaf.position.set(x + Math.sin(angle) * 0.027, 0.863 + (i % 2) * 0.024, z + Math.cos(angle) * 0.027)
+      leaf.rotation.set(0, angle, 0.49)
+      leaf.updateMatrix()
+      parent.updateMatrix()
+      deskLeaves.push(leaf.matrix.premultiply(parent.matrix))
+    }
+  }
+
   function buildStation(x, z, rotY) {
+    const idx = stations.length
+    const deskCode = `${'ABC'[Math.floor(idx / 4)]}${idx % 4 + 1}`
     const g = new THREE.Group()
+    g.name = `workstation-${deskCode}`
     g.position.set(x, 0, z)
     g.rotation.y = rotY
     root.add(g)
@@ -647,21 +675,96 @@ export function buildOfficeLayout(scene, assets, surfaces) {
       }
     }
 
-    cloneModel(assets.work, '003-monitor-24-inch', g, -0.06, 0.74, -0.19, 0, 1, false, false)
+    // Both panel backs share one desktop mount. Keep their face planes clear of keyboard and lamp.
+    addBox(g, surfaces.graphite, 0, 0.76, -0.277, 0.29, 0.04, 0.14, 0.012, false)
+    addBox(g, surfaces.frame, 0, 0.89, -0.29, 0.036, 0.24, 0.040, 0.006, false)
+    addBox(g, surfaces.frame, 0, 0.99, -0.282, 0.55, 0.026, 0.036, 0.006, false)
+    const monitors = new THREE.Group()
+    monitors.name = 'dual-monitors'
+    g.add(monitors)
+    for (const mx of [-0.25, 0.25]) {
+      addBox(monitors, surfaces.graphite, mx, 1.021, -0.232, 0.474, 0.294, 0.036, 0.011, false)
+    }
     const screenSurf = canvasTexture(384, 208)
-    const screen = addPlane(g, new THREE.MeshBasicMaterial({ map: screenSurf.texture, toneMapped: false }), -0.06, 1.05, -0.155, 0.492, 0.264)
-    screen.name = `station-${stations.length}-screen`
+    const infoSurf = canvasTexture(288, 162)
+    const primaryFace = new THREE.MeshBasicMaterial({ map: screenSurf.texture, toneMapped: false })
+    const secondaryFace = new THREE.MeshBasicMaterial({ map: infoSurf.texture, toneMapped: false })
+    const screen = addPlane(monitors, primaryFace, -0.25, 1.025, -0.213, 0.448, 0.269)
+    screen.name = `station-${idx}-screen`
+    const secondary = addPlane(monitors, secondaryFace, 0.25, 1.025, -0.213, 0.448, 0.269)
+    secondary.name = `station-${idx}-secondary-screen`
     screen.material.color.setScalar(0.66)
-    cloneModel(assets.work, '006-keyboard-full-size', g, -0.08, 0.74, 0.302, 0, 1, false, false)
-    cloneModel(assets.work, '008-mouse-office', g, 0.27, 0.74, 0.295, 0, 1, false, false)
-    cloneModel(assets.work, '030-mug-and-coaster-set', g, 0.58, 0.74, -0.12, 0, 1, false, false)
-    cloneModel(assets.work, '025-pedestal-3-drawer', g, -0.58, 0.01, 0.02, 0, 0.94, false, false)
-    if (stations.length % 2 === 0) {
-      cloneModel(assets.work, '029-task-light', g, -0.62, 0.74, -0.18, 0.35, 0.95, false, false)
-      cloneModel(assets.work, '031-water-bottle', g, 0.44, 0.74, -0.22, 0, 0.95, false, false)
+    secondary.material.color.setScalar(0.66)
+    const mat = addBox(g, surfaces.leatherDark, 0.04, 0.742, 0.271, 0.70, 0.004, 0.215, 0.012, false)
+    mat.name = 'keyboard-mat'
+    cloneModel(assets.work, '006-keyboard-full-size', g, -0.08, 0.744, 0.302, 0, 1, false, false).name = 'keyboard'
+    cloneModel(assets.work, '008-mouse-office', g, 0.27, 0.744, 0.295, 0, 1, false, false).name = 'mouse'
+    const deskLamp = cloneModel(assets.work, '029-task-light', g, -0.72, 0.74, -0.10, -0.26, 0.86, false, false)
+    deskLamp.name = 'task-lamp'
+    const pedestal = cloneModel(assets.work, '025-pedestal-3-drawer', g, -0.60, 0.01, 0.02, 0, 0.94, false, false)
+    pedestal.name = 'drawer-unit'
+    const bin = cloneModel(assets.work, '045-waste-bin', g, 0.66, 0.01, -0.22, idx % 3 * 0.27, 0.77, false, false)
+    bin.name = 'desk-bin'
+    addDeskPlant(g, 0.74, -0.24, idx * 0.9)
+    if (idx % 3 === 1) {
+      addCyl(g, surfaces.graphite, 0.61, 0.83, -0.082, 0.034, 0.035, 0.18, 12, false).name = 'insulated-bottle'
+      addCyl(g, surfaces.chrome, 0.61, 0.929, -0.082, 0.030, 0.032, 0.025, 12, false)
+    } else cloneModel(assets.work, '030-mug-and-coaster-set', g, 0.64, 0.74, -0.055, idx * 0.23, 0.81, false, false).name = 'desk-mug'
+
+    const notebook = addBox(g, deskCoverMaterials[idx % 3], -0.57, 0.749, 0.244, 0.20, 0.018, 0.195, 0.006, false)
+    notebook.name = 'notebook'
+    notebook.rotation.y = (idx % 4 - 1.5) * 0.07
+    const tray = addBox(g, surfaces.graphite, 0.12, 0.681, -0.305, 0.97, 0.031, 0.118, 0.009, false)
+    tray.name = 'cable-tray'
+    const label = canvasTexture(144, 48, (ctx, w, h) => {
+      ctx.fillStyle = '#253630'
+      ctx.fillRect(0, 0, w, h)
+      ctx.fillStyle = '#e6ddd0'
+      ctx.font = '700 29px Manrope, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(deskCode, w / 2, h / 2)
+    })
+    const tag = addPlane(g, new THREE.MeshBasicMaterial({ map: label.texture, toneMapped: false }), 0.59, 0.709, 0.393, 0.12, 0.034)
+    tag.name = 'desk-nameplate'
+
+    const details = new THREE.Group()
+    details.name = 'desktop-accessories'
+    g.add(details)
+    deskDetails.push(details)
+    const pen = addBox(details, surfaces.brass, -0.53, 0.765, 0.243, 0.010, 0.009, 0.117, 0.003, false)
+    pen.rotation.y = notebook.rotation.y + 0.23
+    const laptop = addBox(details, surfaces.frame, 0.59, 0.752, 0.23, 0.25, 0.024, 0.22, 0.009, false)
+    laptop.name = 'laptop'
+    laptop.rotation.y = -0.17 + idx % 4 * 0.09
+    addBox(details, surfaces.graphite, 0.50, 0.768, 0.06, 0.17, 0.047, 0.063, 0.008, false).name = 'dock'
+    const note = addBox(details, deskCoverMaterials[(idx + 1) % 3], -0.40, 0.897, -0.211, 0.055, 0.063, 0.004, 0.002, false)
+    note.name = 'sticky-note'
+    note.rotation.z = -0.19
+    addBox(details, surfaces.frame, 0.30, 0.689, -0.311, 0.23, 0.031, 0.043, 0.006, false)
+    addBox(details, surfaces.graphite, 0.0, 0.748, -0.329, 0.16, 0.016, 0.054, 0.008, false).name = 'power-strip'
+    for (const x of [-0.051, -0.014, 0.046]) addBox(details, surfaces.chrome, x, 0.756, -0.33, 0.020, 0.003, 0.016, 0.003, false)
+    const cable = new THREE.Mesh(monitorCable, surfaces.frame)
+    cable.name = 'monitor-cable'
+    details.add(cable)
+    if (idx % 3 !== 2) {
+      const headphones = new THREE.Group()
+      headphones.name = 'headphones'
+      headphones.position.set(0.50, 0.759, -0.18)
+      headphones.rotation.x = -Math.PI / 2
+      headphones.add(new THREE.Mesh(headsetBand, surfaces.graphite))
+      for (const side of [-1, 1]) addBox(headphones, surfaces.leatherDark, side * 0.05, 0, 0, 0.025, 0.04, 0.028, 0.008, false)
+      details.add(headphones)
     } else {
-      cloneModel(assets.work, '032-desk-name-plate', g, 0.42, 0.74, 0.2, -0.18, 0.95, false, false)
-      cloneModel(assets.work, '045-waste-bin', g, 0.96, 0.01, 0.22, 0, 0.9, false, false)
+      addCyl(details, surfaces.brass, 0.54, 0.78, -0.18, 0.027, 0.038, 0.08, 5, false).name = 'miniature'
+      addCyl(details, surfaces.fabricWarm, 0.54, 0.823, -0.18, 0.013, 0.028, 0.055, 5, false)
+    }
+    if (idx % 2 === 0) {
+      const folderRack = addBox(details, surfaces.graphite, -0.64, 0.758, -0.285, 0.19, 0.036, 0.13, 0.007, false)
+      folderRack.name = 'document-rack'
+      for (const i of [0, 1, 2]) {
+        addBox(details, deskCoverMaterials[i], -0.688 + i * 0.041, 0.807, -0.287, 0.023, 0.106 - i * 0.009, 0.101, 0.003, false)
+      }
     }
 
     // Status desk lamp puck
@@ -692,7 +795,6 @@ export function buildOfficeLayout(scene, assets, surfaces) {
 
     let lastDrawKey = ''
     let occupiedWork = false
-    const idx = stations.length
     chairSpots.push({
       id: `desk-chair-${idx}`,
       label: 'Ngồi thử ghế làm việc',
@@ -717,6 +819,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
         occupiedWork = active
         lampMat.color.setHex(active ? 0x5be3bd : 0x4c5a54)
         screen.material.color.setScalar(active ? 1 : 0.66)
+        secondary.material.color.setScalar(active ? 1 : 0.66)
       },
       updateScreen(agent) {
         const name = agent?.name || 'Bàn sẵn sàng'
@@ -770,7 +873,19 @@ export function buildOfficeLayout(scene, assets, surfaces) {
         ctx.font = '500 18px Manrope'
         ctx.fillText(fitText(ctx, repoName || 'Chưa gắn kho mã', width - 56, ctx.font), 26, height - 24)
         texture.needsUpdate = true
-
+        const info = infoSurf.context
+        info.fillStyle = '#202c29'
+        info.fillRect(0, 0, 288, 162)
+        info.fillStyle = accent
+        info.font = '700 19px Manrope'
+        info.fillText(model ? 'Mô hình' : 'Bàn làm việc', 18, 31)
+        info.fillStyle = '#f3efe6'
+        info.font = '700 24px Manrope'
+        info.fillText(fitText(info, model || deskCode, 250, info.font), 18, 64)
+        info.fillStyle = '#a9b9b2'
+        info.font = '500 16px Manrope'
+        info.fillText(fitText(info, repoName || 'Chưa gắn kho mã', 250, info.font), 18, 126)
+        infoSurf.texture.needsUpdate = true
       },
     }
     stations.push(stationObj)
@@ -790,13 +905,20 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   buildStation(3.8, 3.4, Math.PI / 2)
   buildStation(6.5, 1.2, -Math.PI / 2)
   buildStation(6.5, 3.4, -Math.PI / 2)
-  cloneModel(assets.work, '038-acoustic-screen-floor', root, 5.15, 0, 2.3, Math.PI / 2, 1.0)
+  // Slim partitions sit between desks in each row, leaving the central chair aisle clear.
+  for (const x of [3.8, 6.5]) {
+    addBox(root, surfaces.sofaFabric, x, 1.0, 2.025, 0.70, 0.42, 0.044, 0.016, false)
+    for (const dx of [-0.27, 0.27]) addBox(root, surfaces.frame, x + dx, 0.83, 1.995, 0.024, 0.18, 0.10, 0.004, false)
+  }
 
   // Pod C: Central-West L-Wing (4 desks facing East and North)
   buildStation(-3.9, -4.0, Math.PI / 2)
   buildStation(-3.9, -1.6, Math.PI / 2)
   buildStation(-3.9, 1.2, 0)
   buildStation(-1.7, 1.2, 0)
+  const officeDeskLeaves = new THREE.InstancedMesh(leafShape, leafMaterial, deskLeaves.length)
+  deskLeaves.forEach((matrix, i) => officeDeskLeaves.setMatrixAt(i, matrix))
+  root.add(officeDeskLeaves)
 
   // ================= 5. GLASS MEETING ROOM (NORTHWEST) =================
   // Walls: x = -6.7 (east glass wall, z: -7.8..-1.6), z = -1.6 (south glass wall with door at x: -8.9..-7.7)
@@ -1498,6 +1620,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     updateDoors,
     setNight,
     setGraphics(quality, shadowSize) {
+      for (const details of deskDetails) details.visible = quality !== 'performance'
       windowArea.visible = quality !== 'performance'
       directorArea.visible = pantryArea.visible = quality === 'high'
       if (sun.shadow.mapSize.x === shadowSize) return

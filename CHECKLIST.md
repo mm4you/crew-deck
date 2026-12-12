@@ -160,7 +160,8 @@ Thiết kế lại phòng họp kính (C3/C16), phòng giám đốc (C8/C22), kh
   - Khu ăn uống và khu nghỉ ngơi có bố cục, vật liệu và ánh sáng phù hợp công năng (C17/C18). Kiểm lối vào từng khu, chỗ ngồi và khoảng đi lại từ góc nhìn nhân vật.
   - Nghiệm thu rèm thật theo các mục C16b/C16d/C16e. Kiểm ray/hộp rèm, chuyển động mở/đóng/nửa chừng, trạng thái lưu lại và thay đổi ánh sáng tại từng khu có rèm.
   - Chụp và mở xem ảnh trước/sau cùng góc cho từng khu, gồm ảnh toàn cảnh, ảnh cận bảng tên và nội thất, cùng ảnh rèm ở các trạng thái. Đối chiếu tương tác và đo hiệu năng theo C27 trước khi tích.
-- [ ] **C1. Cụm bàn** (≥3 cụm, hướng ngồi khác nhau, lối đi rõ): màn hình, bàn phím, chuột, đèn bàn, ly, cây mini, sổ tay, khay cáp, bảng tên bàn, hộc tủ.
+- [x] **C1. Cụm bàn** (≥3 cụm, hướng ngồi khác nhau, lối đi rõ): màn hình, bàn phím, chuột, đèn bàn, ly, cây mini, sổ tay, khay cáp, bảng tên bàn, hộc tủ.
+  - Kiểm 12 bàn trong ba cụm, bốn hướng ngồi. Mỗi bàn có hai màn hình, giá đỡ chung và các vật dụng cơ bản. Vách cụm giữa gắn mép bàn, nhường lối phía ghế. Đã xem ảnh trước/sau, cận cảnh và đồ họa Thấp (`renders/c1-workstations-review.jpg`). Kiểm lại cả 24 tuyến agent, đường tiếp cận ghế và quay về bàn khi có việc mới đều đạt. Danh sách vật dụng từng bàn trong `renders/workstations-after.json`.
 - [ ] **C2. Ghế làm việc** có lưng lưới, tay vịn, trụ + 5 chân bánh xe, đúng tỉ lệ người; ghế không còn "xám trơ". Chân bàn dày hợp lý.
 - [ ] **C3. Phòng họp kính:** bàn họp, ≥6 ghế, màn hình/TV, bảng trắng có nội dung, cửa kính mở được (`E`), kính có phản chiếu nhẹ.
 - [ ] **C4. Pantry:** máy pha cà phê (tương tác được), tủ lạnh, bồn rửa, kệ, ly/đĩa, bảng menu, bàn bar + ghế cao.
@@ -180,6 +181,7 @@ Quy trình cho mỗi khu: chụp "trước" → thêm chi tiết → chụp "sau
 - [ ] **C14. Khu bàn làm việc – chi tiết thật:** mỗi bàn hai màn hình, có giá đỡ màn hình, laptop, dock, tai nghe, ly/chai nước, bình giữ nhiệt, giấy note dán, sổ + bút, kệ tài liệu mini, ổ cắm/dây điện gọn, thùng rác dưới bàn, hộc tủ di động, vách ngăn tiêu âm giữa cụm, cây để bàn, bảng tên, hình/figure nhỏ. Mỗi bàn hơi khác nhau, không copy giống hệt.
   - Hiện trạng đã chụp và mở xem: 12 bàn, mỗi bàn một màn hình. Vách tiêu âm chắn một phần bàn và vùng ghế ở cụm giữa. Có góc tham chiếu tổng thể và ba góc cận lưu từ trước chỉnh sửa.
   - Bằng chứng ban đầu: `renders/workstations-before-*.png`, `renders/workstations-before.json`.
+  - Sau lượt C1, đủ 24 màn hình. Mỗi bàn có laptop, dock, thùng rác, sổ, cây, bảng tên và khay cáp. Tai nghe, kệ tài liệu, bình giữ nhiệt và mô hình nhỏ bố trí luân phiên. C14 còn mở để kiểm cận phụ kiện ở cả 12 bàn. Đo cùng góc toàn cảnh trong bộ kiểm bằng WebView2: 435 draw call trước, 612 sau ở mức Cao, 498 ở mức Thấp. Chưa đo FPS/RAM của thay đổi này trên máy cấu hình mục tiêu.
 - [ ] **C15. Ghế:** ghế công thái học có đệm lưng lưới, tay vịn, 5 chân bánh xe, màu hợp bảng màu (không xám trơ); ghế họp, ghế bar, ghế sofa đơn, ghế giám đốc da khác nhau rõ.
 - [ ] **C16. Phòng họp kính:** khung kính mảnh + decal mờ ngang tầm mắt, bàn họp gỗ + ổ cắm âm bàn, ghế đều, màn hình lớn/TV treo, camera hội nghị, loa, bảng trắng có chữ/sơ đồ, đồng hồ, bảng tên phòng + màn hình đặt phòng ngoài cửa, rèm/roller blind.
 - [ ] **C16b. Rèm & nắng ở phòng họp (người dùng yêu cầu bổ sung):**

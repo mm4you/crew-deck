@@ -731,7 +731,8 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
     const up = new T.Vector3(0, 1, 0)
     for (const station of layout.stations) station.updateScreen(null)
     layout.stations[0].updateScreen({ name: 'Agent kiểm thử', model: 'model-kiểm-thử', status: 'last_seen', statusText: 'Hoạt động gần nhất', repoName: 'Repo sandbox' })
-    window.renderWorkstations = (index = null) => {
+    window.renderWorkstations = (index = null, quality = 'high') => {
+      layout.setGraphics(quality, quality === 'performance' ? 0 : 1536)
       if (index == null) {
         camera.position.set(1.25, 2.65, 7.6)
         camera.lookAt(2.9, 0.9, -2.1)
@@ -744,7 +745,21 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       renderer.render(scene, camera)
       return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, textures: renderer.info.memory.textures }
     }
-    return { stations: layout.stations.length }
+    return {
+      stations: layout.stations.length,
+      desks: layout.stations.map(station => {
+        const key = `${'ABC'[Math.floor(station.index / 4)]}${station.index % 4 + 1}`
+        const desk = layout.root.getObjectByName(`workstation-${key}`)
+        const names = ['task-lamp', 'notebook', 'cable-tray', 'desk-nameplate', 'drawer-unit', 'desk-bin', 'laptop', 'dock', 'keyboard', 'mouse', 'desk-plant', 'sticky-note', 'power-strip', 'monitor-cable']
+        return {
+          key, yaw: station.rotY,
+          screens: [layout.root.getObjectByName(`station-${station.index}-screen`), layout.root.getObjectByName(`station-${station.index}-secondary-screen`)].filter(Boolean).length,
+          missing: names.filter(name => !desk?.getObjectByName(name)),
+          hasDrink: Boolean(desk?.getObjectByName('desk-mug') || desk?.getObjectByName('insulated-bottle')),
+          accessories: ['headphones', 'miniature', 'document-rack'].filter(name => desk?.getObjectByName(name)),
+        }
+      }),
+    }
   }
   if (verifySeatExit) {
     const director = createDirectorController(scene, layout, assets.getAvatar)
@@ -1564,6 +1579,12 @@ try {
     for (const [name, index] of [['overview', null], ['river', 0], ['collaboration', 4], ['studio', 10]]) {
       views[name] = await evaluate(`window.renderWorkstations(${index})`)
       await capture(`${prefix}-${name}`)
+    }
+    if (prefix === 'workstations-after') {
+      if (preview.desks.length !== 12 || preview.desks.some(desk => desk.screens !== 2 || desk.missing.length || !desk.hasDrink)) throw new Error('Missing workstation equipment')
+      if (new Set(preview.desks.map(desk => desk.yaw)).size < 3 || new Set(preview.desks.flatMap(desk => desk.accessories)).size !== 3) throw new Error('Desk orientations or accessory variants are missing')
+      views.overviewLow = await evaluate('window.renderWorkstations(null, "performance")')
+      await capture('workstations-after-overview-low')
     }
     await writeFile(new URL(`${prefix}.json`, output), JSON.stringify({ ...preview, views }, null, 2) + '\n')
     return
