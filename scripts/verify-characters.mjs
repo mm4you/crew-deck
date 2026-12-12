@@ -520,6 +520,37 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       const canvas = layout.ledScreenMesh.material.map.image
       return { shots, results: { distance: 4, canvas: [canvas.width, canvas.height], renders: renderStats } }
     }
+    if (roomPreview === 'river-light') {
+      const { buildSaigon } = await import('/saigon.js')
+      const city = buildSaigon(scene, layout.sunlightDirection)
+      camera.far = 2200
+      camera.fov = 68
+      camera.updateProjectionMatrix()
+      const view = [[10, 4, -2], [80, -3, -32]]
+      const sky = scene.children.find(child => child.material?.uniforms?.sunDir)
+      const water = []
+      const directions = {}
+      for (const mode of ['static', 'waves', 'reflections']) {
+        city.setWaterMode(mode)
+        city.setNight(false)
+        layout.setNight(false)
+        for (const hour of [7, 16]) {
+          layout.updateSun(Date.UTC(2026, 5, 21, hour - 7))
+          city.frame(1)
+          capture(`${mode}-${hour}`, ...view)
+          const direction = sky.material.uniforms.sunDir.value
+          if (hour === 7 ? direction.x < 0.8 : direction.x > -0.7) throw new Error('Sky does not follow solar time')
+          directions[hour] = direction.toArray()
+        }
+      }
+      scene.traverse(child => { if (child.isWater) water.push(child) })
+      if (water.length !== 1 || water[0].material.uniforms.sunDirection.value !== layout.sunlightDirection) throw new Error('River reflection lost sunlight direction')
+      city.setNight(true)
+      layout.setNight(true)
+      capture('night', ...view)
+      if (renderer.info.programs.some(program => program.diagnostics?.runnable === false)) throw new Error('River shader failed to compile')
+      return { shots, results: { renderStats, directions } }
+    }
     if (roomPreview === 'sunlight') {
       const view = [[-0.45, 2.21, 5.15], [5.89, 0.47, -2.09]]
       layout.setNight(false)
@@ -2650,7 +2681,7 @@ try {
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
   const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
-  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|sunlight|board|scale|palette|chair-types|meeting-fitout|facade-blinds)-(before|after)$/.exec(prefix)?.[1] || ''
+  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|sunlight|river-light|board|scale|palette|chair-types|meeting-fitout|facade-blinds)-(before|after)$/.exec(prefix)?.[1] || ''
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {

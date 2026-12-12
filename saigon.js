@@ -49,8 +49,8 @@ function instances(parent, geometry, material, items) {
   return m
 }
 
-function skyDome(scene) {
-  const uniforms = { night: { value: 0 } }
+function skyDome(scene, sunlightDirection) {
+  const uniforms = { night: { value: 0 }, sunDir: { value: sunlightDirection } }
   const material = new THREE.ShaderMaterial({
     uniforms,
     side: THREE.BackSide,
@@ -59,12 +59,13 @@ function skyDome(scene) {
     vertexShader: `
       varying vec3 ray;
       void main() {
-        ray = position;
+        ray = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
     fragmentShader: `
       uniform float night;
+      uniform vec3 sunDir;
       varying vec3 ray;
 
       float hash(vec2 p) {
@@ -82,9 +83,12 @@ function skyDome(scene) {
         float horizon = exp(-above * 6.5);
         float fade = 1.0 - exp(-above * 3.8);
         vec3 daySky = mix(vec3(.78, .86, .91), vec3(.16, .42, .74), fade);
-        vec3 sunDir = normalize(vec3(.58, .32, -.72));
-        float sunDot = max(dot(dir, sunDir), 0.0);
-        daySky += vec3(.98, .86, .66) * (pow(sunDot, 16.0) * .28 + pow(sunDot, 220.0) * .85);
+        float sunDot = clamp(dot(dir, sunDir), 0.0, 1.0);
+        float lowSun = 1.0 - smoothstep(.08, .62, sunDir.y);
+        vec3 sunlight = mix(vec3(1., .93, .78), vec3(1., .55, .24), lowSun);
+        daySky = mix(daySky, vec3(1., .58, .32), lowSun * horizon * .36);
+        float glow = pow(sunDot, 16.0) * .17 + pow(sunDot, 320.0) * .62;
+        daySky = mix(daySky, sunlight, glow);
         daySky = mix(daySky, vec3(.92, .91, .86), horizon * .45);
 
         vec3 nightSky = mix(vec3(.048, .075, .145), vec3(.008, .015, .052), fade);
@@ -94,6 +98,7 @@ function skyDome(scene) {
         float cloud = (noise(uv * 2.8) * .55 + noise(uv * 6.4) * .28 + noise(uv * 15.0) * .17);
         float mass = smoothstep(.52, .78, cloud) * smoothstep(.012, .09, above);
         daySky = mix(daySky, vec3(.95, .96, .98), mass * .82);
+        daySky += sunlight * smoothstep(.99992, .99998, sunDot) * (1.0 - mass);
         nightSky = mix(nightSky, vec3(.09, .12, .21), mass * .42);
 
         float starSeed = hash(floor(dir.xy * 420.0 + dir.yz * 280.0));
@@ -118,8 +123,9 @@ function waterNormals() {
       const a = (x * Math.PI * 2) / size
       const b = (y * Math.PI * 2) / size
       const i = (y * size + x) * 4
-      data[i] = 128 + 24 * Math.cos(a * 4 + b * 3) + 15 * Math.sin(a * 11 - b * 7)
-      data[i + 1] = 128 + 20 * Math.sin(b * 5 - a * 2) + 17 * Math.cos(b * 13 + a * 7)
+      const drift = 1.8 * Math.sin(a * 3 + b) + 0.9 * Math.cos(b * 7 - a)
+      data[i] = 128 + 8 * Math.cos(a * 9 + b * 4 + drift) + 6 * Math.sin(a * 21 - b * 13)
+      data[i + 1] = 128 + 9 * Math.sin(b * 14 - a * 3 + drift) + 6 * Math.cos(b * 29 + a * 9)
       data[i + 2] = 246
       data[i + 3] = 255
     }
@@ -133,23 +139,34 @@ function waterNormals() {
   return normals
 }
 
-function makeRiver(city) {
+function makeRiver(city, sunlightDirection, skyMode) {
   const geometry = new THREE.PlaneGeometry(2100, 1500)
   const surface = new THREE.MeshBasicMaterial({ color: 0x4f7174 })
   const waves = surface.clone()
   const time = { value: 0 }
-  waves.onBeforeCompile = shader => {
+  function shadeRiver(shader) {
     shader.uniforms.crewWaterTime = time
-    shader.vertexShader = 'varying vec2 riverPoint;\n' + shader.vertexShader.replace(
-      '#include <begin_vertex>', '#include <begin_vertex>\nriverPoint = position.xy;',
+    shader.uniforms.crewSun = { value: sunlightDirection }
+    shader.uniforms.crewNight = skyMode
+    shader.vertexShader = 'varying vec3 riverPoint;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nriverPoint = (modelMatrix * vec4(position, 1.)).xyz;',
     )
-    shader.fragmentShader = 'uniform float crewWaterTime;\nvarying vec2 riverPoint;\n' + shader.fragmentShader.replace(
+    shader.fragmentShader = 'uniform float crewWaterTime, crewNight; uniform vec3 crewSun; varying vec3 riverPoint;\n' + shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
-      float ripple = sin(riverPoint.y * 2.8 + sin(riverPoint.x * 0.8) - crewWaterTime * 3.0);
-      diffuseColor.rgb *= 1.0 + 0.08 * ripple;`,
+      float ripple = 0.0;
+      #ifdef CREW_WAVES
+        ripple = sin(riverPoint.z * 2.8 + sin(riverPoint.x * 0.8) - crewWaterTime * 3.0);
+        diffuseColor.rgb *= 1.0 + 0.08 * ripple;
+      #endif
+      vec3 reflected = vec3(crewSun.x, -crewSun.y, crewSun.z);
+      float alignment = clamp(dot(normalize(riverPoint - cameraPosition), reflected), 0.0, 1.0);
+      vec3 glint = mix(vec3(1., .59, .26), vec3(1., .94, .8), crewSun.y);
+      diffuseColor.rgb += glint * pow(alignment, 96.) * (.32 + .21 * ripple) * (1.0 - crewNight);`,
     )
   }
+  waves.defines = { CREW_WAVES: 1 }
+  surface.onBeforeCompile = waves.onBeforeCompile = shadeRiver
   const flat = new THREE.Mesh(geometry, surface)
   flat.rotation.x = -Math.PI / 2
   flat.position.set(0, RIVER, -340)
@@ -179,13 +196,13 @@ function makeRiver(city) {
           textureWidth: 384,
           textureHeight: 256,
           waterNormals: waterNormals(),
-          sunDirection: point(0.48, 0.68, -0.36).normalize(),
-          distortionScale: 2.5,
+          sunDirection: sunlightDirection,
+          distortionScale: 1.6,
           fog: true,
         })
         reflective.position.copy(flat.position)
         reflective.rotation.copy(flat.rotation)
-        reflective.material.uniforms.size.value = 0.42
+        reflective.material.uniforms.size.value = 1.7
         city.add(reflective)
         setNight(night)
       }
@@ -639,13 +656,13 @@ function bridge(city, lamps) {
   return { roadLut, concrete, cable, traffic, tailLampMat }
 }
 
-export function buildSaigon(scene) {
+export function buildSaigon(scene, sunlightDirection) {
   const city = new THREE.Group()
   city.rotation.y = -0.73
   scene.add(city)
   scene.fog = new THREE.FogExp2(daylight, 0.00072)
-  const skyMode = skyDome(scene)
-  const river = makeRiver(city)
+  const skyMode = skyDome(scene, sunlightDirection)
+  const river = makeRiver(city, sunlightDirection, skyMode)
   const lamps = standard(0xffeacc, 0.47, { emissive: 0xffcc78, emissiveIntensity: 0 })
   const { walls, beaconMat } = buildSkyline(city, lamps)
   const yachts = waterfront(city, lamps)

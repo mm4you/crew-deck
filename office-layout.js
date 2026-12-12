@@ -2720,6 +2720,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     meetingBookingScreen,
     updateBlinds,
     updateSun,
+    sunlightDirection,
     getBlindLevel: id => blinds.get(id)?.target ?? 0,
     getBlindLevels: () => Object.fromEntries([...blinds].map(([id, blind]) => [id, { target: blind.target, travel: blind.travel }])),
     hasMovingBlinds: () => [...blinds.values()].some(blind => blind.travel !== blind.target),

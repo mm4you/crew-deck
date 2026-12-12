@@ -123,9 +123,9 @@ export async function mountOffice(container, callbacks) {
   env.dispose()
   pmrem.dispose()
 
-  const saigon = buildSaigon(scene)
   const surfaces = createSurfaces(assets)
   const layout = buildOfficeLayout(scene, assets, surfaces)
+  const saigon = buildSaigon(scene, layout.sunlightDirection)
   const directorDesk = layout.interactables.find(item => item.id === 'director-desk-chair')
   let trackTvScreen = false
   let tvScreenInView = false
