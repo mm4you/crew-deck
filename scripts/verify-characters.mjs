@@ -329,6 +329,39 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       renderer.render(scene, camera)
       shots[name] = renderer.domElement.toDataURL('image/png').split(',')[1]
     }
+    if (roomPreview === 'lounge') {
+      layout.updateAmbientScreens(0, false, false)
+      capture('approach', [1.8, 1.93, 8.48], [5.45, 0.98, 8.03])
+      capture('sofa', [3.20, 1.81, 6.98], [5.45, 0.59, 9.00])
+      capture('seat-side', [2.40, 1.47, 7.58], [3.54, 0.82, 9.38])
+      capture('tv', [5.40, 1.55, 9.34], [5.10, 1.23, 6.32])
+      capture('game', [6.28, 1.75, 7.06], [7.90, 0.91, 8.28])
+      capture('game-detail', [7.25, 1.42, 9.48], [8.25, 0.90, 8.50])
+      layout.setNight(true)
+      capture('night', [1.8, 1.93, 8.48], [5.45, 0.98, 8.03])
+      const features = ['lounge-console', 'lounge-controller', 'lounge-led', 'lounge-beanbag', 'gaming-headphones', 'gaming-chair']
+      const results = Object.fromEntries(features.map(name => [name, Boolean(layout.root.getObjectByName(name))]))
+      results.shoeClearance = {}
+      const vertex = new T.Vector3()
+      for (const role of ['director', 'codex', 'antigravity', 'claude-code']) {
+        const rig = createCharacterRig(role, assets.getAvatar)
+        await rig.setModel()
+        rig.applyPose('sit_movie', 0, 0, true)
+        rig.root.updateMatrixWorld(true)
+        let sole = Infinity
+        rig.root.traverseVisible(mesh => {
+          if (!mesh.isSkinnedMesh) return
+          for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
+            mesh.getVertexPosition(i, vertex).applyMatrix4(mesh.matrixWorld)
+            sole = Math.min(sole, vertex.y)
+          }
+        })
+        if (!Number.isFinite(sole)) throw new Error(`Could not measure seated avatar for ${role}`)
+        results.shoeClearance[role] = sole
+        rig.dispose()
+      }
+      return { shots, results }
+    }
     if (roomPreview === 'pantry') {
       capture('approach', [-7.9, 1.68, 5.26], [-11.45, 1.22, 7.30])
       capture('counter', [-9.68, 1.71, 8.48], [-12.45, 1.29, 7.09])
@@ -1630,6 +1663,46 @@ try {
     await writeFile(new URL('verify-titlebar.json', output), JSON.stringify({ ...metrics, calls, restoreIconVerified: true }, null, 2) + '\n')
     return
   }
+  if (prefix === 'lounge-playback') {
+    await waitFor(`window.__crewdeckFocusPose && !document.querySelector('#views')?.hidden`, 'office ready')
+    const video = `document.querySelector('#tv-video')`
+    if (await evaluate(`${video}.hasAttribute('src')`)) throw new Error('The TV preloaded a source before it was opened')
+    await evaluate(`document.querySelector('#inspect-close').click(); window.__crewdeckFocusPose({pos:[1.85,2.05,8.82],target:[5.45,1.03,8.04],fov:58})`)
+    await waitFor(`Math.abs(window.__crewdeckPerf().cameraPosition[0] - 1.85) < 0.02`, 'lounge overview camera')
+    await capture('final-lounge')
+    await evaluate(`document.querySelector('#office-tv').click()`)
+    await waitFor(`document.querySelector('#tv-dialog').open`, 'TV controls opened')
+    const { root } = await send('DOM.getDocument')
+    const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#tv-file' })
+    const file = fileURLToPath(new URL('../test-install/c18-tv-tone.mp4', import.meta.url))
+    await send('DOM.setFileInputFiles', { nodeId, files: [file] })
+    await waitFor(`${video}.readyState >= 2`, 'local MP4 is ready')
+    const play = await send('Runtime.evaluate', { expression: `${video}.play()`, userGesture: true, awaitPromise: true })
+    if (play.exceptionDetails) throw new Error(play.exceptionDetails.exception?.description || 'Could not start the local TV video')
+    await waitFor(`${video}.videoWidth > 0 && ${video}.webkitAudioDecodedByteCount > 0 && !${video}.paused`, 'local MP4 decodes sound and picture')
+    await evaluate(`document.querySelector('#tv-close').click(); window.__crewdeckFocusPose({pos:[5.4,1.57,9.33],target:[5.1,1.23,6.322],fov:44})`)
+    const card = `document.querySelector('.media-mini[data-kind="tv"]')`
+    const clock = await evaluate(`${video}.currentTime`)
+    await waitFor(`!document.querySelector('#tv-dialog').open && !${card}.hidden && !document.querySelector('#office-tv-stop').hidden && ${video}.currentTime > ${clock + 0.3}`, 'video continues on the TV with the compact controls visible')
+    const playback = await evaluate(`({ time: ${video}.currentTime, width: ${video}.videoWidth, audioBytes: ${video}.webkitAudioDecodedByteCount, volume: ${video}.volume, muted: ${video}.muted })`)
+    if (playback.muted || !playback.volume) throw new Error('TV unexpectedly muted')
+    await capture('lounge-tv-playing')
+    const toggle = `${card}.querySelector('[data-media="toggle"]')`
+    await evaluate(`${toggle}.click()`)
+    await waitFor(`${video}.paused`, 'compact playback pauses the TV')
+    await evaluate(`${toggle}.click()`)
+    await waitFor(`!${video}.paused`, 'compact playback resumes the TV')
+    await evaluate(`document.querySelector('#office-tv-stop').click()`)
+    await waitFor(`${video}.paused && !${video}.hasAttribute('src') && ${card}.hidden`, 'TV powers off and releases the video')
+    await capture('lounge-tv-standby')
+    const screenPoint = await evaluate(`(() => { const r = document.querySelector('.office-input').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`)
+    await send('Input.dispatchMouseEvent', { ...screenPoint, type: 'mousePressed', button: 'left', clickCount: 1 })
+    await send('Input.dispatchMouseEvent', { ...screenPoint, type: 'mouseReleased', button: 'left', clickCount: 1 })
+    await waitFor(`document.querySelector('#tv-dialog').open`, 'the TV opens when clicked in the 3D room')
+    await evaluate(`document.querySelector('#tv-close').click()`)
+    await writeFile(new URL('verify-lounge-playback.json', output), JSON.stringify({ playback, collapsed: true, pausedAndResumed: true, poweredOff: true, clickedScreen: true }, null, 2) + '\n')
+    return
+  }
   if (prefix === 'meeting-door' || prefix === 'pantry-coffee') {
     await waitFor(`window.__crewdeckFocusPose && !document.querySelector('#views')?.hidden`, 'office ready')
     await evaluate(`document.querySelector('#inspect-close').click()`)
@@ -1829,7 +1902,7 @@ try {
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
   const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
-  const roomPreview = /^(meeting|pantry)-(before|after)$/.exec(prefix)?.[1] || ''
+  const roomPreview = /^(meeting|pantry|lounge)-(before|after)$/.exec(prefix)?.[1] || ''
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
@@ -1925,6 +1998,9 @@ try {
   }
   const preview = officeViews || verifyNavigation ? null : await evaluate(`(${preparePreview})(${showAssets}, ${verifySeatExit}, ${JSON.stringify(riggedModels)}, false, ${verifyAgentSeat}, ${verifyAgentRoutes}, ${verifyLeisure}, ${verifyReturnToWork}, ${verifySignage}, ${verifyStairs}, ${verifyChairs}, ${JSON.stringify(roomPreview)})`)
   if (verifyChairs || roomPreview) {
+    if (prefix === 'lounge-after' && Object.values(preview.results.shoeClearance).some(sole => Math.abs(sole - 0.018) > 0.010)) {
+      throw new Error(`A seated avatar's sole misses the lounge rug: ${JSON.stringify(preview.results.shoeClearance)}`)
+    }
     for (const [name, data] of Object.entries(preview.shots)) await writeFile(new URL(`${prefix}-${name}.png`, output), Buffer.from(data, 'base64'))
     await writeFile(new URL(`verify-${prefix}.json`, output), JSON.stringify(preview.results, null, 2) + '\n')
     return

@@ -418,8 +418,8 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   addBox(lobby, surfaces.terrazzo, 0, -0.09, 0, 9.2, 0.18, 4.2, 0, true)
   addBox(lobby, surfaces.ceiling, 0, 3.55, 0, 9.2, 0.16, 4.2, 0, false)
   addBox(lobby, surfaces.warmWall, 0, 1.75, 2.05, 9.2, 3.5, 0.2, 0, true)
-  addBox(lobby, surfaces.plaster, -4.55, 1.75, 0, 0.2, 3.5, 4.2, 0, true)
-  addBox(lobby, surfaces.plaster, 4.55, 1.75, 0, 0.2, 3.5, 4.2, 0, true)
+  addBox(lobby, surfaces.plaster, -4.55, 1.75, 0.05, 0.2, 3.5, 4.1, 0, true)
+  addBox(lobby, surfaces.plaster, 4.55, 1.75, 0.05, 0.2, 3.5, 4.1, 0, true)
   // Lobby linear light & Walnut Elevator Feature Wall
   addBox(lobby, surfaces.lightStrip, 0, 3.44, 0.2, 4.8, 0.03, 0.14, 0, false)
   addBox(lobby, surfaces.walnut, 0, 1.75, 1.9, 5.2, 3.3, 0.08, 0.01, true)
@@ -640,27 +640,37 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   ), 5, 0.003, 5, false)
   const deskCoverMaterials = [surfaces.sageWall, surfaces.fabricWarm, surfaces.graphite]
 
-  function createWorkChair() {
+  function createWorkChair(gaming = false) {
     const chair = new THREE.Group()
-    chair.name = 'ergonomic-work-chair'
-    const upholstery = new THREE.MeshStandardMaterial({ color: 0x536b60, roughness: 0.90 })
-    const { texture } = canvasTexture(128, 128, (ctx, w, h) => {
-      ctx.fillStyle = '#4b6056'
-      for (let x = 0; x < w; x += 4) ctx.fillRect(x, 0, 2, h)
-      ctx.fillStyle = '#6a7d72'
-      for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, w, 2)
-    })
-    const net = new THREE.MeshStandardMaterial({ map: texture, alphaTest: 0.34, side: THREE.DoubleSide, roughness: 0.95 })
+    chair.name = gaming ? 'gaming-chair' : 'ergonomic-work-chair'
+    const upholstery = gaming ? surfaces.leatherDark : new THREE.MeshStandardMaterial({ color: 0x536b60, roughness: 0.90 })
+    let net
 
     const backrest = new THREE.Group()
     backrest.position.set(0, 0.805, -0.216)
     backrest.rotation.x = -0.16
     chair.add(backrest)
-    addBox(backrest, surfaces.graphite, 0, -0.218, 0.015, 0.40, 0.044, 0.045, 0.012)
-    addBox(backrest, surfaces.graphite, 0, 0.225, 0.015, 0.39, 0.046, 0.045, 0.012)
-    for (const x of [-0.203, 0.203]) addBox(backrest, surfaces.graphite, x, 0.0, 0.015, 0.036, 0.46, 0.049, 0.011)
-    addPlane(backrest, net, 0, 0.002, 0.037, 0.37, 0.421)
-    addBox(backrest, upholstery, 0, -0.147, 0.014, 0.335, 0.060, 0.05, 0.018)
+    if (gaming) {
+      addBox(backrest, upholstery, 0, 0.047, 0.024, 0.43, 0.57, 0.098, 0.043)
+      addBox(backrest, surfaces.sofaFabric, 0, 0.206, 0.077, 0.24, 0.106, 0.047, 0.027)
+      addBox(backrest, surfaces.sofaFabric, 0, -0.103, 0.073, 0.256, 0.085, 0.039, 0.022)
+      for (const x of [-0.185, 0.185]) {
+        addBox(backrest, surfaces.sofaFabric, x, 0.02, 0.074, 0.072, 0.428, 0.064, 0.025).rotation.y = x * -1.6
+      }
+    } else {
+      const { texture } = canvasTexture(128, 128, (ctx, w, h) => {
+        ctx.fillStyle = '#4b6056'
+        for (let x = 0; x < w; x += 4) ctx.fillRect(x, 0, 2, h)
+        ctx.fillStyle = '#6a7d72'
+        for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, w, 2)
+      })
+      net = new THREE.MeshStandardMaterial({ map: texture, alphaTest: 0.34, side: THREE.DoubleSide, roughness: 0.95 })
+      addBox(backrest, surfaces.graphite, 0, -0.218, 0.015, 0.40, 0.044, 0.045, 0.012)
+      addBox(backrest, surfaces.graphite, 0, 0.225, 0.015, 0.39, 0.046, 0.045, 0.012)
+      for (const x of [-0.203, 0.203]) addBox(backrest, surfaces.graphite, x, 0.0, 0.015, 0.036, 0.46, 0.049, 0.011)
+      addPlane(backrest, net, 0, 0.002, 0.037, 0.37, 0.421)
+      addBox(backrest, upholstery, 0, -0.147, 0.014, 0.335, 0.060, 0.05, 0.018)
+    }
     addBox(chair, surfaces.graphite, 0, 0.513, -0.208, 0.10, 0.21, 0.055, 0.009)
 
     addBox(chair, surfaces.graphite, 0, 0.394, 0.037, 0.47, 0.045, 0.425, 0.014)
@@ -702,7 +712,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
       mesh.receiveShadow = true
       chair.add(mesh)
     }
-    chair.userData = { casters: 5, armrests: 2, meshBack: true, seatHeight: 0.45, groups: byMaterial.size }
+    chair.userData = { casters: 5, armrests: 2, meshBack: !gaming, seatHeight: 0.45, groups: byMaterial.size }
     return chair
   }
   const workChairTemplate = createWorkChair()
@@ -1314,8 +1324,21 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   // ================= 7. LOUNGE SOFA, MOVIE TV & GAMING CORNER (SOUTHEAST) =================
   addBox(root, surfaces.rugLounge, 5.5, 0.009, 8.2, 5.4, 0.018, 3.6, 0.015, false)
 
-  // TV Credenza + 65" Cinema TV at z = 6.2 facing South (+Z) toward Sofa
-  addBox(root, surfaces.walnut, 5.1, 0.28, 6.35, 2.8, 0.52, 0.5, 0.02)
+  // TV credenza faces the sofa. The television and its playback plane share the existing screen position.
+  addBox(root, surfaces.walnut, 5.1, 0.315, 6.35, 2.80, 0.45, 0.50, 0.025)
+  addBox(root, surfaces.graphite, 5.1, 0.052, 6.34, 2.62, 0.102, 0.40, 0.012, false)
+  for (const x of [4.10, 6.10]) {
+    addBox(root, surfaces.walnut, x, 0.318, 6.615, 0.69, 0.358, 0.041, 0.012, false)
+    addBox(root, surfaces.frame, x, 0.454, 6.641, 0.135, 0.012, 0.025, 0.004, false)
+  }
+  addBox(root, surfaces.frame, 5.10, 0.32, 6.607, 1.24, 0.338, 0.026, 0.009, false)
+  for (const y of [0.207, 0.334]) addBox(root, surfaces.walnut, 5.10, y, 6.632, 1.19, 0.022, 0.071, 0.004, false)
+  for (const [x, color] of [[4.701, 0x6f8074], [4.745, 0xad996d], [4.784, 0x364f45], [4.821, 0xa49b88]]) {
+    const spine = new THREE.MeshStandardMaterial({ color, roughness: 0.82 })
+    addBox(root, spine, x, 0.274, 6.639, 0.035, 0.102, 0.071, 0.002, false)
+  }
+  const loungeLed = new THREE.MeshBasicMaterial({ color: 0x65ceab, toneMapped: false })
+  addBox(root, loungeLed, 5.10, 0.080, 6.56, 2.42, 0.012, 0.017, 0.003, false).name = 'lounge-led'
   blockWalk(3.7, 6.5, 6.1, 6.6, 0)
   addBox(root, surfaces.graphite, 5.1, 1.32, 6.28, 2.25, 1.24, 0.07, 0.02)
   addBox(root, surfaces.graphite, 5.1, 0.6, 6.51, 1.58, 0.11, 0.13, 0.018)
@@ -1323,6 +1346,9 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     addBox(root, surfaces.graphite, x, 0.63, 6.29, 0.05, 0.19, 0.06, 0.006)
     addBox(root, surfaces.graphite, x, 0.555, 6.29, 0.19, 0.025, 0.18, 0.006)
   }
+  addBox(root, surfaces.graphite, 5.35, 0.251, 6.662, 0.38, 0.063, 0.13, 0.015, false).name = 'lounge-console'
+  addBox(root, surfaces.frame, 5.35, 0.254, 6.730, 0.340, 0.017, 0.010, 0.004, false)
+  addBox(root, loungeLed, 5.49, 0.255, 6.736, 0.018, 0.005, 0.003, 0, false)
   const tvCanvas = canvasTexture(480, 270, (ctx, width, height) => {
     ctx.fillStyle = '#131a17'
     ctx.fillRect(0, 0, width, height)
@@ -1359,20 +1385,73 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   // Lounge Sofa facing North (-Z) + decorative cushions & floor lamp
   const sofaSeatFront = 8.92
   const sofaSeatRear = 9.72
-  const sofaSeatDepth = sofaSeatRear - sofaSeatFront
-  addBox(root, surfaces.sofaFabric, 5.1, 0.20, 9.38, 2.77, 0.36, 0.65, 0.06)
-  addBox(root, surfaces.sofaFabric, 5.1, 0.40, (sofaSeatFront + sofaSeatRear) / 2, 2.77, 0.12, sofaSeatDepth, 0.04)
-  addBox(root, surfaces.sofaFabric, 5.1, 0.58, 9.63, 2.85, 0.62, 0.24, 0.05)
-  for (const ax of [3.76, 6.44]) addBox(root, surfaces.sofaFabric, ax, 0.44, 9.25, 0.2, 0.44, 0.96, 0.04)
-  for (const [px, tint] of [[4.15, surfaces.fabricWarm], [6.05, surfaces.brass]]) {
-    const pillow = addBox(root, tint, px, 0.56, 9.42, 0.42, 0.36, 0.14, 0.04, false)
-    pillow.rotation.x = -0.22
+  const cushion = new THREE.MeshStandardMaterial({ color: 0x677c70, roughness: 0.96 })
+  const pillowGold = new THREE.MeshStandardMaterial({ color: 0xb99a70, roughness: 0.94 })
+  addBox(root, surfaces.sofaFabric, 5.1, 0.232, 9.38, 2.76, 0.30, 0.76, 0.05)
+  addBox(root, surfaces.walnut, 5.1, 0.089, 9.36, 2.58, 0.072, 0.66, 0.012, false)
+  for (const x of [4.30, 5.10, 5.90]) {
+    addBox(root, cushion, x, 0.40, (sofaSeatFront + sofaSeatRear) / 2, 0.786, 0.12, sofaSeatRear - sofaSeatFront, 0.047)
+    addBox(root, cushion, x, 0.659, 9.55, 0.787, 0.47, 0.19, 0.069).rotation.x = 0.13
+  }
+  addBox(root, surfaces.sofaFabric, 5.1, 0.59, 9.695, 2.76, 0.56, 0.19, 0.045)
+  for (const x of [3.77, 6.43]) addBox(root, surfaces.sofaFabric, x, 0.435, 9.29, 0.19, 0.43, 0.91, 0.055)
+  for (const [x, tint, roll] of [[4.07, surfaces.fabricWarm, -0.19], [6.16, pillowGold, 0.20]]) {
+    const pillow = addBox(root, tint, x, 0.588, 9.36, 0.345, 0.29, 0.16, 0.069, false)
+    pillow.rotation.set(0.17, 0, roll)
   }
   // Warm floor lamp beside sofa
   addCyl(root, surfaces.frame, 3.25, 0.02, 9.4, 0.18, 0.18, 0.03, 16, false)
-  addCyl(root, surfaces.frame, 3.25, 0.85, 9.4, 0.02, 0.02, 1.65, 12, false)
-  addCyl(root, surfaces.lightStrip, 3.25, 1.72, 9.4, 0.16, 0.22, 0.28, 18, false)
+  addCyl(root, surfaces.frame, 3.25, 0.81, 9.4, 0.017, 0.017, 1.55, 12, false)
+  addCyl(root, surfaces.fabricWarm, 3.25, 1.69, 9.4, 0.17, 0.23, 0.27, 20, false)
+  addCyl(root, surfaces.lightStrip, 3.25, 1.553, 9.4, 0.202, 0.202, 0.007, 20, false)
   blockWalk(3.65, 6.55, 8.75, 9.8, 0)
+
+  const bridgePrint = canvasTexture(840, 504, (ctx, w, h) => {
+    ctx.fillStyle = '#e7decd'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#b9c2ad'
+    ctx.fillRect(0, 341, w, h - 341)
+    ctx.fillStyle = '#758c7c'
+    ctx.beginPath()
+    ctx.moveTo(0, 367)
+    ctx.quadraticCurveTo(174, 320, 382, 388)
+    ctx.quadraticCurveTo(620, 440, 840, 371)
+    ctx.lineTo(w, h)
+    ctx.lineTo(0, h)
+    ctx.fill()
+    ctx.fillStyle = '#c8ad7c'
+    ctx.beginPath()
+    ctx.arc(687, 147, 51, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.strokeStyle = '#30463f'
+    ctx.lineCap = 'round'
+    ctx.lineWidth = 9
+    ctx.beginPath()
+    ctx.moveTo(62, 325)
+    ctx.lineTo(778, 325)
+    ctx.moveTo(420, 405)
+    ctx.bezierCurveTo(420, 311, 414, 209, 481, 127)
+    ctx.stroke()
+    ctx.lineWidth = 2.6
+    for (let i = 0; i < 9; i++) {
+      ctx.beginPath()
+      ctx.moveTo(478 - i * 5.4, 131 + i * 16)
+      ctx.lineTo(165 + i * 26, 320)
+      ctx.stroke()
+    }
+    for (let i = 0; i < 7; i++) {
+      ctx.beginPath()
+      ctx.moveTo(478 - i * 6.6, 131 + i * 19)
+      ctx.lineTo(709 - i * 31, 320)
+      ctx.stroke()
+    }
+    ctx.fillStyle = '#30463f'
+    ctx.font = '700 38px Manrope'
+    ctx.fillText('Cầu Ba Son', 56, 79)
+  })
+  addBox(root, surfaces.walnut, 5.10, 1.81, 10.435, 1.50, 0.91, 0.041, 0.012, false)
+  const loungePrint = addPlane(root, new THREE.MeshBasicMaterial({ map: bridgePrint.texture, toneMapped: false }), 5.10, 1.81, 10.411, 1.45, 0.87)
+  loungePrint.rotation.y = Math.PI
 
   // Warm pendant lamps over Pantry bar
   for (const pz of [6.2, 7.8]) {
@@ -1381,12 +1460,56 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     addCyl(root, surfaces.lightStrip, -12.1, 2.15, pz, 0.1, 0.1, 0.03, 12, false)
   }
 
-  // Low coffee table in front of sofa + books & tray + ottoman
-  addBox(root, surfaces.walnut, 5.1, 0.36, 7.9, 1.35, 0.06, 0.72, 0.02)
-  addBox(root, surfaces.frame, 5.1, 0.18, 7.9, 1.1, 0.34, 0.5, 0.01)
-  addBox(root, surfaces.terrazzo, 4.9, 0.41, 7.9, 0.32, 0.03, 0.24, 0.005, false)
-  addBox(root, surfaces.sageWall, 5.3, 0.405, 7.95, 0.24, 0.025, 0.18, 0.004, false)
-  cloneModel(assets.work, '041-ottoman-cube-accent', root, 3.1, 0.01, 8.2, 0.3, 1.0)
+  addBox(root, surfaces.walnut, 5.1, 0.36, 7.9, 1.35, 0.06, 0.72, 0.030)
+  for (const x of [4.58, 5.62]) {
+    for (const z of [7.66, 8.14]) addBox(root, surfaces.frame, x, 0.167, z, 0.045, 0.33, 0.043, 0.007, false)
+    addBox(root, surfaces.frame, x, 0.089, 7.9, 0.045, 0.035, 0.50, 0.006, false)
+  }
+  addBox(root, surfaces.rugLounge, 5.1, 0.128, 7.9, 1.09, 0.025, 0.51, 0.008, false)
+  const books = new THREE.Group()
+  books.position.set(4.84, 0.39, 7.84)
+  books.rotation.y = 0.22
+  root.add(books)
+  addBox(books, surfaces.sageWall, 0, 0.013, 0, 0.25, 0.027, 0.202, 0.004, false)
+  addBox(books, surfaces.terrazzo, 0.008, 0.033, 0.006, 0.223, 0.012, 0.184, 0.004, false)
+  addBox(books, surfaces.fabricWarm, 0.009, 0.045, 0.007, 0.23, 0.011, 0.188, 0.004, false)
+  addCyl(root, surfaces.terrazzo, 5.41, 0.398, 8.02, 0.069, 0.058, 0.016, 16, false)
+  addCyl(root, surfaces.chrome, 5.41, 0.451, 8.02, 0.043, 0.035, 0.092, 16, false)
+  addCyl(root, surfaces.graphite, 5.41, 0.498, 8.02, 0.043, 0.043, 0.013, 16, false)
+  const controller = new THREE.Group()
+  controller.name = 'lounge-controller'
+  controller.position.set(5.36, 0.391, 7.74)
+  controller.rotation.y = -0.21
+  root.add(controller)
+  addBox(controller, surfaces.graphite, 0, 0.019, 0, 0.150, 0.037, 0.065, 0.015, false)
+  for (const side of [-1, 1]) {
+    addBox(controller, surfaces.graphite, side * 0.059, 0.017, 0.034, 0.043, 0.033, 0.068, 0.014, false).rotation.y = side * 0.24
+    addCyl(controller, surfaces.leatherDark, side * 0.029, 0.042, 0.009, 0.008, 0.008, 0.014, 8, false)
+  }
+  for (const [x, z] of [[0.052, -0.017], [0.073, -0.017], [0.0625, -0.025], [0.0625, -0.009]]) {
+    addCyl(controller, loungeLed, x, 0.039, z, 0.0038, 0.0038, 0.004, 6, false)
+  }
+  addBox(controller, surfaces.frame, -0.056, 0.04, -0.016, 0.028, 0.005, 0.009, 0, false)
+  addBox(controller, surfaces.frame, -0.056, 0.040, -0.016, 0.009, 0.006, 0.026, 0, false)
+
+  const beanBagShape = new THREE.SphereGeometry(1, 22, 12)
+  const bagVertices = beanBagShape.attributes.position
+  for (let i = 0; i < bagVertices.count; i++) {
+    const x = bagVertices.getX(i)
+    const y = bagVertices.getY(i)
+    const z = bagVertices.getZ(i)
+    const lobes = 1 + 0.035 * Math.cos(Math.atan2(z, x) * 5)
+    const height = Math.max(0.01, (y + 0.78) * 0.31 - 0.16 * Math.max(z, 0) * Math.max(y, 0))
+    bagVertices.setXYZ(i, x * 0.40 * lobes, height, z * 0.42 * lobes - y * 0.13)
+  }
+  beanBagShape.computeVertexNormals()
+  const beanBag = new THREE.Mesh(beanBagShape, pillowGold)
+  beanBag.name = 'lounge-beanbag'
+  beanBag.position.set(2.94, 0.005, 8.99)
+  beanBag.rotation.y = -0.57
+  beanBag.castShadow = beanBag.receiveShadow = true
+  root.add(beanBag)
+  blockWalk(2.57, 3.24, 8.63, 9.33, 0)
   blockWalk(4.4, 5.8, 7.5, 8.3, 0)
 
   const movieSeats = [
@@ -1407,15 +1530,64 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   })
 
   // Gaming Corner at Southeast corner (x: 7.7, z: 8.1, facing East wall/monitor)
-  addBox(root, surfaces.graphite, 8.25, 0.72, 8.2, 0.72, 0.045, 1.45, 0.015)
-  for (const lz of [7.55, 8.85]) addBox(root, surfaces.frame, 8.25, 0.36, lz, 0.64, 0.72, 0.045, 0.005)
+  addBox(root, surfaces.walnut, 8.25, 0.725, 8.2, 0.74, 0.050, 1.45, 0.013)
+  for (const z of [7.57, 8.83]) {
+    for (const x of [8.01, 8.52]) addBox(root, surfaces.frame, x, 0.35, z, 0.054, 0.70, 0.053, 0.006)
+    addBox(root, surfaces.frame, 8.26, 0.12, z, 0.55, 0.041, 0.053, 0.006, false)
+  }
   blockWalk(7.85, 8.65, 7.45, 8.95, 0)
+  addBox(root, surfaces.graphite, 8.43, 0.78, 8.2, 0.26, 0.051, 0.37, 0.007, false)
+  addBox(root, surfaces.graphite, 8.49, 0.926, 8.2, 0.054, 0.29, 0.095, 0.012, false)
   addBox(root, surfaces.graphite, 8.35, 1.15, 8.2, 0.06, 0.62, 1.12, 0.02)
   const gameCanvas = canvasTexture(400, 225)
   const gamePlane = addPlane(root, new THREE.MeshBasicMaterial({ map: gameCanvas.texture, toneMapped: false }), 8.312, 1.15, 8.2, 1.04, 0.54)
   gamePlane.rotation.y = -Math.PI / 2
 
-  const gameChair = cloneModel(assets.work, '001-task-chair-mesh', root, 7.45, 0.01, 8.2, Math.PI / 2, 1.02)
+  addBox(root, surfaces.sofaFabric, 8.118, 0.755, 8.2, 0.332, 0.010, 0.637, 0.015, false)
+  addBox(root, surfaces.graphite, 8.10, 0.771, 8.12, 0.164, 0.024, 0.347, 0.005, false)
+  const key = geo.box(0.024, 0.007, 0.019, 0.001)
+  const gameKeys = new THREE.InstancedMesh(key, surfaces.frame, 4 * 14 + 8)
+  const keyMatrix = new THREE.Matrix4()
+  for (let i = 0; i < 4 * 14; i++) {
+    keyMatrix.makeTranslation(8.07 + Math.floor(i / 14) * 0.026, 0.786, 7.974 + (i % 14) * 0.022)
+    gameKeys.setMatrixAt(i, keyMatrix)
+  }
+  for (let i = 0; i < 8; i++) {
+    keyMatrix.makeTranslation(8.04, 0.786, 7.974 + (i < 4 ? i : i + 6) * 0.022)
+    gameKeys.setMatrixAt(4 * 14 + i, keyMatrix)
+  }
+  addBox(root, surfaces.frame, 8.04, 0.786, 8.117, 0.024, 0.007, 0.126, 0.001, false)
+  root.add(gameKeys)
+  addBox(root, surfaces.graphite, 8.10, 0.786, 8.45, 0.109, 0.041, 0.065, 0.019, false)
+  addBox(root, surfaces.brass, 8.116, 0.810, 8.45, 0.029, 0.008, 0.007, 0.003, false)
+  const headset = new THREE.Group()
+  headset.name = 'gaming-headphones'
+  headset.position.set(8.38, 0.751, 8.85)
+  headset.rotation.y = -Math.PI / 2
+  root.add(headset)
+  addCyl(headset, surfaces.graphite, 0, 0.012, 0, 0.065, 0.068, 0.024, 14, false)
+  addCyl(headset, surfaces.chrome, 0, 0.134, 0, 0.010, 0.010, 0.23, 10, false)
+  addBox(headset, surfaces.graphite, 0, 0.249, 0, 0.105, 0.023, 0.037, 0.009, false)
+  const gamingBand = new THREE.Mesh(headsetBand, surfaces.graphite)
+  gamingBand.position.y = 0.214
+  gamingBand.scale.setScalar(1.34)
+  headset.add(gamingBand)
+  for (const side of [-1, 1]) addBox(headset, surfaces.leatherDark, side * 0.064, 0.19, 0, 0.033, 0.074, 0.056, 0.014, false).rotation.z = side * 0.10
+
+  addBox(root, surfaces.graphite, 8.41, 0.27, 7.79, 0.32, 0.47, 0.22, 0.018)
+  addBox(root, surfaces.frame, 8.235, 0.28, 7.79, 0.035, 0.43, 0.18, 0.010, false)
+  for (const y of [0.15, 0.19, 0.23, 0.27, 0.31]) addBox(root, surfaces.graphite, 8.216, y, 7.79, 0.006, 0.009, 0.123, 0.002, false)
+  addBox(root, loungeLed, 8.216, 0.432, 7.755, 0.006, 0.010, 0.033, 0.002, false)
+  addCyl(root, surfaces.sageWall, 8.09, 0.851, 7.66, 0.035, 0.038, 0.20, 14, false)
+  addCyl(root, surfaces.graphite, 8.09, 0.966, 7.66, 0.031, 0.031, 0.028, 14, false)
+  addBox(root, surfaces.terrazzo, 8.41, 0.762, 7.72, 0.125, 0.024, 0.16, 0.004, false).rotation.y = -0.10
+  addBox(root, surfaces.graphite, 8.50, 0.766, 8.575, 0.071, 0.032, 0.145, 0.008, false)
+  for (const z of [8.535, 8.576, 8.616]) addBox(root, surfaces.chrome, 8.461, 0.768, z, 0.008, 0.010, 0.02, 0, false)
+
+  const gameChair = createWorkChair(true)
+  gameChair.position.set(7.45, 0, 8.2)
+  gameChair.rotation.y = Math.PI / 2
+  root.add(gameChair)
   const gameSeat = { pos: vec(7.45, 0, 8.2), rotY: Math.PI / 2, standPos: vec(6.7, 0, 8.2), chair: gameChair }
   chairSpots.push({
     id: 'game-chair',

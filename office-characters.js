@@ -400,7 +400,7 @@ function createSkinnedAvatar(root, { asset, profile }, appearance = null) {
     const weight = still ? 1 : Math.min(1, elapsedInPose * 5)
     for (let i = 0; i < legs.length; i++) {
       const side = i * 2 - 1
-      legs[i]?.(side * 0.104, 0.086, couch ? 0.36 : 0.29, 0, 0, 1, -side * 0.04, poseWeight)
+      legs[i]?.(side * 0.104, couch ? 0.124 : 0.086, couch ? 0.36 : 0.29, 0, 0, 1, -side * 0.04, poseWeight)
     }
     if (mode === 'coffee_put_down') {
       arms[0](-0.16, 1.105, 0.54, -0.75, -1, 0, 0, weight)
