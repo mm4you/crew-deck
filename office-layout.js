@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { officeSun } from './office-sun.mjs'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -314,8 +315,10 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     addBox(roller, surfaces.graphite, 0, 0, 0, width + 0.035, 0.102, 0.104, 0.011, false)
     const cloth = addPlane(roller, blindFabric, 0, -0.063, 0.018, width - 0.035, 1)
     cloth.name = 'roller-cloth'
+    cloth.castShadow = true
     cloth.renderOrder = 4
     const rail = addBox(roller, surfaces.frame, 0, -0.069, 0.018, width - 0.025, 0.027, 0.034, 0.005, false)
+    rail.castShadow = true
     if (pull) {
       addBox(roller, surfaces.chrome, width / 2 - 0.037, -0.946, 0.041, 0.006, 1.80, 0.007, 0.002, false)
       addBox(roller, surfaces.graphite, width / 2 - 0.037, -1.844, 0.041, 0.016, 0.050, 0.016, 0.004, false)
@@ -332,10 +335,14 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     if (blind && [0, 0.5, 1].includes(level)) blind.target = level
   }
   function updateBlinds(dt, immediate = false) {
+    let changed = false
+    let moving = false
     for (const blind of blinds.values()) {
       const next = immediate || Math.abs(blind.travel - blind.target) < 0.004
         ? blind.target : THREE.MathUtils.lerp(blind.travel, blind.target, 1 - Math.exp(-dt * 6.5))
       if (next === blind.travel) continue
+      changed = true
+      if (next !== blind.target) moving = true
       blind.travel = next
       for (const { cloth, rail, drop } of blind.panels) {
         const travel = drop * next
@@ -345,6 +352,12 @@ export function buildOfficeLayout(scene, assets, surfaces) {
         rail.position.y = -0.069 - travel
       }
     }
+    if (!changed || officeNight) return false
+    const now = performance.now()
+    if (moving && now - lastShadowRefresh < 100) return false
+    lastShadowRefresh = now
+    if (daylightWash.visible) paintDaylight()
+    return hasShadowMap
   }
   function mountRoomSign(parent, x, y, z, yaw, width, height, section) {
     const mount = new THREE.Group()
@@ -2379,10 +2392,15 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   sun.shadow.radius = 2.5
   root.add(sun, sun.target)
 
-  // On renderers without shadow maps, keep the footprint of the same east/north glazing.
   const sunlightDirection = sun.position.clone().sub(sun.target.position).normalize()
-  const daylightMap = canvasTexture(512, 416, (ctx, w, h) => {
-    const pixels = ctx.createImageData(w, h)
+  const daylightMap = canvasTexture(320, 264)
+  const ctx = daylightMap.context
+  const { width: w, height: h } = daylightMap.canvas
+  const pixels = ctx.createImageData(w, h)
+  const eastCurtains = Array.from({ length: eastBays }, (_, i) => blinds.get(`east-${i + 1}`))
+  const northCurtains = Array.from({ length: 3 }, (_, i) => blinds.get(`north-${i + 1}`))
+  function paintDaylight() {
+    pixels.data.fill(0)
     function interiorBand(value, start, end, softness) {
       return THREE.MathUtils.smoothstep(value, start, start + softness) * (1 - THREE.MathUtils.smoothstep(value, end - softness, end))
     }
@@ -2394,36 +2412,66 @@ export function buildOfficeLayout(scene, assets, surfaces) {
       const z = back + depth * (py + 0.5) / h
       for (let px = 0; px < w; px++) {
         const x = left + width * (px + 0.5) / w
-        const eastTime = (right - x) / sunlightDirection.x
-        const northTime = (back - z) / sunlightDirection.z
+        const eastTime = sunlightDirection.x > 0 ? (right - x) / sunlightDirection.x : Infinity
+        const northTime = sunlightDirection.z < 0 ? (back - z) / sunlightDirection.z : Infinity
         const east = eastTime < northTime
         const distance = Math.min(eastTime, northTime)
         const paneHeight = distance * sunlightDirection.y
+        if (paneHeight > roofY) continue
         const lateral = east ? z + distance * sunlightDirection.z : x + distance * sunlightDirection.x
         const softness = 0.078 + 0.01 * distance
         const opening = east
           ? interiorBand(lateral, back + 0.08, front - 0.08, softness)
           : interiorBand(lateral, 2.08, right - 0.08, softness)
+        if (!opening) continue
+        const curtain = east ? eastCurtains[Math.floor((lateral - back) / eastBayW)] : northCurtains[Math.floor((lateral - 2) / neBayW)]
+        const panel = curtain.panels[paneHeight < upperY ? 0 : 1]
+        const edge = panel.cloth.parent.position.y - 0.063 - panel.drop * curtain.travel
+        const transmission = 1 - 0.87 * THREE.MathUtils.smoothstep(paneHeight, edge - softness, edge + softness)
         const rails = clearOfFrame(lateral, east ? back : 2.0, east ? eastBayW : neBayW, softness)
         const sash = interiorBand(paneHeight, 0.18, roofY - 0.14, 0.26) * THREE.MathUtils.smoothstep(Math.abs(paneHeight - upperY), 0.05, 0.22)
         const index = (py * w + px) * 4
         pixels.data[index] = 255
         pixels.data[index + 1] = 208
         pixels.data[index + 2] = 150
-        pixels.data[index + 3] = Math.round(202 * opening * rails * sash * Math.exp(-distance * 0.048))
+        pixels.data[index + 3] = Math.round(202 * transmission * opening * rails * sash * Math.exp(-distance * 0.048))
       }
     }
     ctx.putImageData(pixels, 0, 0)
-  }).texture
-  const daylightWash = addPlane(root, new THREE.MeshBasicMaterial({ map: daylightMap, opacity: 0.18, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, alphaTest: 0.003 }), cx, 0.008, cz, width, depth)
+    daylightMap.texture.needsUpdate = true
+  }
+  const daylightWash = addPlane(root, new THREE.MeshBasicMaterial({ map: daylightMap.texture, opacity: 0.18, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, alphaTest: 0.003 }), cx, 0.008, cz, width, depth)
   daylightWash.name = 'shadowless-window-light'
   daylightWash.rotation.x = -Math.PI / 2
   daylightWash.visible = false
   let officeNight = false
   let hasShadowMap = true
+  let solarMinute = -1
+  let daylightStrength = 1
+  let lastShadowRefresh = -Infinity
+
+  function updateSun(timestamp) {
+    const minute = Math.floor(timestamp / 60000)
+    if (minute === solarMinute) return false
+    solarMinute = minute
+    let direction = officeSun(timestamp)
+    // Manual day view outside daylight hours uses 09:00 on the same local date.
+    if (direction.up <= 0.05) {
+      const localDay = Math.floor((timestamp + 7 * 3600000) / 86400000)
+      direction = officeSun(localDay * 86400000 + 2 * 3600000)
+    }
+    sunlightDirection.set(direction.east, direction.up, -direction.north)
+    sun.position.copy(sun.target.position).addScaledVector(sunlightDirection, 23)
+    daylightStrength = 0.6 + 0.55 * direction.up
+    sun.color.setHex(0xffbc79).lerp(new THREE.Color(0xfff1d7), direction.up)
+    updateDirectLight()
+    return !officeNight
+  }
+
   function updateDirectLight() {
-    sun.intensity = officeNight ? 0.11 : hasShadowMap ? 2.72 : 1.68
+    sun.intensity = officeNight ? 0.11 : daylightStrength * (hasShadowMap ? 2.72 : 1.68)
     daylightWash.visible = !officeNight && !hasShadowMap
+    if (daylightWash.visible) paintDaylight()
   }
 
   const fillLight = new THREE.DirectionalLight(0xfff1dc, 0.45)
@@ -2637,6 +2685,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   }
 
   updateDirectorName('')
+  updateSun(Date.now())
   updateAmbientScreens(0, false, false)
 
   const agentFurniture = [
@@ -2670,6 +2719,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     updateMeetingDisplay,
     meetingBookingScreen,
     updateBlinds,
+    updateSun,
     getBlindLevel: id => blinds.get(id)?.target ?? 0,
     getBlindLevels: () => Object.fromEntries([...blinds].map(([id, blind]) => [id, { target: blind.target, travel: blind.travel }])),
     hasMovingBlinds: () => [...blinds.values()].some(blind => blind.travel !== blind.target),

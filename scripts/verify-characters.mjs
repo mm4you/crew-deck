@@ -520,6 +520,21 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       const canvas = layout.ledScreenMesh.material.map.image
       return { shots, results: { distance: 4, canvas: [canvas.width, canvas.height], renders: renderStats } }
     }
+    if (roomPreview === 'sunlight') {
+      const view = [[-0.45, 2.21, 5.15], [5.89, 0.47, -2.09]]
+      layout.setNight(false)
+      for (const quality of ['high', 'performance']) {
+        renderer.shadowMap.enabled = quality === 'high'
+        layout.setGraphics(quality, renderer.shadowMap.enabled ? 1536 : 0)
+        for (const [hour, level] of [[8, 0], [8, 0.5], [8, 1], [12, 0], [16, 0]]) {
+          layout.updateSun(Date.UTC(2026, 5, 21, hour - 7))
+          for (const id of Object.keys(layout.getBlindLevels())) layout.setBlind(id, level)
+          layout.updateBlinds(0, true)
+          capture(`${quality}-${hour}-${level}`, ...view)
+        }
+      }
+      return { shots, results: renderStats }
+    }
     if (roomPreview === 'lighting') {
       const views = {
         riverDesks: [[-0.45, 2.21, 5.15], [5.89, 0.47, -2.09]],
@@ -2635,7 +2650,7 @@ try {
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
   const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
-  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|board|scale|palette|chair-types|meeting-fitout|facade-blinds)-(before|after)$/.exec(prefix)?.[1] || ''
+  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|sunlight|board|scale|palette|chair-types|meeting-fitout|facade-blinds)-(before|after)$/.exec(prefix)?.[1] || ''
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {

@@ -502,8 +502,9 @@ export async function mountOffice(container, callbacks) {
     }
     const ambient = agentManager.step(dt, elapsed, reduce)
     layout.updateDoors(dt, reduce)
-    layout.updateBlinds(dt, reduce)
+    if (layout.updateBlinds(dt, reduce)) renderer.shadowMap.needsUpdate = true
     if (now >= nextMeetingDisplayUpdate) {
+      if (layout.updateSun(Date.now())) renderer.shadowMap.needsUpdate = true
       layout.updateMeetingDisplay()
       nextMeetingDisplayUpdate = now + 1000
     }
