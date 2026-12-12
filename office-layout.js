@@ -938,7 +938,11 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   }
 
   // Lounge Sofa facing North (-Z) + decorative cushions & floor lamp
-  addBox(root, surfaces.sofaFabric, 5.1, 0.24, 9.25, 2.85, 0.44, 0.96, 0.06)
+  const sofaSeatFront = 8.92
+  const sofaSeatRear = 9.72
+  const sofaSeatDepth = sofaSeatRear - sofaSeatFront
+  addBox(root, surfaces.sofaFabric, 5.1, 0.20, 9.38, 2.77, 0.36, 0.65, 0.06)
+  addBox(root, surfaces.sofaFabric, 5.1, 0.40, (sofaSeatFront + sofaSeatRear) / 2, 2.77, 0.12, sofaSeatDepth, 0.04)
   addBox(root, surfaces.sofaFabric, 5.1, 0.58, 9.63, 2.85, 0.62, 0.24, 0.05)
   for (const ax of [3.76, 6.44]) addBox(root, surfaces.sofaFabric, ax, 0.44, 9.25, 0.2, 0.44, 0.96, 0.04)
   for (const [px, tint] of [[4.15, surfaces.fabricWarm], [6.05, surfaces.brass]]) {

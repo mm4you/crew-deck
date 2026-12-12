@@ -113,14 +113,14 @@ Giám đốc là robot đen-vàng bóng · agent là người xanh ngọc trơn 
 - [x] **B3. Đi bộ tự nhiên.** Xoay thân mượt theo hướng đi, tăng/giảm tốc, tốc độ clip khớp tốc độ di chuyển (không trượt chân), dừng không giật.
   - Kết quả: Bổ sung gia tốc/giảm tốc vận tốc mượt, tắt rung/trượt tại chỗ khi chạm tường, nội suy góc xoay thân độc lập nhịp khung hình (`dampAngle`) cho cả giám đốc và agent, chuyển tiếp mượt giữa đoạn đường và tự khớp `timeScale` của clip `walk` theo tốc độ di chuyển thực tế và độ dài sải chân từng mô hình (`walkRefSpeed`). Thử nghiệm `b3-walk`: giám đốc tăng tốc `1.44 → 1.76 → 1.82 → 1.85 m/s`, rẽ 90° (`1.571 rad`, bước góc tối đa `0.478 rad`), giảm tốc dừng êm (`0.32 → 0.06 → 0 m/s`), sai số khớp sải chân `maxCruiseStrideErr: 0.041`; agent đi dạo đạt `1.45 m/s` với `walkScale: 1.268` (`walkRefSpeed: 1.144`). Kiểm tra hồi quy `seat-exit` đạt 6/6 (`clear: true`). Đã mở xem ảnh `final-b3-walk-midstride.png`, `final-b3-walk-turn.png`, `final-b3-walk-stop.png` và `final-b3-agent-walk.png` (ghi nhận thêm chi tiết đai tai nghe vòng cổ ở `Codex Idle 1` hơi nhô phía sau gáy khi nhìn gần để chỉnh thêm ở B12/B17).
   - Bằng chứng: `renders/final-b3-walk-midstride.png`, `renders/final-b3-walk-turn.png`, `renders/final-b3-walk-stop.png`, `renders/final-b3-agent-walk.png`, `renders/verify-b3-walk.json`, `renders/verify-seat-exit.json`.
-- [ ] **B4. Tư thế ngồi đúng**, chụp cận `final-pose-*.png`:
+- [x] **B4. Tư thế ngồi đúng**, chụp cận `final-pose-*.png`:
   - làm việc: hông trên mặt ghế, lưng thẳng nhẹ, tay trên bàn phím, mắt nhìn màn hình, gõ phím;
   - chơi game: hai tay cầm tay cầm phía trước (sửa lỗi dang tay ở ảnh người dùng gửi);
   - ngủ gục: đầu gục, tay thả/đặt bàn;
   - xem phim: ngả sofa, mặt hướng TV;
   - pha cà phê: đứng trước máy, tay cầm ly, uống.
-  - Gợi ý kỹ thuật ở AGENTS.md mục 7 (chưa kiểm chứng; thử rồi nhìn ảnh).
-  - Kết quả ảnh hiện tại: tay đã tới bàn phím và giữ tay cầm ở phía trước. Ở góc trước, chân tư thế xem phim còn xuyên mép đệm sofa. Kiểm lại cùng mẫu sofa mới ở C18.
+  - Đã mở xem ảnh góc chéo và góc ngang của cả năm tư thế trên Tauri/WebView2. Thu mép đệm sofa để hai cẳng chân ở phía trước đệm khi ngả người xem TV. Kiểm tra rời hai sofa bằng phím E, WASD và nhấp sàn đạt 6/6.
+  - Bằng chứng `renders/final-pose-{work,game,nap,movie,coffee}.png`, các ảnh `-side.png` tương ứng và `renders/verify-seat-exit.json`. Kiểm lại tư thế xem phim khi đổi mẫu sofa ở C18.
 - [ ] **B5. Chuyển tiếp** đứng → ngồi → đứng, đi tới ghế rồi quay lưng ngồi xuống, đẩy ghế nhẹ; không teleport.
 - [ ] **B6. Đi theo lối, tránh nội thất.** Chạy 20 lộ trình ngẫu nhiên giữa bàn–pantry–sofa–góc game; không xuyên bàn/ghế/tường/kính; không kẹt.
 - [ ] **B7. Hoạt động lúc rảnh** (pha cà phê, ngủ gục, xem phim, chơi game) chọn ngẫu nhiên, thời lượng/thời điểm lệch nhau giữa các agent, không đồng bộ như robot.

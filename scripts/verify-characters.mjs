@@ -478,7 +478,9 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
     rig.root.rotation.y = yaw
     for (let frame = 1; frame <= 120; frame++) rig.applyPose(pose, frame / 60, 1 / 60)
     const standing = name === 'walk' || name === 'coffee'
-    const offset = new T.Vector3(side ? (standing ? 3.05 : 2.55) : (standing ? 2.15 : 1.85), standing ? 0.34 : 0.61, side ? front : 2.25)
+    const offset = name === 'game' && !side ? new T.Vector3(2.35, 0.61, 1.12)
+      : name === 'coffee' && !side ? new T.Vector3(2.8, 0.42, 1.04)
+        : new T.Vector3(side ? (standing ? 3.05 : 2.55) : (standing ? 2.15 : 1.85), standing ? 0.34 : 0.61, side ? front : 2.25)
     offset.applyAxisAngle(up, yaw)
     camera.position.copy(origin).add(offset)
     camera.position.y += height
