@@ -627,6 +627,47 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       if (Object.keys(results).length !== 11) throw new Error('Expected ten window controls and one meeting room control')
       return { shots, results }
     }
+    if (roomPreview === 'meeting-city') {
+      const { buildSaigon } = await import('/saigon.js')
+      const city = buildSaigon(scene, layout.sunlightDirection)
+      camera.far = 2200
+      camera.fov = 60
+      camera.updateProjectionMatrix()
+      const view = [[-12.98, 1.6, -4.4], [-6.8, 1.25, -4.65]]
+      for (const [quality, size] of [['high', 1536], ['balanced', 1024], ['performance', 0]]) {
+        city.setWaterMode({ high: 'reflections', balanced: 'waves', performance: 'static' }[quality])
+        renderer.shadowMap.enabled = Boolean(size)
+        layout.setGraphics(quality, size)
+        for (const hour of quality === 'high' ? [7, 12, 16, 20] : [7, 20]) {
+          const night = hour === 20
+          scene.environmentIntensity = night ? 0.14 : 0.48
+          city.setNight(night)
+          layout.setNight(night)
+          layout.updateSun(Date.UTC(2026, 2, 21, hour - 7))
+          city.frame(1)
+          for (const level of [0, 1]) {
+            layout.setBlind('meeting', level)
+            layout.updateBlinds(0, true)
+            layout.updateAmbientScreens(1, false, false)
+            const name = quality + '-' + hour + '-' + level
+            capture(name, ...view)
+            const dust = layout.root.getObjectByName('meeting-sun-dust')
+            renderStats[name].dust = dust?.visible ? dust.geometry.drawRange.count : 0
+            if (quality === 'performance' && hour === 7 && level === 0) {
+              layout.setGraphics('performance', 1024)
+              if (dust?.visible) throw Error('Low graphics with shadows must still hide dust')
+              layout.setGraphics('performance', 0)
+            }
+            if (night && level === 1 && quality === 'balanced') {
+              layout.toggleCeiling()
+              capture('night-off', ...view)
+              layout.toggleCeiling()
+            }
+          }
+        }
+      }
+      return { shots, results: renderStats }
+    }
     if (roomPreview === 'river-light') {
       const { buildSaigon } = await import('/saigon.js')
       const city = buildSaigon(scene, layout.sunlightDirection)
@@ -2897,7 +2938,7 @@ try {
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
   const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
-  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|sunlight|river-light|blind-reach|board|scale|palette|chair-types|meeting-fitout|meeting-sun|facade-blinds)-(before|after)$/.exec(prefix)?.[1] || ''
+  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|sunlight|river-light|blind-reach|board|scale|palette|chair-types|meeting-fitout|meeting-sun|meeting-city|facade-blinds)-(before|after)$/.exec(prefix)?.[1] || ''
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
@@ -3014,6 +3055,16 @@ try {
     if (prefix === 'lobby-after') {
       const lobby = preview.results.lobby
       if (!lobby?.flushAtThreshold || !lobby.walkableFloor || !lobby.pairedLeaves || lobby.elevatorSurrounds !== 2) throw new Error(`Lobby setup is incomplete: ${JSON.stringify(lobby)}`)
+    }
+    if (prefix === 'meeting-city-after') {
+      for (const [name, stats] of Object.entries(preview.results)) {
+        const lit = name === 'high-7-0' || name === 'balanced-7-0'
+        if ((stats.dust > 0) !== lit) throw Error('Unexpected sun dust in ' + name)
+      }
+      if (preview.shots['night-off'] === preview.shots['balanced-20-1']) throw Error('Ceiling switch did not affect the room')
+      for (const [label, shot] of [['curtain-open', 'high-7-0'], ['curtain-closed', 'high-7-1'], ['sunbeam', 'balanced-7-0']]) {
+        await writeFile(new URL('final-meeting-' + label + '.png', output), Buffer.from(preview.shots[shot], 'base64'))
+      }
     }
     if (prefix === 'meeting-sun-after') {
       const stats = preview.results
