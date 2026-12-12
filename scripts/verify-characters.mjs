@@ -331,6 +331,25 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       shots[name] = renderer.domElement.toDataURL('image/png').split(',')[1]
       renderStats[name] = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }
     }
+    if (roomPreview === 'palette') {
+      const views = {
+        lobby: [[2.82, 1.85, 10.93], [-0.95, 1.52, 13.89]],
+        entrance: [[0.48, 2.01, 9.78], [0.42, 1.35, -2.8]],
+        meeting: [[-7.5, 1.97, -2.43], [-10.4, 1.24, -5.56]],
+        pantry: [[-8.90, 1.84, 7.46], [-12.43, 1.37, 7.13]],
+        lounge: [[1.92, 1.91, 8.32], [5.50, 1.05, 8.53]],
+        suite: [[-5.38, 5.77, -1.82], [-9.18, 4.83, -5.62]],
+      }
+      for (const [name, [position, aim]] of Object.entries(views)) capture(name, position, aim)
+      layout.setNight(true)
+      capture('night', ...views.entrance)
+      layout.setGraphics('performance', 0)
+      renderer.shadowMap.enabled = false
+      layout.setNight(false)
+      capture('low', ...views.entrance)
+      const accents = layout.root.getObjectsByProperty('name', 'crewdeck-enamel-accent')
+      return { shots, results: { ...renderStats, accents: accents.length, sharedEnamel: new Set(accents.map(accent => accent.material)).size } }
+    }
     if (roomPreview === 'scale') {
       scene.updateMatrixWorld(true)
       const bounds = object => new T.Box3().setFromObject(object)
@@ -2211,7 +2230,7 @@ try {
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
   const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
-  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|board|scale)-(before|after)$/.exec(prefix)?.[1] || ''
+  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|board|scale|palette)-(before|after)$/.exec(prefix)?.[1] || ''
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
@@ -2341,6 +2360,9 @@ try {
         || !inRange(size.roomCeilings, 3.0, 3.32) || !inRange(Object.values(size.avatars), 1.68, 1.80)) {
         throw new Error(`Office dimensions are outside the intended ranges: ${JSON.stringify(size)}`)
       }
+    }
+    if (prefix === 'palette-after' && (preview.results.accents !== 9 || preview.results.sharedEnamel !== 1)) {
+      throw new Error('The office enamel accents no longer share one finish')
     }
     for (const [name, data] of Object.entries(preview.shots)) await writeFile(new URL(`${prefix}-${name}.png`, output), Buffer.from(data, 'base64'))
     await writeFile(new URL(`verify-${prefix}.json`, output), JSON.stringify(preview.results, null, 2) + '\n')

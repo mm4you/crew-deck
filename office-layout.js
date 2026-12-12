@@ -172,6 +172,21 @@ function makeRugMaterial(baseHex, accentHex) {
 
 export function createSurfaces({ oak, floor, normal }) {
   const std = (color, roughness = 0.7, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, ...extra })
+  const wallGrain = canvasTexture(128, 128, (ctx, w, h) => {
+    const pixels = ctx.createImageData(w, h)
+    let seed = 17471
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      seed = (seed * 16807) % 2147483647
+      const shade = 115 + seed % 30
+      pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = shade
+      pixels.data[i + 3] = 255
+    }
+    ctx.putImageData(pixels, 0, 0)
+  }).texture
+  wallGrain.colorSpace = THREE.NoColorSpace
+  wallGrain.wrapS = wallGrain.wrapT = THREE.RepeatWrapping
+  wallGrain.repeat.set(4, 3)
+  const plasterFinish = { bumpMap: wallGrain, bumpScale: 0.012 }
   const floorGround = std(0xcbbba8, 0.56, { map: floor.clone(), normalMap: normal.clone(), normalScale: new THREE.Vector2(0.22, 0.22) })
   floorGround.map.repeat.set(9.5, 8)
   floorGround.map.needsUpdate = true
@@ -185,17 +200,19 @@ export function createSurfaces({ oak, floor, normal }) {
   floorMezz.normalMap.needsUpdate = true
 
   return {
-    ceiling: std(0xedeae2, 0.88, { emissive: 0x6f6a60, emissiveIntensity: 0.22 }),
-    plaster: std(0xd2cec3, 0.86),
-    warmWall: std(0xa8a193, 0.84),
-    sageWall: std(0x4f5c52, 0.82),
+    ceiling: std(0xede9df, 0.90, { ...plasterFinish, emissive: 0x6f6a60, emissiveIntensity: 0.22 }),
+    plaster: std(0xd1c9b8, 0.91, plasterFinish),
+    warmWall: std(0xa8a193, 0.89, plasterFinish),
+    sageWall: std(0x536358, 0.89, plasterFinish),
     slabEdge: std(0x3a3e3b, 0.45, { metalness: 0.35 }),
     frame: std(0x282c2a, 0.34, { metalness: 0.62 }),
     graphite: std(0x232826, 0.48, { metalness: 0.3 }),
     chrome: std(0xc8cecb, 0.22, { metalness: 0.88 }),
     brass: std(0xc9a96e, 0.32, { metalness: 0.75 }),
     walnut: std(0x7c583f, 0.56, { map: oak }),
-    lightWood: std(0xc5a882, 0.52, { map: oak }),
+    lightWood: std(0xc7a982, 0.58, { map: oak }),
+    crewdeckEnamel: std(0x3a8a74, 0.46, { metalness: 0.18 }),
+    glazedTile: std(0x55746a, 0.54),
     terrazzo: std(0xdcd8ce, 0.42),
     floorGround,
     floorMezz,
@@ -270,6 +287,11 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     m.position.set(x, y, z)
     parent.add(m)
     return m
+  }
+  const addEnamel = (parent, x, y, z, w, h, d) => {
+    const inlay = addBox(parent, surfaces.crewdeckEnamel, x, y, z, w, h, d, 0, false)
+    inlay.name = 'crewdeck-enamel-accent'
+    return inlay
   }
   function mountRoomSign(parent, x, y, z, yaw, width, height, section) {
     const mount = new THREE.Group()
@@ -454,7 +476,11 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   addBox(lobby, surfaces.lightStrip, 0, 3.352, 0.26, 5.52, 0.030, 0.142, 0.004, false)
   for (const x of [-3.55, 3.55]) {
     addBox(lobby, surfaces.warmWall, x, 1.72, 1.892, 1.17, 3.26, 0.07, 0.011, false)
-    addBox(lobby, surfaces.brass, x, 1.67, 1.844, 0.012, 2.62, 0.014, 0.002, false)
+    addEnamel(lobby, x, 1.67, 1.844, 0.025, 2.62, 0.018)
+  }
+  for (const side of [-1, 1]) {
+    addBox(lobby, surfaces.sageWall, side * 4.421, 0.613, 0.06, 0.054, 1.226, 3.77, 0.009, false)
+    addBox(lobby, surfaces.lightWood, side * 4.387, 1.239, 0.06, 0.061, 0.033, 3.80, 0.006, false)
   }
   const indicator = canvasTexture(128, 64, (ctx, w, h) => {
     ctx.fillStyle = '#192622'
@@ -486,6 +512,10 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     [-6.6, 1.8],
   ]) {
     addBox(root, surfaces.plaster, colX, roofY / 2, colZ, 0.38, roofY, 0.38, 0.025)
+    addBox(root, surfaces.lightWood, colX, 0.588, colZ, 0.411, 1.176, 0.411, 0.019)
+    addBox(root, surfaces.graphite, colX, 0.085, colZ, 0.422, 0.17, 0.422, 0.016, false)
+    addBox(root, surfaces.graphite, colX, 1.185, colZ, 0.418, 0.032, 0.418, 0.005, false)
+    addEnamel(root, colX, 1.155, colZ - 0.209, 0.384, 0.023, 0.015)
     blockWalk(colX - 0.22, colX + 0.22, colZ - 0.22, colZ + 0.22, 0)
   }
 
@@ -582,6 +612,10 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   // Architectural details: south wall walnut feature panels and CrewDeck sign.
   for (const sx of [-2.9, 2.9]) {
     addBox(root, surfaces.walnut, sx, 1.6, front - 0.05, 1.35, 3.1, 0.05, 0.01, false)
+  }
+  for (const [x, span] of [[-8.65, 5.38], [5.75, 4.26]]) {
+    addBox(root, surfaces.sageWall, x, 0.556, front - 0.022, span, 1.105, 0.039, 0.011, false)
+    addBox(root, surfaces.lightWood, x, 1.114, front - 0.029, span + 0.03, 0.034, 0.049, 0.004, false)
   }
   const drawEntranceSign = mountRoomSign(root, 2.9, 1.85, front - 0.084, Math.PI, 1.26, 0.41, 'SAIGON MARINA IFC · TẦNG 24')
   drawEntranceSign('CrewDeck')
@@ -1243,6 +1277,9 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   addBox(root, surfaces.frame, -10.2, 2.9, -4.8, 2.2, 0.05, 0.06, 0.005, false)
   addBox(root, surfaces.lightStrip, -10.2, 2.86, -4.8, 2.1, 0.012, 0.03, 0, false)
   // Meeting presentation TV on West wall
+  addBox(root, surfaces.sageWall, -13.426, 1.84, -4.8, 0.104, 2.31, 3.54, 0.018, false)
+  addBox(root, surfaces.lightWood, -13.362, 0.718, -4.8, 0.047, 0.053, 3.56, 0.006, false)
+  addEnamel(root, -13.350, 2.83, -4.8, 0.008, 0.020, 2.89)
   addBox(root, surfaces.graphite, -13.28, 1.75, -4.8, 0.08, 1.28, 2.25, 0.02)
   const meetTvSurf = canvasTexture(512, 288, (ctx, w, h) => {
     ctx.fillStyle = '#141d1a'
@@ -1264,6 +1301,14 @@ export function buildOfficeLayout(scene, assets, surfaces) {
 
   // ================= 6. PANTRY & ESPRESSO BAR (SOUTHWEST) =================
   const pantryCabinet = new THREE.MeshStandardMaterial({ color: 0x657467, roughness: 0.76 })
+  addBox(root, surfaces.glazedTile, -13.456, 1.356, 7.10, 0.071, 0.700, 4.20, 0.009, false)
+  const tileJoints = new THREE.InstancedMesh(unitBox, surfaces.sageWall, 13)
+  const tileMatrix = new THREE.Matrix4()
+  for (let i = 0; i < tileJoints.count; i++) {
+    tileJoints.setMatrixAt(i, tileMatrix.makeScale(0.009, 0.694, 0.007).setPosition(-13.414, 1.356, 5.16 + i * 0.322))
+  }
+  root.add(tileJoints)
+  addEnamel(root, -13.407, 1.35, 7.10, 0.010, 0.008, 4.16)
   addBox(root, surfaces.graphite, -12.36, 0.060, 7.1, 0.83, 0.12, 4.04, 0.01, false)
   addBox(root, pantryCabinet, -12.30, 0.53, 7.1, 0.94, 0.84, 4.10, 0.012)
   for (const z of [5.40, 6.08, 6.76, 7.44, 8.12, 8.80]) {
@@ -1273,6 +1318,8 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   addBox(root, surfaces.terrazzo, -12.30, 0.99, 6.49, 1.02, 0.06, 2.96, 0.010)
   addBox(root, surfaces.terrazzo, -12.30, 0.99, 8.90, 1.02, 0.06, 0.58, 0.010)
   for (const x of [-12.71, -11.89]) addBox(root, surfaces.terrazzo, x, 0.99, 8.29, 0.20, 0.06, 0.64, 0, false)
+  addBox(root, pantryCabinet, -13.095, 0.53, 7.1, 0.65, 0.84, 4.10, 0.010)
+  addBox(root, surfaces.terrazzo, -13.115, 0.99, 7.10, 0.610, 0.06, 4.18, 0, false)
   const sink = new THREE.Group()
   sink.name = 'pantry-sink'
   sink.position.set(-12.30, 0, 8.29)
@@ -1324,6 +1371,10 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   })
 
   addBox(root, surfaces.walnut, -13.19, 1.70, 6.86, 0.39, 0.045, 1.80, 0.008, false).name = 'pantry-shelf'
+  for (const z of [6.23, 7.49]) {
+    addBox(root, surfaces.graphite, -13.44, 1.625, z, 0.032, 0.128, 0.052, 0.006, false)
+    addBox(root, surfaces.graphite, -13.31, 1.665, z, 0.27, 0.017, 0.05, 0.005, false)
+  }
   const mugGlaze = new THREE.MeshStandardMaterial({ color: 0xf0e7d5, roughness: 0.42 })
   const mugHandle = new THREE.TorusGeometry(0.032, 0.008, 6, 14)
   for (const z of [6.13, 6.31, 6.49]) {
@@ -1419,6 +1470,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   // TV credenza faces the sofa. The television and its playback plane share the existing screen position.
   addBox(root, surfaces.walnut, 5.1, 0.315, 6.35, 2.80, 0.45, 0.50, 0.025)
   addBox(root, surfaces.graphite, 5.1, 0.052, 6.34, 2.62, 0.102, 0.40, 0.012, false)
+  addEnamel(root, 5.1, 0.113, 6.607, 2.56, 0.014, 0.011)
   for (const x of [4.10, 6.10]) {
     addBox(root, surfaces.walnut, x, 0.318, 6.615, 0.69, 0.358, 0.041, 0.012, false)
     addBox(root, surfaces.frame, x, 0.454, 6.641, 0.135, 0.012, 0.025, 0.004, false)
@@ -1950,6 +2002,8 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   // Credenza & Warm Slatted Oak Feature Wall behind Executive Desk (West wall) with LED cove strip
   addBox(upperGroup, surfaces.walnut, -12.85, 0.44, -3.6, 0.62, 0.88, 3.8, 0.015)
   addBox(upperGroup, surfaces.lightWood, -12.85, 0.9, -3.6, 0.66, 0.04, 3.86, 0.01)
+  addBox(upperGroup, surfaces.sageWall, -12.525, 0.46, -3.6, 0.043, 0.695, 3.58, 0.012, false)
+  addEnamel(upperGroup, -12.495, 0.775, -3.6, 0.017, 0.015, 3.47)
   for (let i = 0; i < 6; i++) {
     addBox(upperGroup, [surfaces.terrazzo, surfaces.sageWall, surfaces.graphite][i % 3], -12.85, 1.03, -4.7 + i * 0.06, 0.16, 0.24, 0.045, 0.003, false)
   }
