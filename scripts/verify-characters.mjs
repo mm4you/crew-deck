@@ -331,6 +331,67 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       shots[name] = renderer.domElement.toDataURL('image/png').split(',')[1]
       renderStats[name] = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }
     }
+    if (roomPreview === 'scale') {
+      scene.updateMatrixWorld(true)
+      const bounds = object => new T.Box3().setFromObject(object)
+      const ySpan = object => bounds(object).getSize(new T.Vector3()).y
+      function avatarHeight(rig) {
+        const box = new T.Box3()
+        const vertex = new T.Vector3()
+        rig.root.updateMatrixWorld(true)
+        rig.root.traverseVisible(mesh => {
+          if (!mesh.isSkinnedMesh) return
+          for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
+            box.expandByPoint(mesh.getVertexPosition(i, vertex).applyMatrix4(mesh.matrixWorld))
+          }
+        })
+        return box.getSize(vertex).y
+      }
+      const heights = {
+        doors: Object.fromEntries(layout.doors.map(door => [door.id, ySpan(door.pivot)])),
+        headGaps: layout.doors.filter(door => door.id === 'meeting-door' || door.id === 'director-door')
+          .flatMap(door => door.pivot.parent.children.filter(child => child.name === 'partition-door-header')
+            .map(header => bounds(header).min.y - bounds(door.pivot).max.y)),
+        worktops: layout.root.children.filter(object => /^workstation-[A-C][1-4]$/.test(object.name))
+          .map(station => bounds(station.getObjectByName('workstation-desktop') || station.children[0]).max.y),
+        directorDesk: bounds(layout.root.getObjectByName('executive-desktop')).max.y - OFFICE_BOUNDS.upperY,
+        meetingTable: bounds(layout.root.getObjectByName('meeting-table')).max.y,
+        workSeats: layout.stations.map(station => {
+          const ray = new T.Raycaster(station.chair.getWorldPosition(new T.Vector3()).add(new T.Vector3(0, 0.57, 0)), new T.Vector3(0, -1, 0))
+          return ray.intersectObject(station.chair, true)[0]?.point.y
+        }),
+        roomCeilings: layout.root.getObjectsByProperty('name', 'ceiling-luminaire-diffusers')
+          .filter(mesh => mesh.parent.position.x < -3.2 && mesh.parent.position.z < 4.3)
+          .map(mesh => bounds(mesh).min.y - (mesh.parent.position.y > OFFICE_BOUNDS.upperY ? OFFICE_BOUNDS.upperY : 0)),
+        openPlanCeiling: OFFICE_BOUNDS.roofY,
+        avatars: {},
+      }
+      const rig = createCharacterRig('director', assets.getAvatar)
+      await rig.setModel()
+      rig.applyPose('stand', 0, 0, true)
+      scene.add(rig.root)
+      heights.avatars.director = avatarHeight(rig)
+      for (const role of ['codex', 'antigravity', 'claude-code', 'opencode', 'hermes', 'deepseek', 'openclaw']) {
+        const avatar = createCharacterRig(role, assets.getAvatar)
+        await avatar.setModel()
+        avatar.applyPose('stand', 0, 0, true)
+        heights.avatars[role] = avatarHeight(avatar)
+        avatar.dispose()
+      }
+      const director = layout.doors.find(door => door.id === 'director-door')
+      if (director.open) layout.toggleDoor(director)
+      layout.updateDoors(0, true)
+      rig.root.position.set(-4.6, OFFICE_BOUNDS.upperY, 2.18)
+      capture('director-door', [-6.38, 5.33, 3.17], [-4.55, 5.07, 1.50])
+      rig.root.position.set(-8.1, 0, -0.98)
+      capture('meeting-door', [-6.68, 1.63, 0.51], [-8.32, 1.41, -1.60])
+      rig.root.position.set(0.22, 0, 9.92)
+      rig.root.rotation.y = Math.PI
+      capture('entrance-door', [-2.09, 1.71, 8.45], [0.16, 1.45, 10.47])
+      rig.root.position.set(3.18, 0, -1.86)
+      capture('workstation', [1.76, 1.70, -1.03], [4.40, 0.91, -2.68])
+      return { shots, results: heights }
+    }
     if (roomPreview === 'board') {
       const board = layout.ledScreenMesh.getWorldPosition(new T.Vector3())
       const dataset = {
@@ -2150,7 +2211,7 @@ try {
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
   const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
-  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|board)-(before|after)$/.exec(prefix)?.[1] || ''
+  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|board|scale)-(before|after)$/.exec(prefix)?.[1] || ''
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
@@ -2270,6 +2331,16 @@ try {
     }
     if (prefix === 'lighting-after' && !Object.values(preview.results.behavior).every(Boolean)) {
       throw new Error(`Window light mode did not follow the scene: ${JSON.stringify(preview.results.behavior)}`)
+    }
+    if (prefix === 'scale-after') {
+      const size = preview.results
+      const inRange = (values, min, max) => values.length > 0 && values.every(value => Number.isFinite(value) && value >= min && value <= max)
+      if (!inRange(Object.values(size.doors), 2.10, 2.25) || !inRange([...size.worktops, size.directorDesk, size.meetingTable], 0.72, 0.79)
+        || size.headGaps.length !== 2 || !inRange(size.headGaps, 0.006, 0.02)
+        || size.worktops.length !== 12 || size.workSeats.length !== 12 || !inRange(size.workSeats, 0.43, 0.47)
+        || !inRange(size.roomCeilings, 3.0, 3.32) || !inRange(Object.values(size.avatars), 1.68, 1.80)) {
+        throw new Error(`Office dimensions are outside the intended ranges: ${JSON.stringify(size)}`)
+      }
     }
     for (const [name, data] of Object.entries(preview.shots)) await writeFile(new URL(`${prefix}-${name}.png`, output), Buffer.from(data, 'base64'))
     await writeFile(new URL(`verify-${prefix}.json`, output), JSON.stringify(preview.results, null, 2) + '\n')

@@ -5,14 +5,14 @@
     {
       "id": "director",
       "file": "crewdeck-office-manager.glb",
-      "scale": 1.07,
+      "scale": 0.993,
       "source": "https://polymolly.dev/characters/office-manager",
       "license": "https://polymolly.dev/license"
     },
     {
       "id": "codex",
       "file": "crewdeck-it-tech.glb",
-      "scale": 1.05,
+      "scale": 0.974,
       "providers": [
         "codex"
       ],
@@ -22,7 +22,7 @@
     {
       "id": "antigravity",
       "file": "crewdeck-it-tech-f.glb",
-      "scale": 1.13,
+      "scale": 1.034,
       "providers": [
         "antigravity"
       ],
@@ -32,7 +32,7 @@
     {
       "id": "claude-code",
       "file": "crewdeck-office-clerk.glb",
-      "scale": 1.07,
+      "scale": 0.992,
       "providers": [
         "claude-code"
       ],

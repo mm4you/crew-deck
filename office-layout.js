@@ -820,7 +820,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
 
     const deskW = 1.72
     const deskD = 0.78
-    addBox(g, surfaces.lightWood, 0, 0.72, 0, deskW, 0.04, deskD, 0.01, true)
+    addBox(g, surfaces.lightWood, 0, 0.72, 0, deskW, 0.04, deskD, 0.01, true).name = 'workstation-desktop'
     addBox(g, surfaces.graphite, 0, 0.65, -0.18, deskW - 0.12, 0.06, 0.04, 0.006, false)
     for (const side of [-1, 1]) {
       const lx = (deskW / 2 - 0.1) * side
@@ -1083,7 +1083,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   meetingGlass.opacity = 0.24
   meetingGlass.roughness = 0.14
   const frost = new THREE.MeshBasicMaterial({ color: 0xbccdc5, opacity: 0.35, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })
-  function addMeetingPane(parent, x, y, z, width, height, yaw = 0) {
+  function addPartitionPane(parent, x, y, z, width, height, yaw = 0) {
     const pane = new THREE.Group()
     pane.position.set(x, y, z)
     pane.rotation.y = yaw
@@ -1094,35 +1094,44 @@ export function buildOfficeLayout(scene, assets, surfaces) {
       for (const offset of [-0.032, 0.032]) addPlane(pane, frost, 0, markingY + offset, 0.003, width, 0.019).renderOrder = 3
     }
   }
-  for (const z of [-6.25, -3.15]) addMeetingPane(root, -6.7, 1.68, z, 3.10, 3.36, Math.PI / 2)
+  const partitionDoorHeight = 2.18
+  function addPartitionTransom(parent, x, z) {
+    const bottom = partitionDoorHeight + 0.068
+    addPartitionPane(parent, x, (3.36 + bottom) / 2, z, 1.24, 3.36 - bottom)
+    addBox(parent, surfaces.frame, x, partitionDoorHeight + 0.044, z, 1.25, 0.047, 0.067).name = 'partition-door-header'
+  }
+  function addPartitionLeaf(parent, x, z) {
+    const pivot = new THREE.Group()
+    pivot.position.set(x, 0, z)
+    parent.add(pivot)
+    addPartitionPane(pivot, 0.60, (0.035 + partitionDoorHeight) / 2, 0, 1.18, partitionDoorHeight - 0.035)
+    for (const y of [0.045, partitionDoorHeight - 0.014]) addBox(pivot, surfaces.frame, 0.60, y, 0, 1.20, 0.046, 0.050, 0, false)
+    for (const side of [0.016, 1.187]) addBox(pivot, surfaces.frame, side, (partitionDoorHeight + 0.023) / 2, 0, 0.032, partitionDoorHeight - 0.023, 0.050, 0, false)
+    for (const depth of [-0.07, 0.07]) addBox(pivot, surfaces.chrome, 1.08, 1.12, depth, 0.025, 0.34, 0.024, 0.009, false)
+    for (const y of [0.99, 1.25]) addBox(pivot, surfaces.chrome, 1.08, y, 0, 0.020, 0.022, 0.145, 0.006, false)
+    return pivot
+  }
+  for (const z of [-6.25, -3.15]) addPartitionPane(root, -6.7, 1.68, z, 3.10, 3.36, Math.PI / 2)
   addBox(root, surfaces.frame, -6.7, 3.38, -4.7, 0.08, 0.09, 6.2)
   addBox(root, surfaces.frame, -6.7, 0.06, -4.7, 0.08, 0.12, 6.2)
   for (const z of [-7.75, -4.70, -1.60]) addBox(root, surfaces.frame, -6.7, 1.7, z, 0.06, 3.4, 0.06)
   blockWalk(-6.82, -6.58, -7.8, -1.6, 0)
 
   // South wall of Meeting room: x from -13.4 to -9.0 (solid glass), door x: -9.0..-7.7, x: -7.7..-6.7 (glass)
-  for (const x of [-12.30, -10.10]) addMeetingPane(root, x, 1.68, -1.6, 2.20, 3.36)
+  for (const x of [-12.30, -10.10]) addPartitionPane(root, x, 1.68, -1.6, 2.20, 3.36)
   addBox(root, surfaces.frame, -11.20, 1.70, -1.60, 0.06, 3.36, 0.06)
   addBox(root, surfaces.frame, -11.2, 3.38, -1.6, 4.4, 0.09, 0.08)
   addBox(root, surfaces.frame, -11.2, 0.06, -1.6, 4.4, 0.12, 0.08)
   blockWalk(-13.4, -9.0, -1.72, -1.48, 0)
-  addMeetingPane(root, -7.2, 1.68, -1.6, 1.0, 3.36)
-  addMeetingPane(root, -8.35, 3.09, -1.6, 1.24, 0.57)
-  addBox(root, surfaces.frame, -8.35, 2.79, -1.6, 1.24, 0.054, 0.067)
+  addPartitionPane(root, -7.2, 1.68, -1.6, 1.0, 3.36)
+  addPartitionTransom(root, -8.35, -1.6)
   addBox(root, surfaces.frame, -8.35, 3.38, -1.6, 2.3, 0.09, 0.08)
   addBox(root, surfaces.frame, -9.0, 1.7, -1.6, 0.08, 3.4, 0.08)
   addBox(root, surfaces.frame, -7.7, 1.7, -1.6, 0.08, 3.4, 0.08)
   blockWalk(-7.7, -6.7, -1.72, -1.48, 0)
 
   // Hinged interactive meeting door
-  const meetDoorPivot = new THREE.Group()
-  meetDoorPivot.position.set(-8.96, 0, -1.6)
-  addMeetingPane(meetDoorPivot, 0.60, 1.39, 0, 1.18, 2.71)
-  for (const y of [0.045, 2.744]) addBox(meetDoorPivot, surfaces.frame, 0.60, y, 0, 1.20, 0.052, 0.05, 0, false)
-  for (const x of [0.016, 1.187]) addBox(meetDoorPivot, surfaces.frame, x, 1.39, 0, 0.032, 2.74, 0.05, 0, false)
-  for (const z of [-0.07, 0.07]) addBox(meetDoorPivot, surfaces.chrome, 1.08, 1.15, z, 0.025, 0.34, 0.024, 0.009, false)
-  for (const y of [1.01, 1.29]) addBox(meetDoorPivot, surfaces.chrome, 1.08, y, 0, 0.020, 0.022, 0.145, 0.006, false)
-  root.add(meetDoorPivot)
+  const meetDoorPivot = addPartitionLeaf(root, -8.96, -1.6)
 
   const meetDoorEntry = {
     id: 'meeting-door',
@@ -1816,15 +1825,10 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   addBox(upperGroup, surfaces.frame, -4.75, 3.38, 1.5, 1.3, 0.09, 0.08)
   addBox(upperGroup, surfaces.frame, -5.4, 1.7, 1.5, 0.08, 3.4, 0.08)
   addBox(upperGroup, surfaces.frame, -4.1, 1.7, 1.5, 0.08, 3.4, 0.08)
+  addPartitionTransom(upperGroup, -4.75, 1.5)
 
   // Director Interactive Glass Door
-  const dirDoorPivot = new THREE.Group()
-  dirDoorPivot.position.set(-5.36, 0, 1.5)
-  addPlane(dirDoorPivot, surfaces.partitionGlass, 0.62, 1.38, 0, 1.22, 2.7).renderOrder = 2
-  addBox(dirDoorPivot, surfaces.frame, 0.62, 0.04, 0, 1.24, 0.08, 0.05, 0, false)
-  addBox(dirDoorPivot, surfaces.frame, 0.62, 2.72, 0, 1.24, 0.08, 0.05, 0, false)
-  addBox(dirDoorPivot, surfaces.chrome, 1.08, 1.15, 0.05, 0.028, 0.44, 0.04, 0.01, false)
-  upperGroup.add(dirDoorPivot)
+  const dirDoorPivot = addPartitionLeaf(upperGroup, -5.36, 1.5)
 
   const dirDoorEntry = {
     id: 'director-door',

@@ -398,9 +398,10 @@ function createSkinnedAvatar(root, { asset, profile }, appearance = null) {
     if (!handsOnProp && poseWeight < 0.003) return
     root.updateWorldMatrix(true, false)
     const weight = still ? 1 : Math.min(1, elapsedInPose * 5)
+    const ankleHeight = couch ? 0.116 : mode === 'sit_game' ? 0.113 : 0.100
     for (let i = 0; i < legs.length; i++) {
       const side = i * 2 - 1
-      legs[i]?.(side * 0.104, couch ? 0.124 : 0.086, couch ? 0.36 : 0.29, 0, 0, 1, -side * 0.04, poseWeight)
+      legs[i]?.(side * 0.104, ankleHeight, couch ? 0.36 : 0.29, 0, 0, 1, -side * 0.04, poseWeight)
     }
     if (mode === 'coffee_put_down') {
       arms[0](-0.16, 1.105, 0.54, -0.75, -1, 0, 0, weight)
@@ -872,7 +873,7 @@ export function createDirectorController(scene, layout, getAvatar) {
   }
 
   function getLabelPosition(outVec) {
-    return outVec.copy(rig.root.position).add(new THREE.Vector3(0, 2.04, 0))
+    return outVec.copy(rig.root.position).add(new THREE.Vector3(0, 1.94, 0))
   }
 
   return {
@@ -1249,7 +1250,7 @@ export function createAgentManager(scene, layout, getAvatar) {
       walkScale: a.rig.getWalkTelemetry().walkScale,
       walkRefSpeed: a.rig.getWalkTelemetry().walkRefSpeed,
       walking: a.path.length > 0 || Boolean(a.seatMotion),
-      labelPos: new THREE.Vector3(a.pos.x, 2.04, a.pos.z),
+      labelPos: new THREE.Vector3(a.pos.x, 1.94, a.pos.z),
     }))
   }
 
