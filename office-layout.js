@@ -692,7 +692,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   interactables.push({
     id: 'led-board',
     type: 'board',
-    label: 'Xem bảng thay đổi Git',
+    label: 'Đọc bảng LED',
     pos: vec(-0.6, 0, back + 1.5),
     floor: 0,
     radius: 2.6,
@@ -2202,13 +2202,14 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     ctx.fillRect(553, 112, 1, 226)
 
     ctx.textBaseline = 'middle'
+    ctx.drawImage(assets.crewDeckLogo, 32, 21, 42, 42)
     ctx.fillStyle = '#eeeae3'
-    ctx.font = '700 30px Manrope'
-    ctx.fillText(fitText(ctx, boardData.scopeTitle || 'Tổng quan mục tiêu', 490, ctx.font), 34, 41)
+    ctx.font = '700 34px Manrope'
+    ctx.fillText(fitText(ctx, boardData.scopeTitle || 'Tổng quan mục tiêu', 377, ctx.font), 89, 42)
 
     ctx.fillStyle = signalColor
-    ctx.font = '650 22px Manrope'
-    const signalText = fitText(ctx, signal, 300, ctx.font)
+    ctx.font = '650 25px Manrope'
+    const signalText = fitText(ctx, signal, 365, ctx.font)
     const signalX = width - 34
     ctx.textAlign = 'right'
     ctx.fillText(signalText, signalX, 41)
@@ -2218,34 +2219,34 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     ctx.textAlign = 'left'
 
     ctx.fillStyle = '#bac9c6'
-    ctx.font = '600 23px Manrope'
+    ctx.font = '600 25px Manrope'
     ctx.fillText('Thay đổi gần nhất', 34, 129)
     const latest = boardData.fileText || 'Chưa có dữ liệu'
     const pathBreak = boardData.fileSource ? latest.lastIndexOf('/') + 1 : 0
     ctx.fillStyle = '#eeeae3'
-    ctx.font = boardData.fileSource ? '600 42px Consolas, monospace' : '700 38px Manrope'
+    ctx.font = boardData.fileSource ? '600 44px Consolas, monospace' : '700 40px Manrope'
     ctx.fillText(fitText(ctx, latest.slice(pathBreak), 490, ctx.font), 34, 200)
     if (pathBreak) {
       ctx.fillStyle = '#b4c5c1'
-      ctx.font = '22px Consolas, monospace'
+      ctx.font = '24px Consolas, monospace'
       ctx.fillText(fitText(ctx, latest.slice(0, pathBreak), 490, ctx.font), 34, 245)
     }
     ctx.fillStyle = boardData.fileAttribution === 'agent' ? '#7ee0c2' : '#ddc18b'
-    ctx.font = '550 22px Manrope'
+    ctx.font = '550 24px Manrope'
     ctx.fillText(fitText(ctx, boardData.fileSource || '', 490, ctx.font), 34, pathBreak ? 291 : 250)
 
     const detailsX = 584
     ctx.fillStyle = '#bac9c6'
-    ctx.font = '600 22px Manrope'
+    ctx.font = '600 25px Manrope'
     ctx.fillText('Nhánh', detailsX, 129)
-    ctx.fillText('Bản ghi Git gần nhất', detailsX, 244)
+    ctx.fillText('Commit gần nhất', detailsX, 244)
     ctx.fillStyle = '#eeeae3'
-    ctx.font = '600 27px Manrope'
+    ctx.font = '650 32px Manrope'
     ctx.fillText(fitText(ctx, boardData.branch || '—', 278, ctx.font), detailsX, 172)
     ctx.fillText(fitText(ctx, boardData.commitText || '—', 278, ctx.font), detailsX, 287)
 
     ctx.fillStyle = '#b4c5c1'
-    ctx.font = '550 21px Manrope'
+    ctx.font = '550 24px Manrope'
     ctx.fillText(fitText(ctx, boardData.countText || '', 519, ctx.font), 34, height - 36)
     ctx.strokeStyle = '#637a75'
     ctx.lineWidth = 1.5
@@ -2253,9 +2254,9 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     ctx.roundRect(detailsX, height - 52, 31, 31, 5)
     ctx.stroke()
     ctx.fillStyle = '#eeeae3'
-    ctx.font = '650 20px Manrope'
+    ctx.font = '650 23px Manrope'
     ctx.fillText('E', detailsX + 9, height - 36)
-    ctx.fillText('Mở bảng theo dõi', detailsX + 43, height - 36)
+    ctx.fillText('Đọc bảng LED', detailsX + 43, height - 36)
     texture.needsUpdate = true
   }
 

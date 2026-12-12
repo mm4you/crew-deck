@@ -243,7 +243,7 @@ async function verifyActivityDiff() {
 
   await click('[data-view="board"]')
   await click('#inspect-close')
-  await waitFor(`!document.querySelector('#interact-prompt').hidden && document.querySelector('#interact-label').textContent.includes('bảng thay đổi Git')`, 'director can interact from the board viewpoint')
+  await waitFor(`!document.querySelector('#interact-prompt').hidden && document.querySelector('#interact-label').textContent === 'Đọc bảng LED'`, 'director can interact from the board viewpoint')
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'e', code: 'KeyE', windowsVirtualKeyCode: 69 })
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'e', code: 'KeyE', windowsVirtualKeyCode: 69 })
   await waitFor(`document.querySelector('[data-rail="git"][aria-pressed="true"]')`, 'E opens the LED panel')
@@ -330,6 +330,26 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       renderer.render(scene, camera)
       shots[name] = renderer.domElement.toDataURL('image/png').split(',')[1]
       renderStats[name] = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }
+    }
+    if (roomPreview === 'board') {
+      const board = layout.ledScreenMesh.getWorldPosition(new T.Vector3())
+      const dataset = {
+        gitReadState: 'ready', scopeTitle: 'Văn phòng mẫu', fileText: 'src/office/bo-tri-van-phong.js',
+        fileSource: 'Git phát hiện · chưa xác định agent', branch: 'main', commitText: 'a1b2c3d',
+        countText: '3 tệp thay đổi · 1 kho mã đang theo dõi',
+      }
+      layout.updateBoard(dataset)
+      const front = [board.x, 1.69, board.z + 4]
+      const oblique = [board.x + 1.82, 1.69, board.z + Math.sqrt(16 - 1.82 ** 2)]
+      capture('front', front, board.toArray())
+      capture('oblique', oblique, board.toArray())
+      layout.updateBoard({ ...dataset, gitReadState: 'error', connectionLabel: 'Có kho mã chưa đọc được' })
+      capture('error', front, board.toArray())
+      layout.setNight(true)
+      layout.updateBoard(dataset)
+      capture('night', oblique, board.toArray())
+      const canvas = layout.ledScreenMesh.material.map.image
+      return { shots, results: { distance: 4, canvas: [canvas.width, canvas.height], renders: renderStats } }
     }
     if (roomPreview === 'lighting') {
       const views = {
@@ -1873,7 +1893,7 @@ try {
     await writeFile(new URL('verify-lounge-playback.json', output), JSON.stringify({ playback, collapsed: true, pausedAndResumed: true, poweredOff: true, clickedScreen: true }, null, 2) + '\n')
     return
   }
-  if (prefix === 'meeting-door' || prefix === 'pantry-coffee' || prefix === 'lobby-door') {
+  if (['meeting-door', 'pantry-coffee', 'lobby-door', 'board-route'].includes(prefix)) {
     await waitFor(`window.__crewdeckFocusPose && !document.querySelector('#views')?.hidden`, 'office ready')
     await evaluate(`document.querySelector('#inspect-close').click()`)
     async function clickFloor(x, z) {
@@ -1888,6 +1908,25 @@ try {
     const prompt = label => `!document.querySelector('#interact-prompt').hidden && document.querySelector('#interact-label').textContent === ${JSON.stringify(label)}`
     async function interact() {
       for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'e', code: 'KeyE', windowsVirtualKeyCode: 69 })
+    }
+    if (prefix === 'board-route') {
+      const canRead = prompt('Đọc bảng LED')
+      const panelOpen = `!document.querySelector('#inspector').hidden && document.querySelector('[data-rail="git"]').getAttribute('aria-pressed') === 'true'`
+      await clickFloor(-0.65, -3.62)
+      await waitFor(`Math.abs(${position}[2] + 3.62) < 0.25`, 'director crosses the central aisle from the entrance')
+      const fromFourMeters = await evaluate(position)
+      if (await evaluate(canRead)) throw new Error('LED prompt appears before the director enters the interaction range')
+      await clickFloor(-0.45, -5.61)
+      await waitFor(`Math.abs(${position}[2] + 5.61) < 0.25 && (${canRead})`, 'walking past the LED board shows the E prompt')
+      const inRange = await evaluate(position)
+      await evaluate(`window.__crewdeckFocusPose({pos:[1.22,1.75,-3.95],target:[-0.6,2.15,-7.612],fov:54})`)
+      await waitFor(`Math.abs(window.__crewdeckPerf().cameraPosition[0] - 1.22) < 0.02`, 'show the LED and interaction prompt')
+      await capture('board-route-prompt')
+      await interact()
+      await waitFor(panelOpen, 'E opens the Git panel from the central aisle')
+      await capture('board-route-panel')
+      await writeFile(new URL('verify-board-route.json', output), JSON.stringify({ fromFourMeters, inRange, keyboardOpensGitPanel: true }, null, 2) + '\n')
+      return
     }
     if (prefix === 'lobby-door') {
       const open = prompt('Mở cửa kính văn phòng')
@@ -2111,7 +2150,7 @@ try {
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
   const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
-  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting)-(before|after)$/.exec(prefix)?.[1] || ''
+  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|board)-(before|after)$/.exec(prefix)?.[1] || ''
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
