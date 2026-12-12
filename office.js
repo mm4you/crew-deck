@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js'
 import { buildSaigon } from './saigon.js'
-import { buildOfficeLayout, createSurfaces, loadOfficeAssets, OFFICE_BOUNDS } from './office-layout.js'
+import { buildOfficeLayout, createSurfaces, loadOfficeAssets, OFFICE_BOUNDS, OFFICE_LOBBY } from './office-layout.js'
 import { createAgentManager, createDirectorController } from './office-characters.js'
 import { resolveGraphics } from './graphics-settings.mjs'
 
@@ -192,9 +192,11 @@ export async function mountOffice(container, callbacks) {
   function clampCameraPos(origin, desired) {
     const out = desired.clone()
     const { left, right, back, front, roofY } = OFFICE_BOUNDS
-    out.x = THREE.MathUtils.clamp(out.x, left + 0.35, right - 0.35)
-    out.z = THREE.MathUtils.clamp(out.z, back + 0.35, front - 0.35)
-    out.y = THREE.MathUtils.clamp(out.y, 0.65, roofY - 0.45)
+    const inLobby = origin.z > front
+    const inset = 0.35
+    out.x = THREE.MathUtils.clamp(out.x, (inLobby ? -OFFICE_LOBBY.halfWidth : left) + inset, (inLobby ? OFFICE_LOBBY.halfWidth : right) - inset)
+    out.z = THREE.MathUtils.clamp(out.z, (inLobby ? front : back) + inset, (inLobby ? OFFICE_LOBBY.front : front) - inset)
+    out.y = THREE.MathUtils.clamp(out.y, 0.65, inLobby ? 3.0 : roofY - 0.45)
 
     // Pull camera in smoothly if a partition wall sits between director head and desired camera
     const dir = out.clone().sub(origin)

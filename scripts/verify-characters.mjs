@@ -331,6 +331,35 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       shots[name] = renderer.domElement.toDataURL('image/png').split(',')[1]
       renderStats[name] = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }
     }
+    if (roomPreview === 'lobby') {
+      const views = {
+        elevators: [[-2.55, 1.72, 10.87], [-0.23, 1.54, 14.02]],
+        threshold: [[-2.05, 1.73, 13.62], [0.27, 1.33, 9.94]],
+        arrival: [[1.44, 1.68, 13.32], [0, 1.46, 9.55]],
+        office: [[1.92, 1.65, 7.90], [0, 1.45, 10.82]],
+      }
+      for (const [name, [position, aim]] of Object.entries(views)) capture(name, position, aim)
+      const door = layout.doors.find(item => item.id === 'office-entrance-door')
+      if (door) {
+        layout.toggleDoor(door)
+        layout.updateDoors(0, true)
+        capture('closed', ...views.arrival)
+        layout.toggleDoor(door)
+        layout.updateDoors(0, true)
+        const lobbyFloor = layout.root.getObjectByName('elevator-lobby-floor')
+        const floorBounds = new T.Box3().setFromObject(lobbyFloor)
+        const leaves = layout.root.getObjectsByProperty('name', 'entrance-glass-leaf')
+        renderStats.lobby = {
+          flushAtThreshold: Math.abs(floorBounds.min.z - OFFICE_BOUNDS.front) < 0.001 && Math.abs(floorBounds.max.y) < 0.001,
+          walkableFloor: layout.walkSurfaces.includes(lobbyFloor),
+          pairedLeaves: leaves.length === 2 && Math.abs(leaves[0].rotation.y + leaves[1].rotation.y) < 0.001,
+          elevatorSurrounds: layout.root.getObjectsByProperty('name', 'elevator-surround').length,
+        }
+      }
+      layout.setNight(true)
+      capture('night', ...views.elevators)
+      return { shots, results: renderStats }
+    }
     if (roomPreview === 'executive') {
       layout.updateDirectorName('Trần Nhật Duy')
       const views = {
@@ -1797,12 +1826,13 @@ try {
     await writeFile(new URL('verify-lounge-playback.json', output), JSON.stringify({ playback, collapsed: true, pausedAndResumed: true, poweredOff: true, clickedScreen: true }, null, 2) + '\n')
     return
   }
-  if (prefix === 'meeting-door' || prefix === 'pantry-coffee') {
+  if (prefix === 'meeting-door' || prefix === 'pantry-coffee' || prefix === 'lobby-door') {
     await waitFor(`window.__crewdeckFocusPose && !document.querySelector('#views')?.hidden`, 'office ready')
     await evaluate(`document.querySelector('#inspect-close').click()`)
     async function clickFloor(x, z) {
-      await evaluate(`window.__crewdeckFocusPose({ pos: [${x + 0.4}, 2.3, ${z + 2.1}], target: [${x}, 0, ${z}], fov: 48 })`)
-      await waitFor(`Math.abs(window.__crewdeckPerf().cameraPosition[2] - (${z + 2.1})) < 0.02`, 'camera aimed at floor')
+      const camZ = prefix === 'lobby-door' ? z + (z > 10.5 && z < 12.25 ? 1.7 : -1.7) : z + 2.1
+      await evaluate(`window.__crewdeckFocusPose({ pos: [${x + 0.4}, 2.3, ${camZ}], target: [${x}, 0, ${z}], fov: 48 })`)
+      await waitFor(`Math.abs(window.__crewdeckPerf().cameraPosition[2] - (${camZ})) < 0.02`, 'camera aimed at floor')
       const point = await evaluate(`(() => { const r = document.querySelector('.office-input').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`)
       await send('Input.dispatchMouseEvent', { ...point, type: 'mousePressed', button: 'left', clickCount: 1 })
       await send('Input.dispatchMouseEvent', { ...point, type: 'mouseReleased', button: 'left', clickCount: 1 })
@@ -1811,6 +1841,44 @@ try {
     const prompt = label => `!document.querySelector('#interact-prompt').hidden && document.querySelector('#interact-label').textContent === ${JSON.stringify(label)}`
     async function interact() {
       for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'e', code: 'KeyE', windowsVirtualKeyCode: 69 })
+    }
+    if (prefix === 'lobby-door') {
+      const open = prompt('Mở cửa kính văn phòng')
+      const close = prompt('Đóng cửa kính văn phòng')
+      await clickFloor(0.01, 9.47)
+      await waitFor(`Math.abs(${position}[0]) < 0.2 && Math.abs(${position}[2] - 9.47) < 0.20`, 'director approaches the front door')
+      await waitFor(close, 'open door offers the close action')
+      await interact()
+      await waitFor(open, 'E closes both entrance leaves')
+      await clickFloor(0, 11.74)
+      await new Promise(resolve => setTimeout(resolve, 650))
+      const blockedFromOffice = await evaluate(position)
+      if (blockedFromOffice[2] >= 10.5) throw new Error('Closed entrance allowed walking into the lobby')
+      await interact()
+      await waitFor(close, 'E opens the entrance from the office')
+      await clickFloor(0, 11.58)
+      await waitFor(`${position}[2] > 11.25 && window.__crewdeckPerf().cameraPosition[2] > 10.55`, 'director and follow camera reach the lobby')
+      const enteredLobby = await evaluate(position)
+      await capture('lobby-door-entered')
+      await clickFloor(0, 13.60)
+      await waitFor(`${position}[2] > 13.25`, 'director reaches the elevator hall')
+      const reachedElevators = await evaluate(position)
+      await clickFloor(0, 11.55)
+      await waitFor(`Math.abs(${position}[2] - 11.55) < 0.22`, 'director returns to the entrance from the elevators')
+      await waitFor(close, 'door can be reached again from the hall')
+      await interact()
+      await waitFor(open, 'E closes the entrance from the lobby')
+      await clickFloor(0, 9.43)
+      await new Promise(resolve => setTimeout(resolve, 650))
+      const blockedFromLobby = await evaluate(position)
+      if (blockedFromLobby[2] <= 10.5) throw new Error('Closed entrance allowed walking back into the office')
+      await interact()
+      await waitFor(close, 'E opens the entrance from the lobby')
+      await clickFloor(0, 9.43)
+      await waitFor(`${position}[2] < 9.62`, 'director crosses back into the office')
+      const enteredOffice = await evaluate(position)
+      await writeFile(new URL('verify-lobby-door.json', output), JSON.stringify({ blockedFromOffice, enteredLobby, reachedElevators, blockedFromLobby, enteredOffice }, null, 2) + '\n')
+      return
     }
     if (prefix === 'pantry-coffee') {
       await clickFloor(-10.88, 6.70)
@@ -1996,7 +2064,7 @@ try {
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
   const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
-  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive)-(before|after)$/.exec(prefix)?.[1] || ''
+  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby)-(before|after)$/.exec(prefix)?.[1] || ''
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
@@ -2109,6 +2177,10 @@ try {
     }
     if (prefix === 'executive-after' && Object.values(preview.results.seating).some(reached => !reached)) {
       throw new Error(`Executive seat pose did not reach its anchor: ${JSON.stringify(preview.results.seating)}`)
+    }
+    if (prefix === 'lobby-after') {
+      const lobby = preview.results.lobby
+      if (!lobby?.flushAtThreshold || !lobby.walkableFloor || !lobby.pairedLeaves || lobby.elevatorSurrounds !== 2) throw new Error(`Lobby setup is incomplete: ${JSON.stringify(lobby)}`)
     }
     for (const [name, data] of Object.entries(preview.shots)) await writeFile(new URL(`${prefix}-${name}.png`, output), Buffer.from(data, 'base64'))
     await writeFile(new URL(`verify-${prefix}.json`, output), JSON.stringify(preview.results, null, 2) + '\n')

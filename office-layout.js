@@ -15,6 +15,7 @@ export const OFFICE_BOUNDS = {
 }
 
 export const OFFICE_STAIRS = { x: -5.5, left: -6.32, right: -4.68, topZ: OFFICE_BOUNDS.mezzFront, footZ: 9.2 }
+export const OFFICE_LOBBY = { halfWidth: 4.45, front: 14.45, doorHalfWidth: 1.71 }
 
 const vec = (x, y, z) => new THREE.Vector3(x, y, z)
 
@@ -394,56 +395,88 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   // Main Entrance Glass Double Door, Welcome Mat & Full Saigon Marina IFC Elevator Lobby
   addBox(root, surfaces.walnut, 0, 2.84, front, 3.8, 0.14, 0.28)
   for (const sx of [-1.82, 1.82]) addBox(root, surfaces.frame, sx, 1.4, front, 0.1, 2.8, 0.22)
-  addBox(root, surfaces.graphite, 0, 0.006, front - 0.9, 2.8, 0.012, 1.4, 0.01, false)
-  // Left & Right glass door leaves (open inward smoothly)
-  for (const [hingeX, dir, angle] of [[-1.76, 1, 0.58], [1.76, -1, -0.32]]) {
+  addBox(root, surfaces.frame, 0, 2.30, front, 3.54, 0.063, 0.103, 0, false)
+  addPlane(root, surfaces.partitionGlass, 0, 2.562, front, 3.52, 0.487).renderOrder = 2
+  addBox(root, surfaces.rugLounge, 0, 0.006, front - 0.91, 2.70, 0.012, 1.40, 0.02, false)
+  addBox(root, surfaces.brass, 0, 0.006, front, 3.42, 0.012, 0.078, 0, false)
+  const entranceLeaves = []
+  const markedGlass = new THREE.MeshBasicMaterial({ color: 0xb7c5b9, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })
+  for (const [hingeX, dir] of [[-1.76, 1], [1.76, -1]]) {
     const leafPivot = new THREE.Group()
+    leafPivot.name = 'entrance-glass-leaf'
     leafPivot.position.set(hingeX, 0, front)
-    const cxLeaf = dir * 0.85
-    const glassLeaf = addPlane(leafPivot, surfaces.partitionGlass, cxLeaf, 1.38, 0, 1.66, 2.7)
-    glassLeaf.renderOrder = 2
-    addBox(leafPivot, surfaces.frame, cxLeaf, 0.04, 0, 1.68, 0.08, 0.05, 0, false)
-    addBox(leafPivot, surfaces.frame, cxLeaf, 2.72, 0, 1.68, 0.08, 0.05, 0, false)
-    addBox(leafPivot, surfaces.chrome, dir * 1.48, 1.15, -0.05, 0.03, 0.45, 0.05, 0.01, false)
-    leafPivot.rotation.y = angle
+    const leafX = dir * 0.862
+    addPlane(leafPivot, surfaces.partitionGlass, leafX, 1.145, 0, 1.69, 2.21).renderOrder = 2
+    for (const y of [0.045, 2.236]) addBox(leafPivot, surfaces.frame, leafX, y, 0, 1.73, 0.055, 0.056, 0, false)
+    for (const x of [0.025, 1.696]) addBox(leafPivot, surfaces.frame, dir * x, 1.141, 0, 0.042, 2.24, 0.053, 0, false)
+    for (const y of [0.33, 1.93]) addCyl(leafPivot, surfaces.brass, 0, y, 0.025, 0.025, 0.025, 0.094, 10, false)
+    for (const z of [-0.078, 0.078]) addBox(leafPivot, surfaces.chrome, dir * 1.506, 1.12, z, 0.030, 0.47, 0.028, 0.009, false)
+    for (const y of [0.941, 1.302]) addBox(leafPivot, surfaces.chrome, dir * 1.506, y, 0, 0.022, 0.024, 0.166, 0.006, false)
+    addPlane(leafPivot, markedGlass, leafX, 1.46, 0.004, 1.67, 0.033).renderOrder = 3
+    leafPivot.rotation.y = dir * Math.PI * 0.492
+    entranceLeaves.push(leafPivot)
     root.add(leafPivot)
   }
+  const entranceCollider = { minX: -OFFICE_LOBBY.doorHalfWidth, maxX: OFFICE_LOBBY.doorHalfWidth, minZ: front - 0.055, maxZ: front + 0.055, floor: 0, disabled: true }
+  const entranceDoor = { id: 'office-entrance-door', pivot: entranceLeaves[0], pairedPivot: entranceLeaves[1], open: true, openAngle: Math.PI * 0.492, closedAngle: 0, collider: entranceCollider }
+  colliders.push(entranceCollider)
+  doors.push(entranceDoor)
+  interactables.push({
+    id: entranceDoor.id, type: 'door', door: entranceDoor, label: 'Mở cửa kính văn phòng', altLabel: 'Đóng cửa kính văn phòng',
+    pos: vec(0, 0, front), floor: 0, radius: 1.80,
+  })
+  blockWalk(left, -OFFICE_LOBBY.doorHalfWidth, front, front + 0.20, 0)
+  blockWalk(OFFICE_LOBBY.doorHalfWidth, right, front, front + 0.20, 0)
 
-  // Enclosed Elevator Lobby outside South Main Entrance (z: 10.5 .. 14.4, x: -4.6 .. +4.6)
+  // The lobby begins where the oak ends, so the threshold has two adjacent floor faces.
   const lobby = new THREE.Group()
+  lobby.name = 'elevator-lobby'
   lobby.position.set(0, 0, front + 2.0)
   root.add(lobby)
-  addBox(lobby, surfaces.terrazzo, 0, -0.09, 0, 9.2, 0.18, 4.2, 0, true)
+  const stone = new THREE.MeshStandardMaterial({ color: 0xa9a295, roughness: 0.63 })
+  const lobbyDepth = OFFICE_LOBBY.front - front + 0.2
+  const lobbyCenterZ = lobbyDepth / 2 - 2
+  const lobbyFloor = addBox(lobby, stone, 0, -0.09, lobbyCenterZ, 9.2, 0.18, lobbyDepth)
+  lobbyFloor.name = 'elevator-lobby-floor'
+  walkSurfaces.push(lobbyFloor)
+  const grout = new THREE.MeshBasicMaterial({ color: 0x8c8577, toneMapped: false })
+  for (const x of [-3.6, -2.4, -1.2, 0, 1.2, 2.4, 3.6]) {
+    addPlane(lobby, grout, x, 0.001, lobbyCenterZ, 0.008, lobbyDepth - 0.11).rotation.x = -Math.PI / 2
+  }
+  for (const z of [-0.87, 0.25, 1.37]) addPlane(lobby, grout, 0, 0.002, z, 8.88, 0.008).rotation.x = -Math.PI / 2
   addBox(lobby, surfaces.ceiling, 0, 3.55, 0, 9.2, 0.16, 4.2, 0, false)
   addBox(lobby, surfaces.warmWall, 0, 1.75, 2.05, 9.2, 3.5, 0.2, 0, true)
   addBox(lobby, surfaces.plaster, -4.55, 1.75, 0.05, 0.2, 3.5, 4.1, 0, true)
   addBox(lobby, surfaces.plaster, 4.55, 1.75, 0.05, 0.2, 3.5, 4.1, 0, true)
-  // Lobby linear light & Walnut Elevator Feature Wall
-  addBox(lobby, surfaces.lightStrip, 0, 3.44, 0.2, 4.8, 0.03, 0.14, 0, false)
-  addBox(lobby, surfaces.walnut, 0, 1.75, 1.9, 5.2, 3.3, 0.08, 0.01, true)
-  // Two brushed-metal elevator doors + floor indicator screen
-  for (const ex of [-1.25, 1.25]) {
-    addBox(lobby, surfaces.frame, ex, 1.32, 1.84, 1.56, 2.64, 0.07, 0.01, false)
-    addBox(lobby, surfaces.chrome, ex - 0.36, 1.3, 1.81, 0.68, 2.52, 0.04, 0, false)
-    addBox(lobby, surfaces.chrome, ex + 0.36, 1.3, 1.81, 0.68, 2.52, 0.04, 0, false)
+  addBox(lobby, surfaces.walnut, 0, 1.75, 1.9, 5.9, 3.30, 0.08, 0.01, true)
+  addBox(lobby, surfaces.graphite, 0, 3.417, 0.26, 5.64, 0.101, 0.234, 0.011, false)
+  addBox(lobby, surfaces.lightStrip, 0, 3.352, 0.26, 5.52, 0.030, 0.142, 0.004, false)
+  for (const x of [-3.55, 3.55]) {
+    addBox(lobby, surfaces.warmWall, x, 1.72, 1.892, 1.17, 3.26, 0.07, 0.011, false)
+    addBox(lobby, surfaces.brass, x, 1.67, 1.844, 0.012, 2.62, 0.014, 0.002, false)
   }
-  const lobbySign = canvasTexture(512, 128, (ctx, w, h) => {
-    ctx.fillStyle = '#151c19'
+  const indicator = canvasTexture(128, 64, (ctx, w, h) => {
+    ctx.fillStyle = '#192622'
     ctx.fillRect(0, 0, w, h)
-    ctx.strokeStyle = '#c9a96e'
-    ctx.lineWidth = 3
-    ctx.strokeRect(6, 6, w - 12, h - 12)
+    ctx.fillStyle = '#80cdb3'
+    ctx.font = '700 30px Manrope'
     ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillStyle = '#e6c380'
-    ctx.font = '700 22px Manrope'
-    ctx.fillText('SAIGON MARINA IFC · TẦNG 24', w / 2, 44)
-    ctx.fillStyle = '#49d6b7'
-    ctx.font = '600 26px Manrope'
-    ctx.fillText('CREWDECK STUDIO', w / 2, 86)
+    ctx.fillText('24', w / 2, 43)
   })
-  const lobbySignMesh = addPlane(lobby, new THREE.MeshBasicMaterial({ map: lobbySign.texture, toneMapped: false }), 0, 2.86, 1.84, 1.8, 0.44)
-  lobbySignMesh.rotation.y = Math.PI
+  const indicatorFace = new THREE.MeshBasicMaterial({ map: indicator.texture, toneMapped: false })
+  for (const ex of [-1.25, 1.25]) {
+    addBox(lobby, surfaces.graphite, ex, 1.114, 1.833, 1.57, 2.229, 0.098, 0.010, false).name = 'elevator-surround'
+    for (const side of [-1, 1]) addBox(lobby, surfaces.chrome, ex + side * 0.333, 1.067, 1.771, 0.656, 2.094, 0.040, 0.004, false)
+    addBox(lobby, surfaces.chrome, ex, 0.017, 1.726, 1.41, 0.031, 0.090, 0.003, false)
+    addBox(lobby, surfaces.frame, ex, 2.405, 1.802, 0.382, 0.155, 0.085, 0.012, false)
+    addPlane(lobby, indicatorFace, ex, 2.406, 1.757, 0.34, 0.126).rotation.y = Math.PI
+  }
+  mountRoomSign(lobby, 0, 2.82, 1.838, Math.PI, 2.02, 0.43, 'SAIGON MARINA IFC · TẦNG 24')('CrewDeck')
+  mountRoomSign(lobby, 2.52, 1.73, -1.770, 0, 1.16, 0.32, 'TẦNG 24')('Văn phòng')
+  for (const z of [0.09, 1.15]) addBox(lobby, surfaces.frame, -3.83, 0.217, z, 0.38, 0.43, 0.052, 0.008)
+  addBox(lobby, surfaces.walnut, -3.83, 0.425, 0.62, 0.485, 0.070, 1.46, 0.019)
+  addBox(lobby, surfaces.sofaFabric, -3.80, 0.474, 0.62, 0.39, 0.043, 1.34, 0.014)
+  blockWalk(-4.10, -3.56, front + 1.86, front + 3.35, 0)
 
   // Structural columns positioned cleanly along the mezzanine edge (clear open-plan floor!)
   for (const [colX, colZ] of [
@@ -2089,6 +2122,11 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   pantryArea.lookAt(-10.5, 0.5, 7.0)
   root.add(pantryArea)
 
+  const lobbyArea = new THREE.RectAreaLight(0xffecd3, 2.65, 4.75, 0.8)
+  lobbyArea.position.set(0, 3.30, front + 2.15)
+  lobbyArea.lookAt(0, 0.50, front + 2.9)
+  root.add(lobbyArea)
+
   // ================= 10. DYNAMIC TEXTURES & ANIMATED SCREENS =================
   let lastBoardKey = ''
   function updateBoard(boardData) {
@@ -2249,6 +2287,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     for (const d of doors) {
       const target = d.open ? d.openAngle : d.closedAngle
       d.pivot.rotation.y = immediate ? target : THREE.MathUtils.lerp(d.pivot.rotation.y, target, Math.min(1, dt * 8))
+      if (d.pairedPivot) d.pairedPivot.rotation.y = -d.pivot.rotation.y
     }
   }
 

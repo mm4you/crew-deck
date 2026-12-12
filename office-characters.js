@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { OFFICE_BOUNDS, OFFICE_STAIRS } from './office-layout.js'
+import { OFFICE_BOUNDS, OFFICE_LOBBY, OFFICE_STAIRS } from './office-layout.js'
 import { resolveAgentAppearances } from './agent-appearance.mjs'
 
 const UP = new THREE.Vector3(0, 1, 0)
@@ -490,7 +490,9 @@ function canStand(layout, px, py, pz) {
   if (level === 1 && !onStair) {
     if (px < left + r || px > mezzRight - r || pz < back + r || pz > mezzFront - r) return false
   } else if (level === 0) {
-    if (px < left + r || px > right - r || pz < back + r || pz > front - r) return false
+    if (pz > front) {
+      if (Math.abs(px) > OFFICE_LOBBY.halfWidth - r || pz > OFFICE_LOBBY.front - r) return false
+    } else if (px < left + r || px > right - r || pz < back + r) return false
   }
 
   for (const c of layout.colliders) {
