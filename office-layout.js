@@ -1256,7 +1256,9 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   // Recessed-height carpet tiles define each work group while the central circulation stays oak.
   const workstationCarpet = makeRugMaterial('#666b61', 'rgba(218,224,205,0.12)')
   for (const [x, z, w, d] of [[5.03, -3.75, 4.38, 4.05], [5.16, 2.28, 4.38, 4.05], [-3.92, -3.14, 2.58, 4.81], [-2.82, 1.28, 3.75, 1.55]]) {
-    addBox(root, workstationCarpet, x, 0.003, z, w, 0.006, d, 0, false).name = 'workstation-carpet'
+    const carpet = addBox(root, workstationCarpet, x, 0.003, z, w, 0.006, d, 0, false)
+    carpet.name = 'workstation-carpet'
+    carpet.receiveShadow = true
   }
 
   // ================= 5. GLASS MEETING ROOM (NORTHWEST) =================
@@ -2286,7 +2288,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   addBox(upperGroup, surfaces.lightStrip, -13.22, 1.24, -3.6, 0.02, 0.02, 3.4, 0, false)
 
   // Guest Reception Lounge inside Director's Office (x: -10.5..-6.2, z: -1.4..0.8)
-  addBox(upperGroup, surfaces.rugExec, -8.98, 0.009, -0.30, 4.96, 0.018, 2.80, 0.015, false)
+  addBox(upperGroup, surfaces.rugExec, -8.98, 0.009, -0.30, 4.96, 0.018, 2.80, 0.015, false).receiveShadow = true
   const receptionFabric = new THREE.MeshStandardMaterial({ color: 0x9e937d, roughness: 0.96 })
   const receptionSeat = new THREE.MeshStandardMaterial({ color: 0xb1a58e, roughness: 0.93 })
   function addReceptionSeat(name, x, z, yaw, seats) {
@@ -2475,11 +2477,11 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     const panel = curtain.panels[paneHeight < upperY ? 0 : 1]
     const edge = panel.cloth.parent.position.y - 0.063 - panel.drop * curtain.travel
     let transmission = 1 - 0.87 * THREE.MathUtils.smoothstep(paneHeight, edge - softness, edge + softness)
-    if (x < mezzRight && z < mezzFront) {
+    if (elevation < upperY && x < mezzRight && z < mezzFront) {
       const slabTime = (upperY - 0.24 - elevation) / sunlightDirection.y
       if (x + slabTime * sunlightDirection.x < mezzRight && z + slabTime * sunlightDirection.z < mezzFront) return 0
     }
-    if (x < -6.8 && z < -1.73 && sunlightDirection.x > 0) {
+    if (elevation < upperY && x < -6.8 && z < -1.73 && sunlightDirection.x > 0) {
       const crossing = (-6.8 - x) / sunlightDirection.x
       const hitZ = z + crossing * sunlightDirection.z
       const hitY = elevation + crossing * sunlightDirection.y
@@ -2552,11 +2554,23 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   function paintDaylight() {
     paintSurface(daylightMap, pixels, left, back, width, depth, 0)
     paintSurface(tableLight, tablePixels, -11.8, -5.475, 3.2, 1.35, 0.77)
+    // Even the closest upper floor point must see a window below the roof.
+    const firstGlassX = sunlightDirection.z < 0 ? 2 : right
+    mezzWash.visible = (firstGlassX - mezzRight) * sunlightDirection.y < (roofY - upperY) * sunlightDirection.x
+    if (mezzWash.visible) paintSurface(mezzMap, mezzPixels, left, back, mezzW, mezzD, upperY)
   }
   const daylightWash = addPlane(root, new THREE.MeshBasicMaterial({ map: daylightMap.texture, opacity: 0.18, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, alphaTest: 0.003 }), cx, 0.016, cz, width, depth)
   daylightWash.name = 'shadowless-window-light'
   daylightWash.rotation.x = -Math.PI / 2
   daylightWash.visible = false
+  const mezzMap = canvasTexture(144, 172)
+  const mezzPixels = mezzMap.context.createImageData(mezzMap.canvas.width, mezzMap.canvas.height)
+  const mezzMaterial = daylightWash.material.clone()
+  mezzMaterial.map = mezzMap.texture
+  const mezzWash = addPlane(root, mezzMaterial, mezzCx, upperY + 0.020, mezzCz, mezzW, mezzD)
+  mezzWash.name = 'shadowless-mezzanine-light'
+  mezzWash.rotation.x = -Math.PI / 2
+  mezzWash.visible = false
   let officeNight = false
   let hasShadowMap = true
   let allowDust = true
@@ -2585,6 +2599,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   function updateDirectLight() {
     sun.intensity = officeNight ? 0.11 : daylightStrength * (hasShadowMap ? 2.72 : 1.68)
     daylightWash.visible = !officeNight && !hasShadowMap
+    mezzWash.visible = false
     updateMeetingLight()
     updateTableWash()
     if (daylightWash.visible) paintDaylight()

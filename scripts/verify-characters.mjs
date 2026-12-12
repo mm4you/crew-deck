@@ -627,6 +627,59 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       if (Object.keys(results).length !== 11) throw new Error('Expected ten window controls and one meeting room control')
       return { shots, results }
     }
+    if (roomPreview === 'zone-sun') {
+      const views = [
+        ['executive', 'east-2', [-5.37, 5.86, -2.11], [-8.44, 4.20, -5.03]],
+        ['agents', 'east-5', [8.35, 2.15, 4.75], [4.83, 0.42, 2.20]],
+        ['pantry', 'east-6', [-7.25, 2.16, 5.2], [-11.52, 0.78, 7.13]],
+      ]
+      camera.fov = 65
+      camera.updateProjectionMatrix()
+      layout.setNight(false)
+      layout.updateSun(Date.UTC(2026, 2, 21, -1, 35))
+      const canvas = document.createElement('canvas')
+      canvas.width = 1120
+      canvas.height = 720
+      const context = canvas.getContext('2d', { willReadFrequently: true })
+      for (const [quality, size] of [['high', 1536], ['performance', 0]]) {
+        renderer.shadowMap.enabled = Boolean(size)
+        layout.setGraphics(quality, size)
+        for (const [zone, blind, position, aim] of views) {
+          let baseline
+          for (const level of [0, 1]) {
+            layout.setBlind(blind, level)
+            layout.updateBlinds(0, true)
+            for (const [id, state] of Object.entries(layout.getBlindLevels())) {
+              if (state.travel !== (id === blind ? level : 0)) throw Error('Unexpected blind change in ' + zone + ': ' + id)
+            }
+            const name = quality + '-' + zone + '-' + level
+            capture(name, position, aim)
+            context.drawImage(renderer.domElement, 0, 0)
+            const data = context.getImageData(0, 300, 1120, 420).data
+            if (!level) baseline = data
+            else {
+              let shaded = 0
+              for (let i = 0; i < data.length; i += 4) if (baseline[i] - data[i] >= 4) shaded++
+              renderStats[name].shaded = shaded
+              renderStats[name].blind = blind
+            }
+          }
+          layout.setBlind(blind, 0)
+          layout.updateBlinds(0, true)
+        }
+      }
+      const mezzWash = layout.root.getObjectByName('shadowless-mezzanine-light')
+      renderStats.mezzanine = { dawn: Boolean(mezzWash?.visible) }
+      layout.setNight(true)
+      renderStats.mezzanine.night = Boolean(mezzWash?.visible)
+      layout.setNight(false)
+      layout.updateSun(Date.UTC(2026, 2, 21, 5))
+      renderStats.mezzanine.noon = Boolean(mezzWash?.visible)
+      layout.updateSun(Date.UTC(2026, 2, 21, -1, 35))
+      layout.setGraphics('balanced', 1024)
+      renderStats.mezzanine.withShadows = Boolean(mezzWash?.visible)
+      return { shots, results: renderStats }
+    }
     if (roomPreview === 'meeting-city') {
       const { buildSaigon } = await import('/saigon.js')
       const city = buildSaigon(scene, layout.sunlightDirection)
@@ -2938,7 +2991,7 @@ try {
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
   const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
-  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|sunlight|river-light|blind-reach|board|scale|palette|chair-types|meeting-fitout|meeting-sun|meeting-city|facade-blinds)-(before|after)$/.exec(prefix)?.[1] || ''
+  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|sunlight|river-light|blind-reach|board|scale|palette|chair-types|meeting-fitout|meeting-sun|meeting-city|zone-sun|facade-blinds)-(before|after)$/.exec(prefix)?.[1] || ''
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
@@ -3055,6 +3108,15 @@ try {
     if (prefix === 'lobby-after') {
       const lobby = preview.results.lobby
       if (!lobby?.flushAtThreshold || !lobby.walkableFloor || !lobby.pairedLeaves || lobby.elevatorSurrounds !== 2) throw new Error(`Lobby setup is incomplete: ${JSON.stringify(lobby)}`)
+    }
+    if (prefix === 'zone-sun-after') {
+      const { dawn, night, noon, withShadows } = preview.results.mezzanine
+      if (!dawn || night || noon || withShadows) throw Error('Upper floor light persisted outside morning fallback mode')
+      for (const quality of ['high', 'performance']) {
+        for (const zone of ['agents', 'executive', 'pantry']) {
+          if (!(preview.results[quality + '-' + zone + '-1'].shaded > 1000)) throw Error('Missing shadow in ' + zone + ' on ' + quality)
+        }
+      }
     }
     if (prefix === 'meeting-city-after') {
       for (const [name, stats] of Object.entries(preview.results)) {
