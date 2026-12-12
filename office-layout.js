@@ -677,17 +677,23 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   ), 5, 0.003, 5, false)
   const deskCoverMaterials = [surfaces.sageWall, surfaces.fabricWarm, surfaces.graphite]
 
-  function createWorkChair(gaming = false) {
+  function createWorkChair(kind = 'work') {
     const chair = new THREE.Group()
-    chair.name = gaming ? 'gaming-chair' : 'ergonomic-work-chair'
-    const upholstery = gaming ? surfaces.leatherDark : new THREE.MeshStandardMaterial({ color: 0x536b60, roughness: 0.90 })
+    chair.name = kind === 'work' ? 'ergonomic-work-chair' : `${kind}-chair`
+    const executiveLeather = kind === 'executive'
+    const upholstery = executiveLeather ? new THREE.MeshStandardMaterial({ color: 0x594132, roughness: 0.52 })
+      : kind === 'gaming' ? surfaces.leatherDark : new THREE.MeshStandardMaterial({ color: 0x536b60, roughness: 0.90 })
     let net
 
     const backrest = new THREE.Group()
     backrest.position.set(0, 0.805, -0.216)
     backrest.rotation.x = -0.16
     chair.add(backrest)
-    if (gaming) {
+    if (executiveLeather) {
+      addBox(backrest, upholstery, 0, 0.068, 0.019, 0.49, 0.615, 0.125, 0.053)
+      for (const y of [-0.105, 0.068, 0.241]) addBox(backrest, upholstery, 0, y, 0.081, 0.438, 0.168, 0.060, 0.029)
+      for (const x of [-0.216, 0.216]) addBox(backrest, upholstery, x, 0.048, 0.074, 0.046, 0.529, 0.058, 0.021)
+    } else if (kind === 'gaming') {
       addBox(backrest, upholstery, 0, 0.047, 0.024, 0.43, 0.57, 0.098, 0.043)
       addBox(backrest, surfaces.sofaFabric, 0, 0.206, 0.077, 0.24, 0.106, 0.047, 0.027)
       addBox(backrest, surfaces.sofaFabric, 0, -0.103, 0.073, 0.256, 0.085, 0.039, 0.022)
@@ -714,7 +720,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     addBox(chair, upholstery, 0, 0.426, 0.046, 0.463, 0.048, 0.414, 0.020)
     for (const x of [-0.252, 0.252]) {
       addBox(chair, surfaces.frame, x, 0.511, -0.045, 0.026, 0.206, 0.032, 0.006)
-      addBox(chair, surfaces.graphite, x, 0.619, 0.014, 0.061, 0.035, 0.22, 0.013)
+      addBox(chair, executiveLeather ? upholstery : surfaces.graphite, x, 0.619, 0.014, 0.061, 0.035, 0.22, 0.013)
     }
     addCyl(chair, surfaces.graphite, 0, 0.215, 0.03, 0.038, 0.046, 0.255, 12)
     addCyl(chair, surfaces.chrome, 0, 0.354, 0.03, 0.022, 0.022, 0.071, 12)
@@ -749,7 +755,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
       mesh.receiveShadow = true
       chair.add(mesh)
     }
-    chair.userData = { casters: 5, armrests: 2, meshBack: !gaming, seatHeight: 0.45, groups: byMaterial.size }
+    chair.userData = { casters: 5, armrests: 2, meshBack: kind === 'work', seatHeight: 0.45, groups: byMaterial.size }
     return chair
   }
   const workChairTemplate = createWorkChair()
@@ -1627,7 +1633,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   addBox(root, surfaces.graphite, 8.50, 0.766, 8.575, 0.071, 0.032, 0.145, 0.008, false)
   for (const z of [8.535, 8.576, 8.616]) addBox(root, surfaces.chrome, 8.461, 0.768, z, 0.008, 0.010, 0.02, 0, false)
 
-  const gameChair = createWorkChair(true)
+  const gameChair = createWorkChair('gaming')
   gameChair.position.set(7.45, 0, 8.2)
   gameChair.rotation.y = Math.PI / 2
   root.add(gameChair)
@@ -1834,23 +1840,63 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   addBox(executiveDesk, surfaces.graphite, 0, 0.651, 0.33, 1.63, 0.06, 0.12, 0.012)
   addBox(executiveDesk, surfaces.walnut, -0.67, 0.543, 0.015, 0.32, 0.19, 0.57, 0.013)
   addBox(executiveDesk, surfaces.brass, -0.67, 0.543, -0.274, 0.10, 0.012, 0.015, 0.004, false)
-  cloneModel(assets.work, '003-monitor-24-inch', executiveDesk, 0.02, desktopHeight, 0.24, Math.PI, 1.05, false, false)
+  addBox(executiveDesk, surfaces.graphite, 0.02, desktopHeight + 0.016, 0.23, 0.29, 0.032, 0.195, 0.012, false)
+  addBox(executiveDesk, surfaces.frame, 0.02, desktopHeight + 0.15, 0.27, 0.051, 0.26, 0.041, 0.006, false)
+  addBox(executiveDesk, surfaces.graphite, 0.02, desktopHeight + 0.335, 0.235, 0.63, 0.354, 0.035, 0.013, false)
+  const deskDisplay = new THREE.MeshStandardMaterial({ color: 0x182723, roughness: 0.71, metalness: 0.11 })
+  const monitorFace = addPlane(executiveDesk, deskDisplay, 0.02, desktopHeight + 0.341, 0.215, 0.607, 0.325)
+  monitorFace.rotation.y = Math.PI
   cloneModel(assets.work, '006-keyboard-full-size', executiveDesk, -0.08, desktopHeight, -0.375, Math.PI, 0.96, false, false)
   cloneModel(assets.work, '008-mouse-office', executiveDesk, -0.33, desktopHeight, -0.345, Math.PI, 0.90, false, false)
   cloneModel(assets.work, '029-task-light', executiveDesk, 0.73, desktopHeight, 0.23, -2.4, 0.92, false, false)
   cloneModel(assets.work, '030-mug-and-coaster-set', executiveDesk, -0.72, desktopHeight, 0.16, 0, 0.85, false, false)
-  addBox(executiveDesk, surfaces.fabricWarm, 0.56, desktopHeight + 0.010, -0.28, 0.20, 0.021, 0.28, 0.007, false).rotation.y = -0.17
-  addBox(executiveDesk, surfaces.brass, 0.52, desktopHeight + 0.025, -0.31, 0.014, 0.01, 0.158, 0.003, false).rotation.y = 0.27
+  const laptop = new THREE.Group()
+  laptop.name = 'executive-laptop'
+  laptop.position.set(0.58, desktopHeight, -0.065)
+  laptop.rotation.y = -0.21
+  executiveDesk.add(laptop)
+  addBox(laptop, surfaces.chrome, 0, 0.009, 0, 0.321, 0.018, 0.224, 0.010, false)
+  addBox(laptop, surfaces.graphite, 0, 0.020, 0.022, 0.265, 0.004, 0.10, 0.003, false)
+  addBox(laptop, surfaces.warmWall, 0, 0.019, -0.070, 0.081, 0.003, 0.055, 0.004, false)
+  const laptopLid = new THREE.Group()
+  laptopLid.position.set(0, 0.015, 0.108)
+  laptopLid.rotation.x = 0.24
+  laptop.add(laptopLid)
+  addBox(laptopLid, surfaces.chrome, 0, 0.106, 0, 0.322, 0.211, 0.012, 0.006, false)
+  addPlane(laptopLid, deskDisplay, 0, 0.110, -0.007, 0.302, 0.186).rotation.y = Math.PI
+  addBox(executiveDesk, surfaces.fabricWarm, 0.62, desktopHeight + 0.006, -0.333, 0.244, 0.012, 0.185, 0.004, false).rotation.y = -0.08
+  addBox(executiveDesk, surfaces.terrazzo, 0.62, desktopHeight + 0.015, -0.335, 0.213, 0.006, 0.158, 0.003, false).rotation.y = -0.12
+  addBox(executiveDesk, surfaces.brass, 0.67, desktopHeight + 0.024, -0.323, 0.012, 0.01, 0.130, 0.003, false).rotation.y = 0.31
+  addBox(executiveDesk, surfaces.brass, -0.55, desktopHeight + 0.012, 0.251, 0.10, 0.024, 0.072, 0.009, false)
+  const deskClock = addCyl(executiveDesk, surfaces.brass, -0.55, desktopHeight + 0.072, 0.245, 0.058, 0.058, 0.024, 20, false)
+  deskClock.rotation.x = Math.PI / 2
+  const clockCanvas = canvasTexture(128, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#e2d9c4'
+    ctx.beginPath()
+    ctx.arc(w / 2, h / 2, 60, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.translate(w / 2, h / 2)
+    ctx.fillStyle = '#30423b'
+    for (let i = 0; i < 12; i++) {
+      ctx.fillRect(-1.5, -53, 3, i % 3 ? 5 : 10)
+      ctx.rotate(Math.PI / 6)
+    }
+    ctx.strokeStyle = '#30423b'
+    ctx.lineWidth = 4
+    ctx.beginPath()
+    ctx.moveTo(-27, -16)
+    ctx.lineTo(0, 0)
+    ctx.lineTo(37, -30)
+    ctx.stroke()
+  })
+  const clockFace = addPlane(executiveDesk, new THREE.MeshBasicMaterial({ map: clockCanvas.texture, transparent: true }), -0.55, desktopHeight + 0.072, 0.232, 0.111, 0.111)
+  clockFace.rotation.y = Math.PI
   const { x: deskX, z: deskZ } = executiveDesk.position
   addFootShadow(upperGroup, deskX, deskZ, 2.1, 1.15)
   blockWalk(deskX - deskWidth / 2, deskX + deskWidth / 2, deskZ - deskDepth / 2, deskZ + deskDepth / 2, 1)
-  const executiveChair = cloneModel(assets.work, '001-task-chair-mesh', upperGroup, deskX, 0.01, deskZ - 0.82, 0, 1.02, false, true)
-  executiveChair?.traverse(node => {
-    if (!node.isMesh) return
-    node.material = node.material.clone()
-    node.material.color.multiplyScalar(0.32)
-    node.material.roughness = 0.76
-  })
+  const executiveChair = createWorkChair('executive')
+  executiveChair.position.set(deskX, 0, deskZ - 0.82)
+  upperGroup.add(executiveChair)
   chairSpots.push({
     id: 'director-desk-chair',
     label: 'Ngồi vào bàn làm việc giám đốc',
@@ -1881,15 +1927,68 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   addBox(upperGroup, surfaces.lightStrip, -13.22, 1.24, -3.6, 0.02, 0.02, 3.4, 0, false)
 
   // Guest Reception Lounge inside Director's Office (x: -10.5..-6.2, z: -1.4..0.8)
-  addBox(upperGroup, surfaces.rugExec, -8.2, 0.009, -0.3, 4.2, 0.018, 2.8, 0.015, false)
-  cloneModel(assets.executive, 'Sofa', upperGroup, -10.4, 0.015, -0.3, Math.PI / 2, 1.65, true)
-  blockWalk(-11.1, -9.7, -1.5, 0.9, 1)
-  cloneModel(assets.executive, 'GuestA', upperGroup, -7.2, 0.015, -0.95, -Math.PI * 0.65, 1.65, true)
-  cloneModel(assets.executive, 'GuestB', upperGroup, -7.2, 0.015, 0.35, -Math.PI * 0.35, 1.65, true)
+  addBox(upperGroup, surfaces.rugExec, -8.98, 0.009, -0.30, 4.96, 0.018, 2.80, 0.015, false)
+  const receptionFabric = new THREE.MeshStandardMaterial({ color: 0x9e937d, roughness: 0.96 })
+  const receptionSeat = new THREE.MeshStandardMaterial({ color: 0xb1a58e, roughness: 0.93 })
+  function addReceptionSeat(name, x, z, yaw, seats) {
+    const chair = new THREE.Group()
+    chair.name = name
+    chair.position.set(x, 0.018, z)
+    chair.rotation.y = yaw
+    upperGroup.add(chair)
+    const span = seats * 0.53
+    for (const dx of [-1, 1]) {
+      for (const dz of [-0.27, 0.27]) addBox(chair, surfaces.walnut, dx * (span / 2 - 0.018), 0.084, dz, 0.050, 0.164, 0.050, 0.006)
+      addBox(chair, receptionFabric, dx * (span / 2 + 0.057), 0.43, 0.03, 0.126, 0.329, 0.74, 0.036)
+    }
+    addBox(chair, surfaces.walnut, 0, 0.158, 0.01, span + 0.15, 0.074, 0.66, 0.011)
+    addBox(chair, receptionFabric, 0, 0.264, 0.02, span + 0.12, 0.193, 0.68, 0.037)
+    addBox(chair, receptionFabric, 0, 0.575, -0.308, span + 0.12, 0.413, 0.167, 0.039).rotation.x = -0.12
+    for (let i = 0; i < seats; i++) {
+      const dx = (i - (seats - 1) / 2) * 0.53
+      addBox(chair, receptionSeat, dx, 0.381, 0.072, 0.514, 0.122, 0.58, 0.044)
+      addBox(chair, receptionSeat, dx, 0.598, -0.211, 0.514, 0.36, 0.128, 0.047).rotation.x = -0.13
+    }
+    if (seats > 1) {
+      addBox(chair, surfaces.sofaFabric, -0.43, 0.552, -0.119, 0.29, 0.266, 0.125, 0.052, false).rotation.z = -0.22
+      addBox(chair, surfaces.sofaFabric, 0.44, 0.550, -0.110, 0.25, 0.245, 0.119, 0.045, false).rotation.z = 0.18
+    }
+  }
+  addReceptionSeat('executive-guest-sofa', -10.41, -0.3, Math.PI / 2, 3)
+  blockWalk(-11.36, -9.7, -1.5, 0.9, 1)
+  addReceptionSeat('executive-guest-chair', -6.77, -1.03, -Math.PI * 0.38, 1)
+  addReceptionSeat('executive-guest-chair', -6.77, 0.19, -Math.PI * 0.64, 1)
+  blockWalk(-7.23, -6.31, -1.49, -0.57, 1)
+  blockWalk(-7.23, -6.31, -0.27, 0.65, 1)
   // Round walnut guest table
   addCyl(upperGroup, surfaces.graphite, -8.7, 0.04, -0.3, 0.32, 0.32, 0.03, 20, false)
   addCyl(upperGroup, surfaces.frame, -8.7, 0.22, -0.3, 0.08, 0.08, 0.36, 16, false)
   addCyl(upperGroup, surfaces.walnut, -8.7, 0.42, -0.3, 0.54, 0.54, 0.05, 24, true)
+  const tea = new THREE.Group()
+  tea.name = 'executive-tea-set'
+  tea.position.set(-8.70, 0.447, -0.30)
+  upperGroup.add(tea)
+  addBox(tea, surfaces.graphite, 0, 0.008, 0, 0.39, 0.016, 0.26, 0.018, false)
+  const teapot = new THREE.Mesh(leafShape, surfaces.sageWall)
+  teapot.position.set(-0.065, 0.074, -0.023)
+  teapot.scale.set(0.074, 0.054, 0.062)
+  tea.add(teapot)
+  addCyl(tea, surfaces.sageWall, -0.065, 0.119, -0.023, 0.058, 0.062, 0.015, 16, false)
+  addCyl(tea, surfaces.brass, -0.065, 0.133, -0.023, 0.014, 0.018, 0.020, 12, false)
+  const spoutShape = new THREE.CatmullRomCurve3([vec(-0.111, 0.057, -0.018), vec(-0.148, 0.074, -0.017), vec(-0.173, 0.113, -0.017)])
+  tea.add(new THREE.Mesh(new THREE.TubeGeometry(spoutShape, 8, 0.014, 8, false), surfaces.sageWall))
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.006, 7, 16), surfaces.sageWall)
+  handle.position.set(-0.013, 0.079, -0.023)
+  tea.add(handle)
+  for (const z of [-0.068, 0.064]) {
+    addCyl(tea, surfaces.terrazzo, 0.112, 0.021, z, 0.045, 0.040, 0.01, 16, false)
+    addCyl(tea, surfaces.terrazzo, 0.112, 0.047, z, 0.029, 0.021, 0.044, 16, false)
+    addCyl(tea, surfaces.walnut, 0.112, 0.069, z, 0.023, 0.023, 0.002, 12, false)
+  }
+  addCyl(upperGroup, surfaces.frame, -11.17, 0.020, -1.21, 0.18, 0.18, 0.036, 18, false)
+  addCyl(upperGroup, surfaces.brass, -11.17, 0.775, -1.21, 0.017, 0.017, 1.48, 12, false)
+  addCyl(upperGroup, surfaces.fabricWarm, -11.17, 1.565, -1.21, 0.175, 0.229, 0.282, 20, false)
+  addCyl(upperGroup, surfaces.lightStrip, -11.17, 1.419, -1.21, 0.202, 0.202, 0.008, 20, false)
   blockWalk(-9.28, -8.12, -0.88, 0.28, 1)
   chairSpots.push({
     id: 'director-guest-sofa',

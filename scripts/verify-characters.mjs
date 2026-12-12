@@ -331,6 +331,37 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       shots[name] = renderer.domElement.toDataURL('image/png').split(',')[1]
       renderStats[name] = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }
     }
+    if (roomPreview === 'executive') {
+      layout.updateDirectorName('Trần Nhật Duy')
+      const views = {
+        desk: [[-6.37, 5.51, -2.33], [-8.66, 4.38, -4.66]],
+        chair: [[-7.03, 5.16, -5.70], [-8.46, 4.46, -4.65]],
+        guests: [[-6.82, 5.43, -2.05], [-9.57, 4.38, 0.0]],
+        'guest-wide': [[-8.53, 5.58, -3.00], [-8.68, 4.41, -0.21]],
+        rail: [[-5.18, 5.35, -5.34], [3.00, 1.40, -4.83]],
+        door: [[-5.40, 5.32, 3.42], [-4.21, 5.25, 1.48]],
+      }
+      for (const [name, [position, aim]] of Object.entries(views)) capture(name, position, aim)
+      layout.setNight(true)
+      capture('night', ...views.guests)
+      const director = createDirectorController(scene, layout, assets.getAvatar)
+      await director.rig.setModel()
+      layout.setNight(false)
+      const seating = {}
+      for (const [id, view] of [['director-desk-chair', 'chair'], ['director-guest-sofa', 'guests']]) {
+        const seat = layout.interactables.find(item => item.id === id)
+        director.teleport(seat.standPos)
+        if (!director.sitAt({ pos: seat.seatPos, rotY: seat.seatRotY, standPos: seat.standPos, pose: seat.seatPose, chair: seat.chair })) throw new Error(`Cannot approach ${id}`)
+        for (let frame = 0; frame < 180; frame++) director.step(1 / 60, 0, 0, 0, frame / 60)
+        seating[id] = Boolean(director.state.sitSpot && director.state.pos.equals(seat.seatPos))
+        capture(`${view}-seated`, ...views[view])
+        if (!director.standUp()) throw new Error(`Cannot stand up from ${id}`)
+        for (let frame = 0; frame < 120; frame++) director.step(1 / 60, 0, 0, 0, frame / 60)
+        if (director.state.sitSpot) throw new Error(`Standing motion did not finish at ${id}`)
+      }
+      renderStats.seating = seating
+      return { shots, results: renderStats }
+    }
     if (roomPreview === 'finishes') {
       const views = {
         entry: [[0.0, 1.95, 8.6], [-6.5, 1.12, 9.8]],
@@ -1710,6 +1741,22 @@ try {
     await writeFile(new URL('verify-titlebar.json', output), JSON.stringify({ ...metrics, calls, restoreIconVerified: true }, null, 2) + '\n')
     return
   }
+  if (prefix === 'executive-app') {
+    await waitFor(`window.__crewdeckFocusPose && !document.querySelector('#views')?.hidden`, 'office ready')
+    await evaluate(`document.querySelector('#inspect-close').click(); document.querySelector('[data-view="director"]').click()`)
+    await waitFor(`window.__crewdeckPerf().directorFloor === 1`, 'director view on the mezzanine')
+    async function executiveShot(name, pos, target, fov) {
+      await evaluate(`window.__crewdeckFocusPose(${JSON.stringify({ pos, target, fov })})`)
+      await waitFor(`window.__crewdeckPerf().cameraPosition.every((v, i) => Math.abs(v - ${JSON.stringify(pos)}[i]) < 0.02)`, name)
+      await capture(name)
+    }
+    await executiveShot('final-director', [-5.75, 5.70, -3.97], [-9.12, 4.60, -4.98], 56)
+    await executiveShot('final-director-down', [-4.30, 5.48, -5.51], [4.02, 0.98, -4.60], 54)
+    await evaluate(`document.querySelector('[data-view="river"]').click()`)
+    await waitFor(`Math.abs(window.__crewdeckPerf().cameraPosition[0] + 3.6) < 0.07`, 'river viewpoint settles')
+    await capture('final-balcony-river')
+    return
+  }
   if (prefix === 'lounge-playback') {
     await waitFor(`window.__crewdeckFocusPose && !document.querySelector('#views')?.hidden`, 'office ready')
     const video = `document.querySelector('#tv-video')`
@@ -1949,7 +1996,7 @@ try {
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
   const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
-  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes)-(before|after)$/.exec(prefix)?.[1] || ''
+  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive)-(before|after)$/.exec(prefix)?.[1] || ''
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
@@ -2059,6 +2106,9 @@ try {
       if (workCarpets !== 4 || !carpetsClearOfWalkMesh || plants !== 5 || wallPrints !== 3 || books !== 30) {
         throw new Error(`Office finishes are incomplete: ${JSON.stringify(preview.results.finishes)}`)
       }
+    }
+    if (prefix === 'executive-after' && Object.values(preview.results.seating).some(reached => !reached)) {
+      throw new Error(`Executive seat pose did not reach its anchor: ${JSON.stringify(preview.results.seating)}`)
     }
     for (const [name, data] of Object.entries(preview.shots)) await writeFile(new URL(`${prefix}-${name}.png`, output), Buffer.from(data, 'base64'))
     await writeFile(new URL(`verify-${prefix}.json`, output), JSON.stringify(preview.results, null, 2) + '\n')
