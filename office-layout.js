@@ -1766,7 +1766,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   })
 
   // ================= 7. LOUNGE SOFA, MOVIE TV & GAMING CORNER (SOUTHEAST) =================
-  addBox(root, surfaces.rugLounge, 5.5, 0.009, 8.2, 5.4, 0.018, 3.6, 0.015, false)
+  addBox(root, surfaces.rugLounge, 5.5, 0.009, 8.2, 5.4, 0.018, 3.6, 0.015, false).receiveShadow = true
 
   // TV credenza faces the sofa. The television and its playback plane share the existing screen position.
   addBox(root, surfaces.walnut, 5.1, 0.315, 6.35, 2.80, 0.45, 0.50, 0.025)
@@ -2665,7 +2665,12 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   }
 
   function updateSunIntensity() {
-    sun.intensity = THREE.MathUtils.lerp(daylightStrength * (hasShadowMap ? 2.72 : 1.68), 0.11, nightBlend)
+    // At grazing angles the floor receives very little direct light relative to
+    // the indoor fill. Keep the real shadow silhouettes clear until mid-morning.
+    const lowSun = 1 - THREE.MathUtils.smoothstep(0.1, 0.54, sunlightDirection.y)
+    const windowFacing = Math.max(0, sunlightDirection.x, -sunlightDirection.z)
+    const direct = hasShadowMap ? 2.72 + 5.2 * lowSun * windowFacing : 1.68
+    sun.intensity = THREE.MathUtils.lerp(daylightStrength * direct, 0.11, nightBlend)
     daylightWash.material.opacity = mezzMaterial.opacity = 0.18 * (1 - nightBlend)
     dust.material.opacity = 0.45 * (1 - nightBlend)
   }

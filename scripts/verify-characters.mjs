@@ -1136,17 +1136,39 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       camera.fov = 60
       camera.updateProjectionMatrix()
       const view = [[-1.48, 2.28, 9.17], [4.20, 0.49, 5.72]]
+      const floor = new OffscreenCanvas(1120, 720).getContext('2d', { willReadFrequently: true })
+      function floorPixels() {
+        floor.drawImage(renderer.domElement, 0, 0)
+        return floor.getImageData(10, 450, 500, 260).data
+      }
       for (const [quality, size] of [['high', 1536], ['performance', 0]]) {
         renderer.shadowMap.enabled = Boolean(size)
         layout.setGraphics(quality, size)
         city.setWaterMode(size ? 'reflections' : 'static')
-        for (const [label, hour, mix] of [['morning', 6.6, 0], ['noon', 12, 0], ['afternoon', 16, 0], ['dusk', 16, 0.5], ['night', 16, 1], ['return', 6.6, 0]]) {
+        for (const [label, hour, mix] of [['morning', 6.6, 0], ['sun', 7.25, 0], ['noon', 12, 0], ['afternoon', 16, 0], ['dusk', 16, 0.5], ['night', 16, 1], ['return', 6.6, 0]]) {
           layout.updateSun(Date.UTC(2026, 2, 21, -7, Math.round(hour * 60)))
           layout.setNight(mix)
           city.setNight(mix)
           city.frame(1)
           scene.environmentIntensity = 0.48 * (1 - mix) + 0.14 * mix
           capture(quality + '-' + label, ...view)
+          if (label === 'morning' || label === 'sun' || label === 'noon') {
+            const open = floorPixels()
+            const setEast = level => {
+              for (let i = 1; i <= 7; i++) layout.setBlind('east-' + i, level)
+              layout.updateBlinds(0, true)
+            }
+            setEast(1)
+            capture(quality + '-' + label + '-closed', ...view)
+            const closed = floorPixels()
+            const delta = []
+            for (let i = 0; i < open.length; i += 4) delta.push(open[i] - closed[i])
+            delta.sort((a, b) => a - b)
+            renderStats[quality + '-' + label].floorRed = {
+              median: delta[65000], p90: delta[117000], lit: delta.filter(v => v >= 8).length,
+            }
+            setEast(0)
+          }
         }
         if (shots[quality + '-morning'] !== shots[quality + '-return']) throw Error('Daylight was not restored for ' + quality)
       }
@@ -3610,6 +3632,14 @@ try {
     if (prefix === 'facade-blinds-after') {
       for (const [label, shot] of Object.entries({ 'facade-open': 'open', 'facade-half': 'half', 'facade-closed': 'closed', night: 'night', 'from-outside': 'outside' })) {
         await writeFile(new URL('final-curtain-' + label + '.png', output), Buffer.from(preview.shots[shot], 'base64'))
+      }
+    }
+    if (prefix === 'twilight-after') {
+      for (const quality of ['high', 'performance']) {
+        const floor = label => preview.results[quality + '-' + label].floorRed
+        if (floor('morning').median < 8 || floor('sun').median < 8 || floor('noon').p90 > 1) {
+          throw Error('Entrance light must reach the floor in the morning and clear it at noon on ' + quality)
+        }
       }
     }
     if (prefix === 'zone-sun-after') {
