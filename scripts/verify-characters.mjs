@@ -1004,6 +1004,27 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
         layout.setBlind('meeting', level)
         layout.updateBlinds(0, true)
         capture('night-' + level, [-8.58, 1.67, -6.78], [8.2, 1.52, -1.24])
+        camera.fov = 58
+        camera.updateProjectionMatrix()
+        const view = [[-10.75, 2.96, -7.22], [-6.7, 1.42, -4.84]]
+        capture('glass-' + level, ...view)
+        const ctx = new OffscreenCanvas(1120, 720).getContext('2d', {willReadFrequently: true})
+        const pixels = () => {
+          ctx.drawImage(renderer.domElement, 0, 0)
+          return ctx.getImageData(0, 0, 1120, 720).data
+        }
+        const actual = pixels()
+        let water
+        scene.traverse(node => { if (node.isWater) water = node })
+        water.visible = false
+        renderer.render(scene, camera)
+        const dry = pixels()
+        water.visible = true
+        let visible = 0
+        for (let i = 0; i < dry.length; i += 4) if (Math.abs(actual[i + 2] - dry[i + 2]) > 3) visible++
+        renderStats['glass-' + level].waterPixels = visible
+        camera.fov = 38
+        camera.updateProjectionMatrix()
       }
       return { shots, results: renderStats }
     }
@@ -2866,6 +2887,35 @@ try {
     await waitFor(`document.querySelector('#tv-dialog').open`, 'the TV opens when clicked in the 3D room')
     await evaluate(`document.querySelector('#tv-close').click()`)
     await writeFile(new URL('verify-lounge-playback.json', output), JSON.stringify({ playback, collapsed: true, pausedAndResumed: true, poweredOff: true, clickedScreen: true }, null, 2) + '\n')
+    return
+  }
+  if (prefix === 'meeting-camera') {
+    await waitFor('window.__crewdeckPerf && !document.querySelector("#office-blinds").disabled', 'office ready')
+    const state = await evaluate("fetch('/api/state').then(r => r.json()).then(s => s.settings)")
+    const { blinds, meetingBlindAuto, facadeBlindAuto, nightMode } = state
+    try {
+      await evaluate(`document.querySelector('#inspect-close').click(); document.querySelector('[data-view="meeting"]').click()`)
+      await waitFor('Math.abs(window.__crewdeckPerf().cameraPosition[0]+10.75)<0.01', 'meeting viewpoint')
+      await evaluate(`if (!window.__crewdeckPerf().nightMode) document.querySelector('#daylight-toggle').click()`)
+      await waitFor('window.__crewdeckPerf().nightProgress === 1', 'night lighting')
+      for (const [scope, level] of [['east', 0], ['meeting', 0], ['meeting', 0.5], ['meeting', 1]]) {
+        const control = `document.querySelector('[data-blind-scope="${scope}"][data-blind-level="${level}"]')`
+        await waitFor(`${control} && !${control}.disabled`, 'blind control ' + scope)
+        await evaluate(`${control}.click()`)
+        await waitFor(`!${control}.disabled && Object.entries(window.__crewdeckPerf().blinds).filter(([id]) => id.startsWith('${scope}')).every(([,b]) => b.travel === ${level})`, 'blind travel')
+        if (scope === 'meeting') await capture('meeting-camera-' + level)
+      }
+      const result = await evaluate(`(() => {
+        const { cameraPosition, directorPosition } = window.__crewdeckPerf()
+        const tab = document.querySelector('[data-view="meeting"]')
+        return { cameraPosition, directorPosition, selected: tab.getAttribute('aria-pressed'), clipped: tab.scrollWidth > tab.clientWidth }
+      })()`)
+      if (result.selected !== 'true' || result.clipped) throw Error(JSON.stringify(result))
+      await writeFile(new URL('verify-meeting-camera.json', output), JSON.stringify(result, null, 2))
+    } finally {
+      await evaluate(`fetch('/api/settings',{ method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(${JSON.stringify({blinds, meetingBlindAuto, facadeBlindAuto, nightMode})}) }).then(r=>r.ok)`)
+      await send('Page.reload', { ignoreCache: true })
+    }
     return
   }
   if (prefix === 'meeting-auto') {

@@ -45,6 +45,12 @@ const VIEWPOINTS = {
     fov: 48,
     directorPos: new THREE.Vector3(-4.4, OFFICE_BOUNDS.upperY, -1.8),
   },
+  meeting: {
+    pos: new THREE.Vector3(-10.75, 2.96, -7.22),
+    target: new THREE.Vector3(-6.7, 1.42, -4.84),
+    fov: 58,
+    directorPos: new THREE.Vector3(-7.65, 0, -3.3),
+  },
 }
 
 const KEY_DIRS = {

@@ -1965,7 +1965,7 @@ document.addEventListener('keydown', e => {
       return
     }
     if (!openDialog) {
-      const viewKeys = { '1': 'entrance', '2': 'agents', '3': 'director', '4': 'board', '5': 'river' }
+      const viewKeys = { '1': 'entrance', '2': 'agents', '3': 'director', '4': 'board', '5': 'river', '6': 'meeting' }
       if (viewKeys[e.key]) {
         document.querySelector(`[data-view="${viewKeys[e.key]}"]`)?.click()
       }
@@ -2039,6 +2039,7 @@ const viewTitles = {
   board: ['Bảng LED điều hành', 'Trục lối đi chung · Dữ liệu theo mục tiêu'],
   lounge: ['Khu thư giãn', 'Tầng dưới · TV và góc trò chơi'],
   river: ['Cầu Ba Son & Sông Sài Gòn', 'Tầm nhìn từ Saigon Marina IFC'],
+  meeting: ['Phòng họp Ba Son', 'Tầng dưới · Nhìn ra sông Sài Gòn'],
 }
 
 function selectOfficeView(view) {
