@@ -680,6 +680,42 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       renderStats.mezzanine.withShadows = Boolean(mezzWash?.visible)
       return { shots, results: renderStats }
     }
+    if (roomPreview === 'meeting-view') {
+      const { buildSaigon } = await import('/saigon.js')
+      const city = buildSaigon(scene, layout.sunlightDirection)
+      city.setWaterMode('reflections')
+      layout.setGraphics('high', 1536)
+      camera.far = 2200
+      camera.fov = 51
+      camera.updateProjectionMatrix()
+      const rig = createCharacterRig('director', assets.getAvatar)
+      await rig.setModel()
+      scene.add(rig.root)
+      rig.root.rotation.y = Math.PI
+      layout.setNight(false)
+      city.setNight(false)
+      layout.updateSun(Date.UTC(2026, 2, 21, 0))
+      for (let i = 0; i <= 30; i++) {
+        const elapsed = i / 30
+        rig.root.position.set(-7.72, 0, -4.08 - elapsed * 1.72)
+        rig.applyPose('walk', elapsed, 1 / 30, false, 1.72)
+        layout.updateAmbientScreens(elapsed, false, false)
+        city.frame(elapsed)
+        if (i % 10 === 0) capture('walk-' + i, [-12.80, 2.31, -2.20], [-8.89, 0.91, -4.94])
+      }
+      rig.root.visible = false
+      layout.setNight(true)
+      city.setNight(true)
+      scene.environmentIntensity = 0.14
+      camera.fov = 38
+      camera.updateProjectionMatrix()
+      for (const level of [0, 1]) {
+        layout.setBlind('meeting', level)
+        layout.updateBlinds(0, true)
+        capture('night-' + level, [-8.58, 1.67, -6.78], [8.2, 1.52, -1.24])
+      }
+      return { shots, results: renderStats }
+    }
     if (roomPreview === 'meeting-city') {
       const { buildSaigon } = await import('/saigon.js')
       const city = buildSaigon(scene, layout.sunlightDirection)
@@ -2991,7 +3027,7 @@ try {
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
   const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
-  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|sunlight|river-light|blind-reach|board|scale|palette|chair-types|meeting-fitout|meeting-sun|meeting-city|zone-sun|facade-blinds)-(before|after)$/.exec(prefix)?.[1] || ''
+  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|sunlight|river-light|blind-reach|board|scale|palette|chair-types|meeting-fitout|meeting-sun|meeting-city|meeting-view|zone-sun|facade-blinds)-(before|after)$/.exec(prefix)?.[1] || ''
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
