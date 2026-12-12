@@ -331,6 +331,37 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       shots[name] = renderer.domElement.toDataURL('image/png').split(',')[1]
       renderStats[name] = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }
     }
+    if (roomPreview === 'meeting-sun') {
+      const sample = document.createElement('canvas')
+      sample.width = 1120
+      sample.height = 720
+      const ctx = sample.getContext('2d', { willReadFrequently: true })
+      function meanBrightness(x, y, width, height) {
+        const { data } = ctx.getImageData(x, y, width, height)
+        let sum = 0
+        for (let i = 0; i < data.length; i += 4) sum += data[i] + data[i + 1] + data[i + 2]
+        return +(sum / (width * height * 3)).toFixed(2)
+      }
+      const view = [[-7.34, 1.82, -2.21], [-10.56, 1.04, -5.04]]
+      camera.fov = 65
+      camera.updateProjectionMatrix()
+      for (const quality of ['high', 'performance']) {
+        renderer.shadowMap.enabled = quality === 'high'
+        layout.setGraphics(quality, renderer.shadowMap.enabled ? 1536 : 0)
+        layout.setNight(false)
+        for (const [hour, minute, level] of [[7, 0, 0], [7, 0, 1], [12, 0, 0], [16, 0, 0]]) {
+          layout.updateSun(Date.UTC(2026, 2, 21, hour - 7, minute))
+          layout.setBlind('meeting', level)
+          layout.updateBlinds(0, true)
+          const name = `${quality}-${hour}-${level}`
+          capture(name, ...view)
+          ctx.drawImage(renderer.domElement, 0, 0, sample.width, sample.height)
+          renderStats[name].table = meanBrightness(550, 423, 130, 35)
+          renderStats[name].rug = meanBrightness(675, 552, 160, 100)
+        }
+      }
+      return { shots, results: renderStats }
+    }
     if (roomPreview === 'meeting-fitout') {
       const corridor = [[-8.66, 1.62, 0.43], [-7.46, 1.63, -1.60]]
       const interior = [[-11.94, 1.80, -5.18], [-8.47, 1.58, -2.70]]
@@ -2798,7 +2829,7 @@ try {
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
   const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
-  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|sunlight|river-light|blind-reach|board|scale|palette|chair-types|meeting-fitout|facade-blinds)-(before|after)$/.exec(prefix)?.[1] || ''
+  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|sunlight|river-light|blind-reach|board|scale|palette|chair-types|meeting-fitout|meeting-sun|facade-blinds)-(before|after)$/.exec(prefix)?.[1] || ''
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
