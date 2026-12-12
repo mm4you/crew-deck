@@ -296,7 +296,7 @@ async function verifyActivityDiff() {
 }
 
 // Use the same furniture, lighting, and character rig as the app, with a fixed clip time and camera.
-async function preparePreview(showAssets, verifySeatExit, riggedModels, workstationPreview = false, verifyAgentSeat = false, verifyAgentRoutes = false, verifyLeisure = false, verifyReturnToWork = false, verifySignage = false, verifyStairs = false) {
+async function preparePreview(showAssets, verifySeatExit, riggedModels, workstationPreview = false, verifyAgentSeat = false, verifyAgentRoutes = false, verifyLeisure = false, verifyReturnToWork = false, verifySignage = false, verifyStairs = false, verifyChairs = false) {
   const T = await import('three')
   const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js')
   const { RectAreaLightUniformsLib } = await import('three/addons/lights/RectAreaLightUniformsLib.js')
@@ -319,6 +319,34 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
   pmrem.dispose()
   const assets = await loadOfficeAssets(4)
   const layout = buildOfficeLayout(scene, assets, createSurfaces(assets))
+  if (verifyChairs) {
+    const station = layout.stations[0]
+    const director = createDirectorController(scene, layout, assets.getAvatar)
+    await director.rig.setModel()
+    director.rig.root.visible = false
+    const camera = new T.PerspectiveCamera(38, 1120 / 720, 0.05, 70)
+    const origin = station.seatPos.clone()
+    const shots = {}
+    function capture(name, x, y, z, aimHeight) {
+      camera.position.copy(origin).add(new T.Vector3(x, y, z))
+      camera.lookAt(origin.clone().add(new T.Vector3(0, aimHeight, 0)))
+      renderer.render(scene, camera)
+      shots[name] = renderer.domElement.toDataURL('image/png').split(',')[1]
+    }
+    capture('back', -0.80, 0.99, 1.36, 0.56)
+    capture('front', 0.94, 1.27, -0.84, 0.58)
+    capture('base', -0.80, 0.68, 1.18, 0.29)
+    const item = layout.interactables.find(item => item.id === 'desk-chair-0')
+    director.teleport(station.approachPos)
+    director.rig.root.visible = true
+    if (!director.sitAt({ pos: item.seatPos, rotY: item.seatRotY, standPos: station.approachPos, chair: item.chair, pose: 'sit_work' })) {
+      throw new Error('Could not approach work chair')
+    }
+    for (let i = 0; i < 180; i++) director.step(1 / 60, 0, 0, 0, i / 60)
+    if (!director.state.sitSpot) throw new Error('Could not sit on work chair')
+    capture('seated', 1.60, 1.24, 0.38, 0.85)
+    return { shots, results: layout.stations.map(item => ({ index: item.index, ...item.chair.userData })) }
+  }
   if (verifyStairs) {
     const director = createDirectorController(scene, layout, assets.getAvatar)
     await director.rig.setModel()
@@ -1721,6 +1749,7 @@ try {
   const verifyReturnToWork = prefix === 'agent-return-to-work'
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
+  const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
@@ -1814,7 +1843,12 @@ try {
       console.log(filename)
     }
   }
-  const preview = officeViews || verifyNavigation ? null : await evaluate(`(${preparePreview})(${showAssets}, ${verifySeatExit}, ${JSON.stringify(riggedModels)}, false, ${verifyAgentSeat}, ${verifyAgentRoutes}, ${verifyLeisure}, ${verifyReturnToWork}, ${verifySignage}, ${verifyStairs})`)
+  const preview = officeViews || verifyNavigation ? null : await evaluate(`(${preparePreview})(${showAssets}, ${verifySeatExit}, ${JSON.stringify(riggedModels)}, false, ${verifyAgentSeat}, ${verifyAgentRoutes}, ${verifyLeisure}, ${verifyReturnToWork}, ${verifySignage}, ${verifyStairs}, ${verifyChairs})`)
+  if (verifyChairs) {
+    for (const [name, data] of Object.entries(preview.shots)) await writeFile(new URL(`${prefix}-${name}.png`, output), Buffer.from(data, 'base64'))
+    await writeFile(new URL(`verify-${prefix}.json`, output), JSON.stringify(preview.results, null, 2) + '\n')
+    return
+  }
   if (verifyStairs) {
     for (const [name, data] of Object.entries(preview.shots)) await writeFile(new URL(`${prefix}-${name}.png`, output), Buffer.from(data, 'base64'))
     await writeFile(new URL('verify-office-stairs.json', output), JSON.stringify(preview.results, null, 2) + '\n')

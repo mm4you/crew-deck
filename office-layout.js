@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 export const OFFICE_BOUNDS = {
   left: -13.5,
@@ -639,6 +640,73 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   ), 5, 0.003, 5, false)
   const deskCoverMaterials = [surfaces.sageWall, surfaces.fabricWarm, surfaces.graphite]
 
+  function createWorkChair() {
+    const chair = new THREE.Group()
+    chair.name = 'ergonomic-work-chair'
+    const upholstery = new THREE.MeshStandardMaterial({ color: 0x536b60, roughness: 0.90 })
+    const { texture } = canvasTexture(128, 128, (ctx, w, h) => {
+      ctx.fillStyle = '#4b6056'
+      for (let x = 0; x < w; x += 4) ctx.fillRect(x, 0, 2, h)
+      ctx.fillStyle = '#6a7d72'
+      for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, w, 2)
+    })
+    const net = new THREE.MeshStandardMaterial({ map: texture, alphaTest: 0.34, side: THREE.DoubleSide, roughness: 0.95 })
+
+    const backrest = new THREE.Group()
+    backrest.position.set(0, 0.805, -0.216)
+    backrest.rotation.x = -0.16
+    chair.add(backrest)
+    addBox(backrest, surfaces.graphite, 0, -0.218, 0.015, 0.40, 0.044, 0.045, 0.012)
+    addBox(backrest, surfaces.graphite, 0, 0.225, 0.015, 0.39, 0.046, 0.045, 0.012)
+    for (const x of [-0.203, 0.203]) addBox(backrest, surfaces.graphite, x, 0.0, 0.015, 0.036, 0.46, 0.049, 0.011)
+    addPlane(backrest, net, 0, 0.002, 0.037, 0.37, 0.421)
+    addBox(backrest, upholstery, 0, -0.147, 0.014, 0.335, 0.060, 0.05, 0.018)
+    addBox(chair, surfaces.graphite, 0, 0.513, -0.208, 0.10, 0.21, 0.055, 0.009)
+
+    addBox(chair, surfaces.graphite, 0, 0.394, 0.037, 0.47, 0.045, 0.425, 0.014)
+    addBox(chair, upholstery, 0, 0.426, 0.046, 0.463, 0.048, 0.414, 0.020)
+    for (const x of [-0.252, 0.252]) {
+      addBox(chair, surfaces.frame, x, 0.511, -0.045, 0.026, 0.206, 0.032, 0.006)
+      addBox(chair, surfaces.graphite, x, 0.619, 0.014, 0.061, 0.035, 0.22, 0.013)
+    }
+    addCyl(chair, surfaces.graphite, 0, 0.215, 0.03, 0.038, 0.046, 0.255, 12)
+    addCyl(chair, surfaces.chrome, 0, 0.354, 0.03, 0.022, 0.022, 0.071, 12)
+    for (let i = 0; i < 5; i++) {
+      const leg = new THREE.Group()
+      leg.position.z = 0.03
+      leg.rotation.y = i * Math.PI * 0.4
+      chair.add(leg)
+      addBox(leg, surfaces.frame, 0, 0.084, 0.147, 0.047, 0.035, 0.272, 0.010)
+      addCyl(leg, surfaces.graphite, 0, 0.051, 0.273, 0.017, 0.020, 0.048, 10)
+      for (const x of [-0.013, 0.013]) {
+        const wheel = addCyl(leg, surfaces.graphite, x, 0.025, 0.274, 0.025, 0.025, 0.019, 12)
+        wheel.rotation.z = Math.PI / 2
+      }
+    }
+
+    // Bake local transforms into one geometry per material before reusing this chair at each desk.
+    const byMaterial = new Map()
+    chair.updateMatrixWorld(true)
+    chair.traverse(mesh => {
+      if (!mesh.isMesh) return
+      const geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone()
+      geometry.applyMatrix4(mesh.matrixWorld)
+      if (!byMaterial.has(mesh.material)) byMaterial.set(mesh.material, [])
+      byMaterial.get(mesh.material).push(geometry)
+    })
+    chair.clear()
+    for (const [material, parts] of byMaterial) {
+      const mesh = new THREE.Mesh(mergeGeometries(parts), material)
+      parts.forEach(part => part.dispose())
+      mesh.castShadow = material !== net
+      mesh.receiveShadow = true
+      chair.add(mesh)
+    }
+    chair.userData = { casters: 5, armrests: 2, meshBack: true, seatHeight: 0.45, groups: byMaterial.size }
+    return chair
+  }
+  const workChairTemplate = createWorkChair()
+
   function addDeskPlant(parent, x, z, turn) {
     addCyl(parent, surfaces.terrazzo, x, 0.781, z, 0.053, 0.04, 0.082, 10, false).name = 'desk-plant'
     addCyl(parent, surfaces.walnut, x, 0.822, z, 0.046, 0.046, 0.006, 10, false)
@@ -671,7 +739,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
       const lx = (deskW / 2 - 0.1) * side
       addBox(g, surfaces.frame, lx, 0.69, 0, 0.045, 0.045, deskD - 0.08, 0.004, false)
       for (const lz of [-0.3, 0.3]) {
-        addBox(g, surfaces.graphite, lx, 0.35, lz, 0.036, 0.7, 0.038, 0.005, true)
+        addBox(g, surfaces.graphite, lx, 0.35, lz, 0.046, 0.7, 0.050, 0.006, true)
       }
     }
 
@@ -776,13 +844,10 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     // Task chair positioned on local +Z side
     const chairLocal = vec(0.05, 0, 0.77)
     const chairWorld = chairLocal.clone().applyAxisAngle(vec(0, 1, 0), rotY).add(vec(x, 0, z))
-    const chair = cloneModel(assets.work, '001-task-chair-mesh', root, chairWorld.x, 0.01, chairWorld.z, rotY + Math.PI + 0.15, 1, false, true)
-    chair?.traverse(n => {
-      if (!n.isMesh) return
-      n.material = n.material.clone()
-      n.material.color.multiplyScalar(0.32)
-      n.material.roughness = 0.76
-    })
+    const chair = workChairTemplate.clone()
+    chair.position.copy(chairWorld)
+    chair.rotation.y = rotY + Math.PI + 0.08
+    root.add(chair)
     addFootShadow(root, x, z, 2.0, 1.25)
 
     // World collider around desk (rotated bounding approx)

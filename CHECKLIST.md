@@ -162,7 +162,8 @@ Thiết kế lại phòng họp kính (C3/C16), phòng giám đốc (C8/C22), kh
   - Chụp và mở xem ảnh trước/sau cùng góc cho từng khu, gồm ảnh toàn cảnh, ảnh cận bảng tên và nội thất, cùng ảnh rèm ở các trạng thái. Đối chiếu tương tác và đo hiệu năng theo C27 trước khi tích.
 - [x] **C1. Cụm bàn** (≥3 cụm, hướng ngồi khác nhau, lối đi rõ): màn hình, bàn phím, chuột, đèn bàn, ly, cây mini, sổ tay, khay cáp, bảng tên bàn, hộc tủ.
   - Kiểm 12 bàn trong ba cụm, bốn hướng ngồi. Mỗi bàn có hai màn hình, giá đỡ chung và các vật dụng cơ bản. Vách cụm giữa gắn mép bàn, nhường lối phía ghế. Đã xem ảnh trước/sau, cận cảnh và đồ họa Thấp (`renders/c1-workstations-review.jpg`). Kiểm lại cả 24 tuyến agent, đường tiếp cận ghế và quay về bàn khi có việc mới đều đạt. Danh sách vật dụng từng bàn trong `renders/workstations-after.json`.
-- [ ] **C2. Ghế làm việc** có lưng lưới, tay vịn, trụ + 5 chân bánh xe, đúng tỉ lệ người; ghế không còn "xám trơ". Chân bàn dày hợp lý.
+- [x] **C2. Ghế làm việc** có lưng lưới, tay vịn, trụ + 5 chân bánh xe, đúng tỉ lệ người; ghế không còn "xám trơ". Chân bàn dày hợp lý.
+  - Thay đủ 12 ghế bằng mẫu đệm xanh xám, lưới thoáng, hai tay vịn và năm chân bánh đôi. Mặt ghế cao 45 cm. Chân bàn dày 46 × 50 mm. Đã xem ảnh trước/sau, cận chân ghế và tư thế ngồi trong WebView2 (`renders/c2-work-chair-review.jpg`). Các bài kiểm `seat-exit`, `agent-routes` và `agent-return-to-work` đều đạt. Thông số 12 ghế trong `renders/verify-work-chairs-after.json`.
 - [ ] **C3. Phòng họp kính:** bàn họp, ≥6 ghế, màn hình/TV, bảng trắng có nội dung, cửa kính mở được (`E`), kính có phản chiếu nhẹ.
 - [ ] **C4. Pantry:** máy pha cà phê (tương tác được), tủ lạnh, bồn rửa, kệ, ly/đĩa, bảng menu, bàn bar + ghế cao.
 - [ ] **C5. Góc thư giãn:** sofa, bàn trà, TV lớn phát hình, máy chơi game + tay cầm, tai nghe, bean bag/đèn sàn, dải LED nhấn; góc chơi game có bàn + ghế riêng.
