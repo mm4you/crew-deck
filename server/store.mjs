@@ -16,6 +16,7 @@ const DEFAULT_SETTINGS = {
   activeTargetId: 'overview',
   nightMode: false,
   blinds: {},
+  meetingBlindAuto: false,
   meetingBookings: [],
   qualityPreset: 'auto',
   graphicsFps: null,

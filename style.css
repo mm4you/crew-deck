@@ -141,6 +141,8 @@ svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.75; strok
 .blind-panel details > summary { cursor: pointer; padding: 7px 0; color: var(--ink); }
 .blind-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 36px; border-bottom: 1px solid var(--line); }
 .blind-row:last-child { border-bottom: 0; }
+.blind-auto { display: flex; align-items: center; gap: 8px; padding: 9px 0 2px; cursor: pointer; }
+.blind-auto input { width: 16px; height: 16px; margin: 0; }
 .blind-choices { display: inline-flex; gap: 3px; }
 .blind-choices button { padding: 4px 7px; white-space: nowrap; }
 .blind-choices button[aria-pressed="true"] { background: var(--surface-3); color: var(--accent); }

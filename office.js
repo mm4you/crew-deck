@@ -823,9 +823,6 @@ export async function mountOffice(container, callbacks) {
     if (Array.isArray(data.sceneAgents)) agentManager.syncAgents(data.sceneAgents)
     if (data.settings?.directorName) setDirectorName(data.settings.directorName)
     if (Array.isArray(data.settings?.meetingBookings)) layout.setMeetingBookings(data.settings.meetingBookings)
-    for (const [id, level] of Object.entries(data.settings?.blinds ?? {})) {
-      layout.setBlind(id, level)
-    }
   }
 
   window.__crewdeckFocusPose = ({ pos, target, fov = 42 }) => {
@@ -894,8 +891,11 @@ export async function mountOffice(container, callbacks) {
     setNight,
     setMeetingBookings: layout.setMeetingBookings,
     setBlinds(levels) {
-      for (const [id, level] of Object.entries(levels)) layout.setBlind(id, level)
-      markActive()
+      for (const [id, level] of Object.entries(levels)) {
+        if (layout.getBlindLevel(id) === level) continue
+        layout.setBlind(id, level)
+        markActive()
+      }
     },
     setGraphics,
     setDirectorName,

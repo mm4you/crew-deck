@@ -204,7 +204,8 @@ Quy trình cho mỗi khu: chụp "trước" → thêm chi tiết → chụp "sau
 - [ ] **C16b. Rèm & nắng ở phòng họp (người dùng yêu cầu bổ sung):**
   - Rèm cuộn (roller blind) hoặc rèm vải/lá sách ở các mặt kính phòng họp, có ray/hộp rèm, dây kéo hoặc thanh kéo, vải mờ cho ánh sáng xuyên qua nhẹ.
   - **Kéo rèm được:** mở/đóng/kéo nửa chừng bằng tương tác `E` ("Kéo rèm" / "Mở rèm"), có hoạt ảnh mượt (vải cuộn lên/xuống hoặc xếp nếp), nhân vật đứng gần đưa tay kéo; rèm nhớ trạng thái. Họp thì tự kéo kín / khi không có người thì mở (tuỳ chọn).
-  - Đã xem rèm Ba Son ở bốn trạng thái ngày/đêm (`renders/c16-meeting-blinds-review.jpg`). Kiểm bằng phím `E` trong WebView2 và xác nhận ba nấc được ghi vào cài đặt. Còn cử chỉ tay, chế độ tự động và ảnh kiểm nắng theo giờ.
+  - Đã xem rèm Ba Son ở bốn trạng thái ngày/đêm (`renders/c16-meeting-blinds-review.jpg`). Kiểm bằng phím `E` trong WebView2 và xác nhận ba nấc được ghi vào cài đặt. Còn cử chỉ tay và ảnh kiểm nắng theo giờ.
+  - Trong bảng Rèm, bật “Tự đóng khi họp, mở khi hết lịch” để dùng lịch đặt phòng Ba Son. Mặc định tắt. Chỉnh tay rèm phòng họp sẽ tắt tự động. Đã kiểm tải lại, đóng khi đến giờ, mở khi hết giờ và chỉnh tay trên Tauri/WebView2 (`renders/c16-auto-before.png`, `renders/c16-auto-during.png`, `renders/verify-meeting-auto.json`).
   - **Nắng chiếu thật:** ánh sáng mặt trời đi qua kính phòng họp tạo vệt sáng trên bàn/sàn/tường, vệt di chuyển theo giờ trong ngày; khi rèm kéo thì vệt sáng yếu đi/khuếch tán mềm, khi mở rèm thì sáng gắt hơn, có bóng đổ của khung kính và người/ghế.
   - Hạt bụi/god-ray nhẹ (chỉ ở mức Trung bình/Cao); mức Thấp dùng vệt sáng bake sẵn rẻ tiền.
   - Ban đêm: rèm mở thấy đèn thành phố/sông bên ngoài, rèm kéo thì phòng ấm, đèn phòng họp bật.

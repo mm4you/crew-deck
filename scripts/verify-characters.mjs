@@ -2069,6 +2069,56 @@ try {
     await writeFile(new URL('verify-lounge-playback.json', output), JSON.stringify({ playback, collapsed: true, pausedAndResumed: true, poweredOff: true, clickedScreen: true }, null, 2) + '\n')
     return
   }
+  if (prefix === 'meeting-auto') {
+    const settings = "fetch('/api/state').then(r => r.json()).then(s => s.settings)"
+    const previous = await evaluate(settings)
+    const checkbox = "document.querySelector('#meeting-blind-auto')"
+    const trigger = "document.querySelector('#office-blinds')"
+    const travel = 'window.__crewdeckPerf().blinds.meeting.travel'
+    const request = (path, method, body) => evaluate(`fetch('${path}', {method:'${method}', headers:{'content-type':'application/json'},body:${JSON.stringify(JSON.stringify(body))}}).then(async r => {
+      if (!r.ok) throw new Error(await r.text())
+      return r.json()
+    })`)
+    async function reloadPanel() {
+      await send('Page.reload', { ignoreCache: true })
+      await waitFor(`window.__crewdeckFocusPose && ${trigger} && !${trigger}.disabled`, 'scene ready')
+      await evaluate(`document.querySelector('#inspect-close').click(); ${trigger}.click()
+        window.__crewdeckFocusPose({pos:[-11.94,1.80,-5.18],target:[-8.47,1.58,-2.70],fov:64})`)
+      await waitFor('Math.abs(window.__crewdeckPerf().cameraPosition[0] + 11.94) < 0.02', 'camera inside meeting room')
+    }
+    let booking
+    try {
+      await request('/api/settings', 'POST', { blinds: { meeting: 0.5 }, meetingBlindAuto: false })
+      await reloadPanel()
+      await waitFor(`${travel} === 0.5`, 'manual half position')
+      await evaluate(`${checkbox}.click()`)
+      await waitFor(`${checkbox}.checked && ${travel} === 0`, 'empty room opens')
+      const startAt = Date.now() + 9000
+      const endAt = startAt + 6500
+      const result = await request('/api/meeting-bookings', 'POST', { title: 'Kiểm thử rèm Ba Son', startAt, endAt })
+      booking = result.booking
+      await reloadPanel()
+      await waitFor(`${checkbox}.checked && ${travel} === 0`, 'auto mode persists')
+      if (Date.now() >= startAt) throw new Error('Missed start boundary')
+      await capture('c16-auto-before')
+      await waitFor(`${travel} === 1`, 'scheduled close')
+      const closedAt = Date.now()
+      if (closedAt < startAt || closedAt >= endAt) throw new Error('Closed outside scheduled time')
+      await capture('c16-auto-during')
+      await waitFor(`${travel} === 0`, 'scheduled open')
+      const openedAt = Date.now()
+      if (openedAt < endAt) throw new Error('Opened before meeting ended')
+      await evaluate(`document.querySelector('[data-blind-scope="meeting"][data-blind-level="0.5"]').click()`)
+      await waitFor(`!${checkbox}.checked && ${travel} === 0.5`, 'manual adjustment disables automation')
+      const after = await evaluate(settings)
+      if (after.meetingBlindAuto || after.blinds.meeting !== 0.5) throw new Error('Manual override lost')
+      await writeFile(new URL('verify-meeting-auto.json', output), JSON.stringify({ startAt, closedAt, endAt, openedAt, manualOverride: true, reload: true }, null, 2) + '\n')
+    } finally {
+      if (booking) await request('/api/meeting-bookings/' + booking.id, 'DELETE')
+      await request('/api/settings', 'POST', { blinds: { meeting: previous.blinds.meeting ?? 0 }, meetingBlindAuto: previous.meetingBlindAuto })
+    }
+    return
+  }
   if (prefix === 'blind-panel') {
     const panel = `document.querySelector('#blind-panel')`
     const trigger = `document.querySelector('#office-blinds')`
@@ -2078,6 +2128,7 @@ try {
     const north = Array.from({ length: 3 }, (_, i) => `north-${i + 1}`)
     const facade = [...east, ...north]
     const previous = await evaluate(saved)
+    const meetingBlindAuto = await evaluate("fetch('/api/state').then(r => r.json()).then(s => s.settings.meetingBlindAuto)")
     const refresh = async () => {
       await send('Page.reload', { ignoreCache: true })
       await waitFor(`window.__crewdeckFocusPose && ${trigger} && !${trigger}.disabled`, 'rèm văn phòng sẵn sàng')
@@ -2138,7 +2189,7 @@ try {
       await writeFile(new URL('verify-blind-panel.json', output), JSON.stringify({ desktop, facade: facade.length, expected, reloadRestored: true, compactLayout, escapeRestoresFocus: true }, null, 2) + '\n')
     } finally {
       const restore = Object.fromEntries([...facade, 'meeting'].map(id => [id, previous[id] ?? 0]))
-      const status = await evaluate(`fetch('/api/settings', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(${JSON.stringify({ blinds: restore })})}).then(r => r.status)`)
+      const status = await evaluate(`fetch('/api/settings', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(${JSON.stringify({ blinds: restore, meetingBlindAuto })})}).then(r => r.status)`)
       await send('Emulation.clearDeviceMetricsOverride')
       if (status !== 200) throw new Error('Could not restore blind settings')
       await refresh()
@@ -2218,7 +2269,8 @@ try {
       const saved = `fetch('/api/state').then(r => r.json()).then(s => s.settings.blinds)`
       const previous = await evaluate(saved)
       if (!previous || Array.isArray(previous)) throw new Error('Blind settings are missing')
-      const post = patch => evaluate(`fetch('/api/settings', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(${JSON.stringify({ blinds: patch })})}).then(r => r.status)`)
+      const previousAuto = await evaluate("fetch('/api/state').then(r => r.json()).then(s => s.settings.meetingBlindAuto)")
+      const post = (patch, meetingBlindAuto) => evaluate(`fetch('/api/settings', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(${JSON.stringify({ blinds: patch, meetingBlindAuto })})}).then(r => r.status)`)
       const blinds = 'window.__crewdeckPerf().blinds'
       async function settle(id, level) {
         await waitFor(`${blinds}?.[${JSON.stringify(id)}]?.travel === ${level} && (${saved}).then(b => b[${JSON.stringify(id)}] === ${level})`, `${id} animates and saves ${level}`)
@@ -2282,7 +2334,7 @@ try {
       } finally {
         const restore = { meeting: previous.meeting ?? 0 }
         for (let i = 1; i <= 7; i++) restore['east-' + i] = previous['east-' + i] ?? 0
-        if (await post(restore) !== 200) {
+        if (await post(restore, previousAuto) !== 200) {
           throw new Error('Could not restore blind settings')
         }
       }

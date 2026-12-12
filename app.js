@@ -699,7 +699,7 @@ function render(next) {
   renderChecklist(next)
   renderSettingsModal(next)
   renderMeetingBookings()
-  renderBlindControls()
+  syncBlinds()
 
   office?.update(next)
 
@@ -2066,29 +2066,74 @@ const blindChoices = []
 let blindSaveQueue = Promise.resolve()
 let blindSaveRevision = 0
 let blindPanelSaving = false
+let blindTimer
+const meetingBlindAuto = el('input')
+meetingBlindAuto.type = 'checkbox'
+meetingBlindAuto.id = 'meeting-blind-auto'
 
-function renderBlindControls() {
+function syncBlinds() {
+  clearTimeout(blindTimer)
+  const settings = state?.settings
+  if (!settings) return
+  const levels = { meeting: 0, ...settings.blinds }
+  if (settings.meetingBlindAuto) {
+    const now = Date.now()
+    const booking = settings.meetingBookings?.find(item => item.endAt > now)
+    const busy = booking && booking.startAt <= now
+    levels.meeting = busy ? 1 : 0
+    if (booking) {
+      const boundary = busy ? booking.endAt : booking.startAt
+      blindTimer = setTimeout(syncBlinds, Math.min(boundary - now, 2_147_483_647))
+    }
+  }
+  office?.setBlinds(levels)
+  renderBlindControls(levels)
+}
+
+function renderBlindControls(levels) {
   if (blindPanel.hidden) return
-  const levels = state?.settings?.blinds ?? {}
+  meetingBlindAuto.checked = Boolean(state?.settings?.meetingBlindAuto)
+  meetingBlindAuto.disabled = blindPanelSaving
   for (const { button, ids, level } of blindChoices) {
     button.setAttribute('aria-pressed', String(ids.every(id => (levels[id] ?? 0) === level)))
     button.setAttribute('aria-disabled', String(blindPanelSaving))
   }
 }
 
-function saveBlindLevels(patch) {
+function saveBlindLevels(patch, auto) {
   const next = blindSaveQueue.then(async () => {
-    const { settings } = await apiJson('/api/settings', { method: 'POST', body: JSON.stringify({ blinds: patch }) })
-    if (!Object.entries(patch).every(([id, level]) => settings.blinds?.[id] === level)) {
+    const body = auto === undefined ? { blinds: patch } : { meetingBlindAuto: auto }
+    const { settings } = await apiJson('/api/settings', { method: 'POST', body: JSON.stringify(body) })
+    if (auto !== undefined ? settings.meetingBlindAuto !== auto : !Object.entries(patch).every(([id, level]) => settings.blinds?.[id] === level)) {
       throw new Error('Vị trí rèm chưa được lưu.')
     }
     blindSaveRevision += 1
-    if (state?.settings) state.settings.blinds = settings.blinds
-    office?.setBlinds(patch)
-    renderBlindControls()
+    if (state?.settings) {
+      state.settings.blinds = settings.blinds
+      state.settings.meetingBlindAuto = settings.meetingBlindAuto
+    }
+    syncBlinds()
   })
   blindSaveQueue = next.catch(() => {})
   return next
+}
+
+async function savePanelChoice(patch, auto) {
+  if (blindPanelSaving) return
+  blindPanelSaving = true
+  const status = $('blind-panel-status')
+  status.hidden = false
+  status.textContent = 'Đang lưu…'
+  syncBlinds()
+  try {
+    await saveBlindLevels(patch, auto)
+    status.textContent = 'Đã lưu cài đặt rèm.'
+  } catch (error) {
+    status.textContent = error.message
+  } finally {
+    blindPanelSaving = false
+    syncBlinds()
+  }
 }
 
 function blindControlRow(label, ids, key, sectionLabel) {
@@ -2101,22 +2146,9 @@ function blindControlRow(label, ids, key, sectionLabel) {
     button.type = 'button'
     button.dataset.blindScope = key
     button.dataset.blindLevel = level
-    button.addEventListener('click', async () => {
-      if (blindPanelSaving || button.getAttribute('aria-pressed') === 'true') return
-      blindPanelSaving = true
-      const status = $('blind-panel-status')
-      status.hidden = false
-      status.textContent = 'Đang lưu vị trí rèm…'
-      renderBlindControls()
-      try {
-        await saveBlindLevels(Object.fromEntries(ids.map(id => [id, level])))
-        status.textContent = 'Đã lưu vị trí rèm.'
-      } catch (error) {
-        status.textContent = error.message
-      } finally {
-        blindPanelSaving = false
-        renderBlindControls()
-      }
+    button.addEventListener('click', () => {
+      if (button.getAttribute('aria-pressed') === 'true') return
+      void savePanelChoice(Object.fromEntries(ids.map(id => [id, level])))
     })
     blindChoices.push({ button, ids, level })
     controls.append(button)
@@ -2134,13 +2166,17 @@ for (const [label, ids, key] of [['Dãy kính hướng sông', eastBlindIds, 'ea
   blindPanelBody.append(section)
 }
 blindPanelBody.append(blindControlRow('Phòng họp Ba Son', ['meeting'], 'meeting'))
+const autoLabel = el('label', '', 'blind-auto')
+autoLabel.append(meetingBlindAuto, 'Tự đóng khi họp, mở khi hết lịch')
+blindPanelBody.append(autoLabel)
+meetingBlindAuto.addEventListener('change', () => savePanelChoice({}, meetingBlindAuto.checked))
 
 function showBlindPanel(open) {
   blindPanel.hidden = !open
   blindTrigger.setAttribute('aria-expanded', String(open))
   if (open) {
     $('blind-panel-status').hidden = !blindPanelSaving
-    renderBlindControls()
+    syncBlinds()
     $('blind-panel-close').focus()
   } else blindTrigger.focus()
 }
@@ -2156,6 +2192,7 @@ blindPanel.addEventListener('keydown', event => {
 const meetingBookingDialog = $('meeting-booking')
 const meetingBookingForm = $('meeting-booking-form')
 let meetingBookingsKey
+let meetingRevision = 0
 let savingMeeting = false
 
 function renderMeetingBookings() {
@@ -2203,8 +2240,10 @@ async function saveMeeting(path, options, success) {
   renderMeetingBookings()
   try {
     const { bookings } = await apiJson(path, options)
+    meetingRevision += 1
     if (state?.settings) state.settings.meetingBookings = bookings
     office?.setMeetingBookings(bookings)
+    syncBlinds()
     $('meeting-booking-message').textContent = success
     if (options.method === 'POST') $('meeting-booking-name').value = ''
   } catch (error) {
@@ -2251,6 +2290,7 @@ async function refresh(force = false, showLoading = false) {
   lastRefreshStartedAt = Date.now()
   const generation = ++refreshGeneration
   const blindRevision = blindSaveRevision
+  const bookingRevision = meetingRevision
   pendingFetch = true
   if (showLoading && monitorStatus.phase === 'ready') monitorStatus = { phase: 'loading' }
   $('inspector-body').setAttribute('aria-busy', String(monitorStatus.phase === 'loading'))
@@ -2259,8 +2299,12 @@ async function refresh(force = false, showLoading = false) {
   try {
     const data = await apiJson(`/api/state?force=${force ? '1' : '0'}`)
     if (generation !== refreshGeneration) return
+    if (bookingRevision !== meetingRevision && state?.settings && data.settings) {
+      data.settings.meetingBookings = state.settings.meetingBookings
+    }
     if (blindRevision !== blindSaveRevision && state?.settings && data.settings) {
       data.settings.blinds = state.settings.blinds
+      data.settings.meetingBlindAuto = state.settings.meetingBlindAuto
     }
     monitorStatus = { phase: 'ready' }
     render(data)
@@ -2389,6 +2433,7 @@ async function loadOffice() {
       office.setGraphics(graphicsDraft ?? state.settings ?? {})
       if (state.settings?.nightMode) applyNightMode(true, false)
       office.update(state)
+      syncBlinds()
     }
   } catch (err) {
     console.error(err)
