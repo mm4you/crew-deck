@@ -296,7 +296,7 @@ async function verifyActivityDiff() {
 }
 
 // Use the same furniture, lighting, and character rig as the app, with a fixed clip time and camera.
-async function preparePreview(showAssets, verifySeatExit, riggedModels, workstationPreview = false, verifyAgentSeat = false, verifyAgentRoutes = false, verifyLeisure = false, verifyReturnToWork = false, verifySignage = false) {
+async function preparePreview(showAssets, verifySeatExit, riggedModels, workstationPreview = false, verifyAgentSeat = false, verifyAgentRoutes = false, verifyLeisure = false, verifyReturnToWork = false, verifySignage = false, verifyStairs = false) {
   const T = await import('three')
   const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js')
   const { RectAreaLightUniformsLib } = await import('three/addons/lights/RectAreaLightUniformsLib.js')
@@ -319,6 +319,67 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
   pmrem.dispose()
   const assets = await loadOfficeAssets(4)
   const layout = buildOfficeLayout(scene, assets, createSurfaces(assets))
+  if (verifyStairs) {
+    const director = createDirectorController(scene, layout, assets.getAvatar)
+    await director.rig.setModel()
+    const base = new T.Vector3(-5.5, 0, 9.53)
+    const inside = new T.Vector3(-4.75, OFFICE_BOUNDS.upperY, 0.57)
+    const door = layout.doors.find(door => door.id === 'director-door')
+    const camera = new T.PerspectiveCamera(45, 1120 / 720, 0.05, 60)
+    const shots = {}
+    const results = []
+    let time = 0
+    function capture(name, position, look) {
+      camera.position.set(...position)
+      camera.lookAt(...look)
+      renderer.render(scene, camera)
+      shots[name] = renderer.domElement.toDataURL('image/png').split(',')[1]
+    }
+    function moveUntil(label, predicate, forward = 0, strafe = 0) {
+      let maxHeightStep = 0
+      for (let i = 0; i < 1250; i++) {
+        const y = director.state.pos.y
+        time += 1 / 60
+        director.step(1 / 60, forward, strafe, 0, time)
+        maxHeightStep = Math.max(maxHeightStep, Math.abs(y - director.state.pos.y))
+        if (predicate(director.state.pos)) {
+          results.push({ label, pos: director.state.pos.toArray(), maxHeightStep })
+          return
+        }
+      }
+      throw new Error(`${label}: stopped at ${director.state.pos.toArray()}`)
+    }
+    for (const side of ['left', 'right']) {
+      const glass = layout.root.getObjectByName(`stair-glass-${side}`)
+      const bounds = new T.Box3().setFromObject(glass)
+      if (bounds.max.x - bounds.min.x > 0.001) throw new Error('Railing glass tilts across the stair lane')
+    }
+    director.teleport(base)
+    moveUntil('WASD climbs stairs', pos => pos.y > 1.65, 1)
+    capture('glass-ascent', [-5.12, 3.0, 9.45], [-5.50, 3.04, 4.80])
+    moveUntil('WASD reaches landing', pos => pos.z < 3.84 && Math.abs(pos.y - OFFICE_BOUNDS.upperY) < 0.01, 1)
+    moveUntil('WASD lines up with the doorway', pos => pos.x > -4.77, 0, 1)
+    layout.toggleDoor(door)
+    layout.updateDoors(0, true)
+    for (let i = 0; i < 210; i++) director.step(1 / 60, 1, 0, 0, time += 1 / 60)
+    if (director.state.pos.z < 1.86 || director.state.pos.z > 2.02) throw new Error('Closed glass door does not block the doorway')
+    layout.toggleDoor(door)
+    layout.updateDoors(0, true)
+    moveUntil('WASD enters through the opened door', pos => pos.z < 1.0, 1)
+    capture('opened-door', [-5.08, 5.28, 3.50], [-4.48, 5.30, 1.38])
+    director.teleport(new T.Vector3(-1.15, 0, 7.2))
+    director.walkTo(inside)
+    moveUntil('Click enters the executive room from the office entrance', pos => pos.distanceTo(inside) < 0.15)
+    director.walkTo(base)
+    moveUntil('Click returns downstairs', pos => pos.distanceTo(base) < 0.15)
+    director.teleport(base)
+    director.walkTo(new T.Vector3(-5.5, OFFICE_BOUNDS.upperY / 2, 6.75))
+    moveUntil('Click stops on a stair tread', pos => !director.state.walkQueue.length && Math.abs(pos.z - 6.75) < 0.13 && Math.abs(pos.y - OFFICE_BOUNDS.upperY / 2) < 0.12)
+    director.walkTo(inside)
+    moveUntil('Click continues from the middle stair into the room', pos => pos.distanceTo(inside) < 0.15)
+    if (results.some(result => result.maxHeightStep > 0.08)) throw new Error('Floor height jumps at the stair connection')
+    return { results, shots }
+  }
   if (verifySignage) {
     await document.fonts.load('700 16px Manrope')
     layout.updateDirectorName('Trần Nhật Duy')
@@ -1638,6 +1699,7 @@ try {
   const verifyLeisure = prefix === 'agent-leisure'
   const verifyReturnToWork = prefix === 'agent-return-to-work'
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
+  const verifyStairs = prefix === 'office-stairs'
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
@@ -1731,7 +1793,13 @@ try {
       console.log(filename)
     }
   }
-  const preview = officeViews || verifyNavigation ? null : await evaluate(`(${preparePreview})(${showAssets}, ${verifySeatExit}, ${JSON.stringify(riggedModels)}, false, ${verifyAgentSeat}, ${verifyAgentRoutes}, ${verifyLeisure}, ${verifyReturnToWork}, ${verifySignage})`)
+  const preview = officeViews || verifyNavigation ? null : await evaluate(`(${preparePreview})(${showAssets}, ${verifySeatExit}, ${JSON.stringify(riggedModels)}, false, ${verifyAgentSeat}, ${verifyAgentRoutes}, ${verifyLeisure}, ${verifyReturnToWork}, ${verifySignage}, ${verifyStairs})`)
+  if (verifyStairs) {
+    for (const [name, data] of Object.entries(preview.shots)) await writeFile(new URL(`${prefix}-${name}.png`, output), Buffer.from(data, 'base64'))
+    await writeFile(new URL('verify-office-stairs.json', output), JSON.stringify(preview.results, null, 2) + '\n')
+    console.log(preview.results)
+    return
+  }
   if (verifySignage) {
     for (const [name, data] of Object.entries(preview.shots)) await writeFile(new URL(`${prefix}-${name}.png`, output), Buffer.from(data, 'base64'))
     return

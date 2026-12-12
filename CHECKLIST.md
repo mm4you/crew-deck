@@ -169,6 +169,7 @@ Thiết kế lại phòng họp kính (C3/C16), phòng giám đốc (C8/C22), kh
 - [ ] **C7. Sàn & tường:** sàn gỗ + thảm theo khu, tường có tranh/poster/logo, kệ sách, cây xanh lớn, đồ trang trí; không mảng tường trống lớn.
 - [ ] **C8. Phòng giám đốc (tầng trên):** bàn giám đốc đúng tỉ lệ (không bè), ghế da, laptop/giấy tờ, tủ sách, bộ sofa tiếp khách + bàn trà, thảm, tranh, đèn, bảng tên có tên động, tường LED gỗ; **kính/lan can nhìn xuống khu agent**; nhìn ra sông + cầu Ba Son.
 - [ ] **C9. Cầu thang & sảnh:** cầu thang bậc thang đúng góc, lan can, sảnh thang máy kín ngoài cửa nam (Saigon Marina IFC), cửa mở/đóng được.
+  - Đã dựng lại hai tấm kính thẳng theo mép thang, nối cao độ thang với chiếu nghỉ và sửa đường nhấp sàn qua cửa phòng giám đốc. Đã kiểm bộ điều khiển trên WebView2 với WASD, nhấp sàn từ lối vào, đổi đích giữa thang, đi xuống và cửa đóng/mở. Đã mở xem `renders/c9-stair-passage-review.jpg`; kết quả `renders/verify-office-stairs.json`. Phần sảnh thang máy còn mở.
 - [ ] **C10. Ánh sáng & vật liệu:** nắng chiếu qua kính tạo vệt sáng, bóng đổ mềm, gỗ/kính/kim loại phân biệt rõ, ban đêm đèn nội thất bật và không quá tối/cháy sáng. Không z-fighting, không khe hở lưới.
 - [ ] **C11. Bảng LED ở lối đi chung/khu điều hành**, giám đốc đi ngang thấy gợi ý `E` "Đọc bảng LED"; nội dung đọc được ở khoảng cách ~4m.
 - [ ] **C12. Tỉ lệ:** cửa ~2.1m, bàn ~0.75m, ghế ~0.45m, trần ~3m; nhân vật ~1.7m so với nội thất.
@@ -216,6 +217,7 @@ Quy trình cho mỗi khu: chụp "trước" → thêm chi tiết → chụp "sau
 - [ ] **C20. Tường & trần:** tường có tranh/typography/kệ trưng bày/bảng ghim, mảng gỗ lam, cột có ốp; trần có hệ đèn panel/dải LED, thanh ray, miệng gió, đầu phun sprinkler, tấm tiêu âm; biển EXIT, đồng hồ treo tường, camera an ninh nhỏ.
 - [ ] **C21. Cây xanh & trang trí:** nhiều loại cây (cây lớn trong chậu, cây treo, cây để bàn), chậu đa dạng; tranh, tượng nhỏ, đồng hồ, bình hoa; không đặt cây dạng "cầu xanh trơ".
 - [ ] **C22. Phòng giám đốc – nâng cấp:** bàn gỗ óc chó đúng tỉ lệ + laptop + màn hình + bút + đồng hồ để bàn + cúp/biển tên + đèn bàn, ghế da cao cấp, tủ sách đầy sách (nhiều màu gáy), bộ sofa tiếp khách + bàn trà + ấm trà/ly, thảm họa tiết, tranh lớn, cây, đèn sàn, tủ rượu/bar mini, bảng tên động, tường kính nhìn xuống khu agent + ban công nhìn sông; có cảm giác sang nhưng gọn.
+  - Đã bỏ tranh hình tròn giữ chỗ; mục tranh trang trí hoàn chỉnh vẫn để mở.
   - Phối cảnh cần ra chất tầng lửng văn phòng cao tầng. Dùng lan can, khung kính, trần và tỷ lệ nội thất đồng bộ; kiểm ảnh từ cửa phòng, từ bàn nhìn xuống và từ tầng dưới nhìn lên.
 - [ ] **C23. Chi tiết nhỏ có động:** màn hình hiển thị nội dung khác nhau (code/biểu đồ/terminal), TV chiếu phim, đèn LED đổi màu theo trạng thái agent, đèn bàn bật/tắt theo trạng thái, hơi nước từ ly cà phê, bảng LED cập nhật, rèm/lá cây rung nhẹ, đèn thang máy chỉ tầng.
 - [ ] **C24. Chất lượng vật liệu/ánh sáng khu nội thất:** gỗ có vân + roughness hợp lý, kim loại có phản chiếu nhẹ, kính có phản xạ, vải có normal/độ nhám; bóng tiếp xúc (contact shadow/AO giả) dưới bàn ghế để đồ không "nổi"; ánh sáng ấm cho pantry/lounge, trung tính cho khu làm việc; đèn nhấn tạo chiều sâu.

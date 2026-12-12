@@ -13,6 +13,8 @@ export const OFFICE_BOUNDS = {
   mezzFront: 4.3,
 }
 
+export const OFFICE_STAIRS = { x: -5.5, left: -6.32, right: -4.68, topZ: OFFICE_BOUNDS.mezzFront, footZ: 9.2 }
+
 const vec = (x, y, z) => new THREE.Vector3(x, y, z)
 
 function makeGeoCache() {
@@ -491,14 +493,16 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   })
   root.add(postInst)
 
-  // Sleek Open-Riser Staircase (x: -6.35 .. -4.65, z: 9.2 -> 4.3, y: 0 -> 3.7) using exact vector alignment
+  const stairs = OFFICE_STAIRS
+  const stairRun = stairs.footZ - stairs.topZ
+  const stairMidZ = (stairs.footZ + stairs.topZ) / 2
   const stairCount = 16
   const treadInst = new THREE.InstancedMesh(geo.box(1.64, 0.06, 0.34, 0.01), surfaces.lightWood, stairCount)
   treadInst.castShadow = true
   treadInst.receiveShadow = true
   for (let i = 0; i < stairCount; i++) {
     const f = (i + 0.5) / stairCount
-    tmpObj.position.set(-5.5, f * upperY, 9.2 - f * 4.9)
+    tmpObj.position.set(stairs.x, f * upperY, stairs.footZ - f * stairRun)
     tmpObj.updateMatrix()
     treadInst.setMatrixAt(i, tmpObj.matrix)
   }
@@ -516,23 +520,29 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     root.add(beamMesh)
     return beamMesh
   }
-  const stairSlopeLen = Math.hypot(upperY, 4.9)
-  for (const sx of [-6.32, -4.68]) {
+  const stairSlopeLen = Math.hypot(upperY, stairRun)
+  for (const [side, sx] of [['left', stairs.left], ['right', stairs.right]]) {
     addBeam(surfaces.frame, sx, -0.04, 9.28, sx, upperY - 0.06, 4.22, 0.07, 0.14)
     addBeam(surfaces.walnut, sx, 0.98, 9.28, sx, upperY + 0.96, 4.22, 0.055, 0.06)
     for (const f of [0.02, 0.34, 0.67, 0.98]) {
       addBox(root, surfaces.frame, sx, f * upperY + 0.48, 9.28 - f * 5.06, 0.04, 1.0, 0.04, 0, false)
     }
-    const glassPanel = new THREE.Mesh(geo.plane(0.9, stairSlopeLen), surfaces.glass)
-    glassPanel.position.set(sx, upperY / 2 + 0.46, 6.75)
-    glassPanel.rotation.order = 'YXZ'
-    glassPanel.rotation.y = Math.PI / 2
-    glassPanel.rotation.x = Math.atan2(upperY, 4.9)
+    // Keep all four vertices in the rail's vertical plane. Only the edges rise with the treads.
+    const glassShape = new THREE.BufferGeometry()
+    glassShape.setAttribute('position', new THREE.Float32BufferAttribute([
+      0, 0.10, stairs.footZ, 0, 0.89, stairs.footZ,
+      0, upperY + 0.10, stairs.topZ, 0, upperY + 0.89, stairs.topZ,
+    ], 3))
+    glassShape.setIndex([0, 1, 2, 1, 3, 2])
+    glassShape.computeVertexNormals()
+    const glassPanel = new THREE.Mesh(glassShape, surfaces.glass)
+    glassPanel.name = `stair-glass-${side}`
+    glassPanel.position.x = sx
     root.add(glassPanel)
   }
   const stairWalkRamp = new THREE.Mesh(geo.plane(1.64, stairSlopeLen), new THREE.MeshBasicMaterial({ visible: false }))
-  stairWalkRamp.position.set(-5.5, upperY / 2 + 0.05, 6.75)
-  stairWalkRamp.rotation.x = -Math.PI / 2 + Math.atan2(upperY, 4.9)
+  stairWalkRamp.position.set(stairs.x, upperY / 2 + 0.05, stairMidZ)
+  stairWalkRamp.rotation.x = -Math.PI / 2 + Math.atan2(upperY, stairRun)
   root.add(stairWalkRamp)
   walkSurfaces.push(stairWalkRamp)
 
@@ -1112,9 +1122,10 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     closedAngle: 0,
     pos: vec(-4.75, upperY, 1.5),
     floor: 1,
-    collider: { minX: -5.4, maxX: -4.1, minZ: 1.38, maxZ: 1.62, floor: 1 },
+    collider: { minX: -5.4, maxX: -4.1, minZ: 1.38, maxZ: 1.62, floor: 1, disabled: true },
   }
   dirDoorPivot.rotation.y = dirDoorEntry.openAngle
+  colliders.push(dirDoorEntry.collider)
   doors.push(dirDoorEntry)
   interactables.push({
     id: 'director-door',
@@ -1196,30 +1207,6 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   }
   upperGroup.add(dirSlatInst)
   addBox(upperGroup, surfaces.lightStrip, -13.22, 1.24, -3.6, 0.02, 0.02, 3.4, 0, false)
-
-  // Framed architectural artwork on North wall of Director Suite (eliminates bare green wall)
-  addBox(upperGroup, surfaces.frame, -8.3, 2.05, -7.86, 2.6, 1.28, 0.05, 0.01, false)
-  const artSurf = canvasTexture(512, 256, (ctx, w, h) => {
-    const g = ctx.createLinearGradient(0, 0, w, h)
-    g.addColorStop(0, '#1a2621')
-    g.addColorStop(1, '#2a3d34')
-    ctx.fillStyle = g
-    ctx.fillRect(0, 0, w, h)
-    ctx.strokeStyle = '#c9a96e'
-    ctx.lineWidth = 2
-    ctx.beginPath()
-    ctx.arc(w * 0.34, h * 0.52, 68, 0, Math.PI * 2)
-    ctx.stroke()
-    ctx.fillStyle = '#49d6b7'
-    ctx.fillRect(w * 0.56, h * 0.28, 120, 4)
-    ctx.fillStyle = '#e6c380'
-    ctx.font = '600 22px Manrope'
-    ctx.fillText('SAIGON MARINA IFC', w * 0.56, h * 0.48)
-    ctx.fillStyle = '#aeb7b1'
-    ctx.font = '500 16px Manrope'
-    ctx.fillText('Tầm nhìn sông Sài Gòn · CrewDeck', w * 0.56, h * 0.64)
-  })
-  addPlane(upperGroup, new THREE.MeshBasicMaterial({ map: artSurf.texture, toneMapped: false }), -8.3, 2.05, -7.83, 2.46, 1.16)
 
   // Guest Reception Lounge inside Director's Office (x: -10.5..-6.2, z: -1.4..0.8)
   addBox(upperGroup, surfaces.rugExec, -8.2, 0.009, -0.3, 4.2, 0.018, 2.8, 0.015, false)

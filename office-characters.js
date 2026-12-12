@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { OFFICE_BOUNDS } from './office-layout.js'
+import { OFFICE_BOUNDS, OFFICE_STAIRS } from './office-layout.js'
 import { resolveAgentAppearances } from './agent-appearance.mjs'
 
 const UP = new THREE.Vector3(0, 1, 0)
@@ -482,7 +482,9 @@ const clearance = 0.28
 function canStand(layout, px, py, pz) {
   const r = clearance
   const { left, right, back, front, mezzRight, mezzFront } = OFFICE_BOUNDS
-  const onStair = px >= -6.32 && px <= -4.68 && pz >= 4.1 && pz <= 9.35
+  const stairs = OFFICE_STAIRS
+  const onStair = px >= stairs.left + r && px <= stairs.right - r && pz >= stairs.topZ - r && pz <= stairs.footZ + r
+  if (py > 0.06 && py < OFFICE_BOUNDS.upperY - 0.06 && !onStair) return false
   const level = py > 1.85 ? 1 : 0
 
   if (level === 1 && !onStair) {
@@ -616,8 +618,9 @@ export function createDirectorController(scene, layout, getAvatar) {
   rig.root.rotation.y = Math.PI
 
   function updateStairElevation(px, pz, curY) {
-    if (px >= -6.35 && px <= -4.65 && pz >= 4.2 && pz <= 9.3) {
-      const f = THREE.MathUtils.clamp((9.2 - pz) / 4.9, 0, 1)
+    const { left, right, topZ, footZ } = OFFICE_STAIRS
+    if (px >= left + clearance && px <= right - clearance && pz >= topZ - clearance && pz <= footZ + clearance) {
+      const f = THREE.MathUtils.clamp((footZ - pz) / (footZ - topZ), 0, 1)
       return f * OFFICE_BOUNDS.upperY
     }
     return curY > 1.85 ? OFFICE_BOUNDS.upperY : 0
@@ -709,14 +712,14 @@ export function createDirectorController(scene, layout, getAvatar) {
       const nx = state.pos.x + reqDx
       const nz = state.pos.z + reqDz
       const nyFromX = updateStairElevation(nx, state.pos.z, state.pos.y)
-      if (canStand(layout, nx, nyFromX, state.pos.z)) {
+      if (Math.abs(nyFromX - state.pos.y) <= 0.12 && canStand(layout, nx, nyFromX, state.pos.z)) {
         state.pos.x = nx
         state.pos.y = nyFromX
       } else if (Math.abs(reqDx) > 0.002) {
         state.vel.x = 0
       }
       const nyFromZ = updateStairElevation(state.pos.x, nz, state.pos.y)
-      if (canStand(layout, state.pos.x, nyFromZ, nz)) {
+      if (Math.abs(nyFromZ - state.pos.y) <= 0.14 && canStand(layout, state.pos.x, nyFromZ, nz)) {
         state.pos.z = nz
         state.pos.y = nyFromZ
       } else if (Math.abs(reqDz) > 0.002) {
@@ -752,15 +755,24 @@ export function createDirectorController(scene, layout, getAvatar) {
     if (state.sitSpot && !standUp()) return
     state.coffeeTimer = 0
     const destFloor = point.y > 1.85 ? 1 : 0
-    const queue = []
-    if (destFloor !== state.floor) {
-      const stairFoot = new THREE.Vector3(-5.5, 0, 9.25)
-      const stairTop = new THREE.Vector3(-5.5, OFFICE_BOUNDS.upperY, 4.15)
-      if (state.floor === 0) queue.push(stairFoot, stairTop)
-      else queue.push(stairTop, stairFoot)
-    }
-    queue.push(point.clone())
-    state.walkQueue = queue
+    const { x, topZ, footZ } = OFFICE_STAIRS
+    const stairFoot = new THREE.Vector3(x, 0, footZ + 0.24)
+    const stairTop = new THREE.Vector3(x, OFFICE_BOUNDS.upperY, topZ - 0.48)
+    const start = state.seatMotion?.to || state.pos
+    const onRamp = start.y > 0.06 && start.y < OFFICE_BOUNDS.upperY - 0.06
+    const toRamp = point.y > 0.06 && point.y < OFFICE_BOUNDS.upperY - 0.06
+    const upperRoute = (from, to) => findWalkingRoute(layout, from, to) || []
+    if (onRamp && toRamp) state.walkQueue = [point.clone()]
+    else if (toRamp) state.walkQueue = [...(state.floor ? upperRoute(start, stairTop) : [stairFoot]), point.clone()]
+    else if (destFloor) {
+      if (onRamp || !state.floor) {
+        const tail = upperRoute(stairTop, point)
+        state.walkQueue = [...(onRamp ? [] : [stairFoot]), stairTop, ...tail]
+      } else state.walkQueue = upperRoute(start, point)
+    } else if (onRamp || state.floor) {
+      const head = onRamp ? [] : upperRoute(start, stairTop)
+      state.walkQueue = onRamp || head.length ? [...head, stairFoot, point.clone()] : []
+    } else state.walkQueue = [point.clone()]
   }
 
   function teleport(pos, yaw = 0) {
