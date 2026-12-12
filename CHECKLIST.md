@@ -164,7 +164,8 @@ Thiết kế lại phòng họp kính (C3/C16), phòng giám đốc (C8/C22), kh
   - Kiểm 12 bàn trong ba cụm, bốn hướng ngồi. Mỗi bàn có hai màn hình, giá đỡ chung và các vật dụng cơ bản. Vách cụm giữa gắn mép bàn, nhường lối phía ghế. Đã xem ảnh trước/sau, cận cảnh và đồ họa Thấp (`renders/c1-workstations-review.jpg`). Kiểm lại cả 24 tuyến agent, đường tiếp cận ghế và quay về bàn khi có việc mới đều đạt. Danh sách vật dụng từng bàn trong `renders/workstations-after.json`.
 - [x] **C2. Ghế làm việc** có lưng lưới, tay vịn, trụ + 5 chân bánh xe, đúng tỉ lệ người; ghế không còn "xám trơ". Chân bàn dày hợp lý.
   - Thay đủ 12 ghế bằng mẫu đệm xanh xám, lưới thoáng, hai tay vịn và năm chân bánh đôi. Mặt ghế cao 45 cm. Chân bàn dày 46 × 50 mm. Đã xem ảnh trước/sau, cận chân ghế và tư thế ngồi trong WebView2 (`renders/c2-work-chair-review.jpg`). Các bài kiểm `seat-exit`, `agent-routes` và `agent-return-to-work` đều đạt. Thông số 12 ghế trong `renders/verify-work-chairs-after.json`.
-- [ ] **C3. Phòng họp kính:** bàn họp, ≥6 ghế, màn hình/TV, bảng trắng có nội dung, cửa kính mở được (`E`), kính có phản chiếu nhẹ.
+- [x] **C3. Phòng họp kính:** bàn họp, ≥6 ghế, màn hình/TV, bảng trắng có nội dung, cửa kính mở được (`E`), kính có phản chiếu nhẹ.
+  - Đã xem trước/sau từ hành lang, trong phòng và ở cửa mở (`renders/c3-overview-review.jpg`, `renders/c3-details-review.jpg`). Bàn gỗ có sáu ghế họp riêng, màn hình treo kèm camera/loa, bảng trắng có sơ đồ, biển Ba Son và vạch mờ trên kính. Đã dùng phím `E` và nhấp sàn trong app Tauri/WebView2 để mở cửa, đi vào, đóng cửa, xác nhận bị chặn và mở lại để đi ra (`renders/verify-meeting-door.json`).
 - [ ] **C4. Pantry:** máy pha cà phê (tương tác được), tủ lạnh, bồn rửa, kệ, ly/đĩa, bảng menu, bàn bar + ghế cao.
 - [ ] **C5. Góc thư giãn:** sofa, bàn trà, TV lớn phát hình, máy chơi game + tay cầm, tai nghe, bean bag/đèn sàn, dải LED nhấn; góc chơi game có bàn + ghế riêng.
 - [ ] **C6. Trần:** hệ đèn hộp/dải, miệng gió, tấm tiêu âm, không trắng phẳng.
@@ -185,6 +186,7 @@ Quy trình cho mỗi khu: chụp "trước" → thêm chi tiết → chụp "sau
   - Sau lượt C1, đủ 24 màn hình. Mỗi bàn có laptop, dock, thùng rác, sổ, cây, bảng tên và khay cáp. Tai nghe, kệ tài liệu, bình giữ nhiệt và mô hình nhỏ bố trí luân phiên. C14 còn mở để kiểm cận phụ kiện ở cả 12 bàn. Đo cùng góc toàn cảnh trong bộ kiểm bằng WebView2: 435 draw call trước, 612 sau ở mức Cao, 498 ở mức Thấp. Chưa đo FPS/RAM của thay đổi này trên máy cấu hình mục tiêu.
 - [ ] **C15. Ghế:** ghế công thái học có đệm lưng lưới, tay vịn, 5 chân bánh xe, màu hợp bảng màu (không xám trơ); ghế họp, ghế bar, ghế sofa đơn, ghế giám đốc da khác nhau rõ.
 - [ ] **C16. Phòng họp kính:** khung kính mảnh + decal mờ ngang tầm mắt, bàn họp gỗ + ổ cắm âm bàn, ghế đều, màn hình lớn/TV treo, camera hội nghị, loa, bảng trắng có chữ/sơ đồ, đồng hồ, bảng tên phòng + màn hình đặt phòng ngoài cửa, rèm/roller blind.
+  - C3 đã dựng khung và vạch mờ, cụm ổ cắm trên mặt bàn, sáu ghế, màn hình, camera, loa, bảng trắng và biển tên. Còn đồng hồ, màn hình đặt phòng và rèm.
 - [ ] **C16b. Rèm & nắng ở phòng họp (người dùng yêu cầu bổ sung):**
   - Rèm cuộn (roller blind) hoặc rèm vải/lá sách ở các mặt kính phòng họp, có ray/hộp rèm, dây kéo hoặc thanh kéo, vải mờ cho ánh sáng xuyên qua nhẹ.
   - **Kéo rèm được:** mở/đóng/kéo nửa chừng bằng tương tác `E` ("Kéo rèm" / "Mở rèm"), có hoạt ảnh mượt (vải cuộn lên/xuống hoặc xếp nếp), nhân vật đứng gần đưa tay kéo; rèm nhớ trạng thái. Họp thì tự kéo kín / khi không có người thì mở (tuỳ chọn).

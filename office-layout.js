@@ -986,20 +986,36 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   root.add(officeDeskLeaves)
 
   // ================= 5. GLASS MEETING ROOM (NORTHWEST) =================
-  // Walls: x = -6.7 (east glass wall, z: -7.8..-1.6), z = -1.6 (south glass wall with door at x: -8.9..-7.7)
-  addPlane(root, surfaces.partitionGlass, -6.7, 1.68, -4.7, 6.2, 3.36).rotation.y = Math.PI / 2
+  const meetingGlass = surfaces.partitionGlass.clone()
+  meetingGlass.opacity = 0.24
+  meetingGlass.roughness = 0.14
+  const frost = new THREE.MeshBasicMaterial({ color: 0xbccdc5, opacity: 0.35, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })
+  function addMeetingPane(parent, x, y, z, width, height, yaw = 0) {
+    const pane = new THREE.Group()
+    pane.position.set(x, y, z)
+    pane.rotation.y = yaw
+    parent.add(pane)
+    addPlane(pane, meetingGlass, 0, 0, 0, width, height).renderOrder = 2
+    const markingY = 1.42 - y
+    if (Math.abs(markingY) < height / 2) {
+      for (const offset of [-0.032, 0.032]) addPlane(pane, frost, 0, markingY + offset, 0.003, width, 0.019).renderOrder = 3
+    }
+  }
+  for (const z of [-6.25, -3.15]) addMeetingPane(root, -6.7, 1.68, z, 3.10, 3.36, Math.PI / 2)
   addBox(root, surfaces.frame, -6.7, 3.38, -4.7, 0.08, 0.09, 6.2)
   addBox(root, surfaces.frame, -6.7, 0.06, -4.7, 0.08, 0.12, 6.2)
-  addBox(root, surfaces.frame, -6.7, 1.7, -7.75, 0.09, 3.4, 0.09)
-  addBox(root, surfaces.frame, -6.7, 1.7, -1.6, 0.09, 3.4, 0.09)
+  for (const z of [-7.75, -4.70, -1.60]) addBox(root, surfaces.frame, -6.7, 1.7, z, 0.06, 3.4, 0.06)
   blockWalk(-6.82, -6.58, -7.8, -1.6, 0)
 
   // South wall of Meeting room: x from -13.4 to -9.0 (solid glass), door x: -9.0..-7.7, x: -7.7..-6.7 (glass)
-  addPlane(root, surfaces.partitionGlass, -11.2, 1.68, -1.6, 4.4, 3.36)
+  for (const x of [-12.30, -10.10]) addMeetingPane(root, x, 1.68, -1.6, 2.20, 3.36)
+  addBox(root, surfaces.frame, -11.20, 1.70, -1.60, 0.06, 3.36, 0.06)
   addBox(root, surfaces.frame, -11.2, 3.38, -1.6, 4.4, 0.09, 0.08)
   addBox(root, surfaces.frame, -11.2, 0.06, -1.6, 4.4, 0.12, 0.08)
   blockWalk(-13.4, -9.0, -1.72, -1.48, 0)
-  addPlane(root, surfaces.partitionGlass, -7.2, 1.68, -1.6, 1.0, 3.36)
+  addMeetingPane(root, -7.2, 1.68, -1.6, 1.0, 3.36)
+  addMeetingPane(root, -8.35, 3.09, -1.6, 1.24, 0.57)
+  addBox(root, surfaces.frame, -8.35, 2.79, -1.6, 1.24, 0.054, 0.067)
   addBox(root, surfaces.frame, -8.35, 3.38, -1.6, 2.3, 0.09, 0.08)
   addBox(root, surfaces.frame, -9.0, 1.7, -1.6, 0.08, 3.4, 0.08)
   addBox(root, surfaces.frame, -7.7, 1.7, -1.6, 0.08, 3.4, 0.08)
@@ -1008,10 +1024,11 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   // Hinged interactive meeting door
   const meetDoorPivot = new THREE.Group()
   meetDoorPivot.position.set(-8.96, 0, -1.6)
-  addPlane(meetDoorPivot, surfaces.partitionGlass, 0.62, 1.38, 0, 1.22, 2.7).renderOrder = 2
-  addBox(meetDoorPivot, surfaces.frame, 0.62, 0.04, 0, 1.24, 0.08, 0.05, 0, false)
-  addBox(meetDoorPivot, surfaces.frame, 0.62, 2.72, 0, 1.24, 0.08, 0.05, 0, false)
-  addBox(meetDoorPivot, surfaces.chrome, 1.08, 1.15, 0.05, 0.028, 0.44, 0.04, 0.01, false)
+  addMeetingPane(meetDoorPivot, 0.60, 1.39, 0, 1.18, 2.71)
+  for (const y of [0.045, 2.744]) addBox(meetDoorPivot, surfaces.frame, 0.60, y, 0, 1.20, 0.052, 0.05, 0, false)
+  for (const x of [0.016, 1.187]) addBox(meetDoorPivot, surfaces.frame, x, 1.39, 0, 0.032, 2.74, 0.05, 0, false)
+  for (const z of [-0.07, 0.07]) addBox(meetDoorPivot, surfaces.chrome, 1.08, 1.15, z, 0.025, 0.34, 0.024, 0.009, false)
+  for (const y of [1.01, 1.29]) addBox(meetDoorPivot, surfaces.chrome, 1.08, y, 0, 0.020, 0.022, 0.145, 0.006, false)
   root.add(meetDoorPivot)
 
   const meetDoorEntry = {
@@ -1037,18 +1054,90 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     radius: 2.0,
   })
 
-  // Meeting room interior furniture
-  addBox(root, surfaces.walnut, -10.2, 0.74, -4.8, 3.2, 0.06, 1.35, 0.03)
-  addBox(root, surfaces.graphite, -11.1, 0.37, -4.8, 0.55, 0.72, 0.65, 0.02)
-  addBox(root, surfaces.graphite, -9.3, 0.37, -4.8, 0.55, 0.72, 0.65, 0.02)
-  blockWalk(-11.85, -8.55, -5.5, -4.1, 0)
-  for (const cxPos of [-11.1, -10.2, -9.3]) {
-    cloneModel(assets.work, '001-task-chair-mesh', root, cxPos, 0.01, -5.85, 0, 0.96)
-    cloneModel(assets.work, '001-task-chair-mesh', root, cxPos, 0.01, -3.75, Math.PI, 0.96)
-    addBox(root, surfaces.terrazzo, cxPos, 0.785, -5.1, 0.28, 0.02, 0.2, 0.004, false)
+  mountRoomSign(root, -7.18, 1.73, -1.586, 0, 0.86, 0.28, 'PHÒNG HỌP')('Ba Son')
+
+  const meetingTable = addBox(root, surfaces.walnut, -10.2, 0.74, -4.8, 3.2, 0.06, 1.35, 0.03)
+  meetingTable.name = 'meeting-table'
+  addBox(root, surfaces.rugExec, -10.2, 0.007, -4.8, 4.62, 0.014, 3.33, 0.013, false)
+  for (const x of [-11.32, -9.08]) {
+    addBox(root, surfaces.graphite, x, 0.68, -4.8, 0.07, 0.06, 0.91, 0.007, false)
+    for (const z of [-5.21, -4.39]) addBox(root, surfaces.graphite, x, 0.35, z, 0.07, 0.70, 0.065, 0.007)
   }
-  // Meeting room glass whiteboard & linear table pendant
-  addBox(root, surfaces.terrazzo, -10.2, 1.78, -7.85, 2.5, 1.2, 0.03, 0.01, false)
+  blockWalk(-11.82, -8.58, -5.49, -4.11, 0)
+  for (const z of [-5.83, -3.77]) blockWalk(-11.48, -8.92, z - 0.27, z + 0.27, 0)
+
+  const meetingUpholstery = new THREE.MeshStandardMaterial({ color: 0x55615a, roughness: 0.89 })
+  for (const x of [-11.23, -10.2, -9.17]) {
+    for (const side of [-1, 1]) {
+      const chair = new THREE.Group()
+      chair.name = 'meeting-chair'
+      chair.position.set(x, 0, -4.8 + side * 1.03)
+      chair.rotation.y = side > 0 ? Math.PI : 0
+      root.add(chair)
+      addBox(chair, meetingUpholstery, 0, 0.424, 0, 0.48, 0.072, 0.47, 0.033)
+      addBox(chair, meetingUpholstery, 0, 0.68, -0.219, 0.46, 0.37, 0.066, 0.030).rotation.x = -0.10
+      for (const dx of [-0.18, 0.18]) {
+        addBox(chair, surfaces.walnut, dx, 0.54, -0.185, 0.036, 0.27, 0.036, 0.008, false)
+        for (const dz of [-0.16, 0.16]) {
+          const leg = addCyl(chair, surfaces.graphite, dx * 1.08, 0.202, dz * 1.08, 0.014, 0.011, 0.405, 8, false)
+          leg.rotation.z = dx * 0.29
+          leg.rotation.x = -dz * 0.32
+        }
+      }
+      const deskZ = -4.8 + side * 0.42
+      addBox(root, surfaces.terrazzo, x, 0.777, deskZ, 0.215, 0.013, 0.157, 0.004, false).rotation.y = side * 0.05
+      addBox(root, surfaces.graphite, x + 0.135, 0.782, deskZ, 0.009, 0.009, 0.112, 0.003, false).rotation.y = 0.14
+    }
+  }
+  addBox(root, surfaces.graphite, -10.2, 0.773, -4.8, 0.32, 0.006, 0.105, 0.005, false)
+  for (const x of [-10.30, -10.10]) {
+    for (const offset of [-0.015, 0.015]) addBox(root, surfaces.frame, x + offset, 0.777, -4.8, 0.011, 0.004, 0.015, 0, false)
+  }
+  addBox(root, surfaces.graphite, -10.2, 0.778, -4.8, 0.057, 0.004, 0.028, 0.004, false)
+
+  const whiteboard = canvasTexture(1024, 480, (ctx, w, h) => {
+    ctx.fillStyle = '#eef2e8'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#253e36'
+    ctx.font = '700 54px Manrope'
+    ctx.fillText('Luồng theo dõi CrewDeck', 65, 105)
+    ctx.strokeStyle = '#baccc0'
+    ctx.lineWidth = 3
+    ctx.beginPath()
+    ctx.moveTo(65, 145)
+    ctx.lineTo(959, 145)
+    ctx.stroke()
+    ctx.font = '700 34px Manrope'
+    ctx.textAlign = 'center'
+    for (const [x, label] of [[65, 'Log agent'], [384, 'Trạng thái'], [703, 'Văn phòng 3D']]) {
+      ctx.fillStyle = '#dce8de'
+      ctx.fillRect(x, 205, 256, 102)
+      ctx.fillStyle = '#253e36'
+      ctx.fillText(label, x + 128, 270)
+    }
+    ctx.strokeStyle = '#327d6b'
+    ctx.lineWidth = 5
+    for (const x of [327, 646]) {
+      ctx.beginPath()
+      ctx.moveTo(x, 256)
+      ctx.lineTo(x + 48, 256)
+      ctx.lineTo(x + 35, 245)
+      ctx.moveTo(x + 48, 256)
+      ctx.lineTo(x + 35, 267)
+      ctx.stroke()
+    }
+    ctx.textAlign = 'left'
+    ctx.fillStyle = '#415b50'
+    ctx.font = '500 32px Manrope'
+    ctx.fillText('Git cục bộ → Nhật ký thay đổi và bản diff', 65, 392)
+  })
+  addBox(root, surfaces.frame, -10.2, 1.78, -7.85, 2.5, 1.2, 0.033, 0.01, false)
+  addPlane(root, new THREE.MeshBasicMaterial({ map: whiteboard.texture, toneMapped: false }), -10.2, 1.78, -7.827, 2.44, 1.144).name = 'meeting-whiteboard'
+  addBox(root, surfaces.chrome, -10.2, 1.174, -7.802, 0.64, 0.022, 0.073, 0.004, false)
+  for (const x of [-10.36, -10.15]) {
+    const pen = addCyl(root, surfaces.graphite, x, 1.196, -7.786, 0.010, 0.010, 0.13, 8, false)
+    pen.rotation.z = Math.PI / 2
+  }
   addBox(root, surfaces.frame, -10.2, 2.9, -4.8, 2.2, 0.05, 0.06, 0.005, false)
   addBox(root, surfaces.lightStrip, -10.2, 2.86, -4.8, 2.1, 0.012, 0.03, 0, false)
   // Meeting presentation TV on West wall
@@ -1057,17 +1146,19 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     ctx.fillStyle = '#141d1a'
     ctx.fillRect(0, 0, w, h)
     ctx.fillStyle = '#49d6b7'
-    ctx.font = '700 28px Manrope'
-    ctx.fillText('CrewDeck · Phòng họp kiến trúc', 32, 64)
+    ctx.fillRect(42, 63, 50, 4)
+    ctx.font = '700 40px Manrope'
+    ctx.fillText('Phòng họp Ba Son', 42, 135)
     ctx.fillStyle = '#a8b8b0'
-    ctx.font = '500 20px Manrope'
-    ctx.fillText('Sẵn sàng trình chiếu', 32, 112)
-    ctx.strokeStyle = '#2d473e'
-    ctx.lineWidth = 2
-    ctx.strokeRect(32, 148, w - 64, 96)
+    ctx.font = '600 23px Manrope'
+    ctx.fillText('Sẵn sàng trình chiếu', 42, 184)
   })
   const meetTvPlane = addPlane(root, new THREE.MeshBasicMaterial({ map: meetTvSurf.texture, toneMapped: false }), -13.22, 1.75, -4.8, 2.12, 1.18)
   meetTvPlane.rotation.y = Math.PI / 2
+  meetTvPlane.name = 'meeting-display'
+  addBox(root, surfaces.graphite, -13.205, 2.44, -4.8, 0.10, 0.058, 0.29, 0.012, false)
+  addCyl(root, surfaces.glass, -13.151, 2.44, -4.8, 0.018, 0.018, 0.014, 10, false).rotation.z = Math.PI / 2
+  addBox(root, surfaces.graphite, -13.21, 1.02, -4.8, 0.13, 0.07, 1.28, 0.017, false)
 
   // ================= 6. PANTRY & ESPRESSO BAR (SOUTHWEST) =================
   // Counter along West side: x = -11.9, z: 5.0..9.2
