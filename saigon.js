@@ -194,6 +194,7 @@ function makeRiver(city, sunlightDirection, skyMode) {
       if (reflective?.visible) reflective.material.uniforms.time.value = time.value
     },
     setNight,
+    invalidateReflection() { reflectedAt = -Infinity },
     setMode(mode) {
       if (mode === 'reflections' && !reflective) {
         reflective = new Water(geometry, {
@@ -740,6 +741,7 @@ export function buildSaigon(scene, sunlightDirection) {
   return {
     frame,
     setWaterMode: river.setMode,
+    invalidateReflection: river.invalidateReflection,
     setNight(night) {
       skyMode.value = Number(night)
       scene.fog.color.copy(night ? nightfall : daylight)

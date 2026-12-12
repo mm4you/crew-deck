@@ -147,12 +147,21 @@ export async function mountOffice(container, callbacks) {
 
   onLoadStage?.('Đang dựng ánh sáng và bố cục…', 75)
   await new Promise(requestAnimationFrame)
-  const env = new RoomEnvironment()
-  const pmrem = new THREE.PMREMGenerator(renderer)
-  scene.environment = pmrem.fromScene(env, 0.04).texture
+  // Render targets have no CPU copy for Three.js to re-upload after context loss.
+  let environmentTarget
+  function rebuildEnvironment() {
+    const env = new RoomEnvironment()
+    const pmrem = new THREE.PMREMGenerator(renderer)
+    try {
+      environmentTarget = pmrem.fromScene(env, 0.04)
+      scene.environment = environmentTarget.texture
+    } finally {
+      env.dispose()
+      pmrem.dispose()
+    }
+  }
+  rebuildEnvironment()
   scene.environmentIntensity = 0.48
-  env.dispose()
-  pmrem.dispose()
 
   const surfaces = createSurfaces(assets)
   const layout = buildOfficeLayout(scene, assets, surfaces)
@@ -202,6 +211,9 @@ export async function mountOffice(container, callbacks) {
   let displayPixelRatio = 0
   let suspendedWater = false
   let rafId = null
+  let contextLost = false
+  let contextLosses = 0
+  let contextRecoveries = 0
   let prevTime = 0
   let lastActiveAt = performance.now()
   let nextRenderAt = 0
@@ -459,6 +471,7 @@ export async function mountOffice(container, callbacks) {
   }
 
   function renderFrame(now) {
+    if (contextLost) return
     rafId = requestAnimationFrame(renderFrame)
     if (document.hidden) return
     if (displayPixelRatio !== devicePixelRatio) resize()
@@ -719,6 +732,7 @@ export async function mountOffice(container, callbacks) {
   }
 
   function resize() {
+    if (contextLost) return
     const { clientWidth, clientHeight } = container
     if (!clientWidth || !clientHeight) return
     displayPixelRatio = devicePixelRatio
@@ -734,6 +748,41 @@ export async function mountOffice(container, callbacks) {
   const resizeObserver = new ResizeObserver(resize)
   resizeObserver.observe(container)
   resize()
+
+  function pauseRendering(event) {
+    event.preventDefault()
+    if (contextLost) return
+    contextLost = true
+    contextLosses++
+    cancelAnimationFrame(rafId)
+    rafId = null
+    stopWalking()
+    drag = null
+    scene.environment = null
+    environmentTarget?.dispose()
+    environmentTarget = null
+    onNotice?.('Đang chờ khôi phục đồ họa văn phòng…')
+  }
+
+  function resumeRendering() {
+    if (!contextLost) return
+    // WebGLRenderer registered its restore listener first and has reset its GL state.
+    rebuildEnvironment()
+    renderer.shadowMap.needsUpdate = renderer.shadowMap.enabled
+    saigon.invalidateReflection()
+    layout.prepareBlindMaterial(renderer, camera)
+    contextLost = false
+    contextRecoveries++
+    canvasWidth = canvasHeight = 0
+    resize()
+    prevTime = nextRenderAt = fpsFrames = 0
+    fpsLastCheck = performance.now()
+    markActive()
+    rafId = requestAnimationFrame(renderFrame)
+    onNotice?.('Đã khôi phục đồ họa văn phòng.')
+  }
+  canvas.addEventListener('webglcontextlost', pauseRendering)
+  canvas.addEventListener('webglcontextrestored', resumeRendering)
 
   function pickAt(event, includeFloor = false) {
     const bounds = canvas.getBoundingClientRect()
@@ -848,7 +897,7 @@ export async function mountOffice(container, callbacks) {
     layout.setGraphics(graphics.quality, graphics.shadowSize)
     if (qualityChanged) onGraphicsQuality?.(graphics.quality)
     saigon.setWaterMode(graphics.water)
-    if (lightingChanged) layout.prepareBlindMaterial?.(renderer, camera)
+    if (lightingChanged && !contextLost) layout.prepareBlindMaterial?.(renderer, camera)
     nextRenderAt = 0
     markActive()
   }
@@ -891,6 +940,8 @@ export async function mountOffice(container, callbacks) {
 
   window.__crewdeckPerf = () => ({
     frameCounter,
+    contextLosses,
+    contextRecoveries,
     drawCalls: renderer.info.render.calls,
     characterShadowUpdates,
     triangles: renderer.info.render.triangles,
@@ -968,9 +1019,12 @@ export async function mountOffice(container, callbacks) {
     },
     stopWalking,
     dispose() {
+      canvas.removeEventListener('webglcontextlost', pauseRendering)
+      canvas.removeEventListener('webglcontextrestored', resumeRendering)
       if (rafId) cancelAnimationFrame(rafId)
       resizeObserver.disconnect()
       layout.setTvVideo(null)
+      environmentTarget?.dispose()
       renderer.dispose()
     },
   }

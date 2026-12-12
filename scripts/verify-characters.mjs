@@ -52,14 +52,73 @@ async function capture(name) {
   const { data } = await send('Page.captureScreenshot', { format: 'png' })
   await writeFile(new URL(name + '.png', output), Buffer.from(data, 'base64'))
   console.log(name + '.png')
+  return data
+}
+
+async function simulateContextLoss(label) {
+  async function brightness(suffix) {
+    const data = await capture(label + suffix)
+    return evaluate(`(async () => {
+      const bytes = Uint8Array.from(atob(${JSON.stringify(data)}), c => c.charCodeAt(0))
+      const image = await createImageBitmap(new Blob([bytes], {type:'image/png'}))
+      const canvas = new OffscreenCanvas(320, 240)
+      const ctx = canvas.getContext('2d')
+      // Fixed crop of the ceiling and window frames, clear of notices and controls.
+      ctx.drawImage(image, 240, 60, 480, 360, 0, 0, 320, 240)
+      image.close()
+      const pixels = ctx.getImageData(0, 0, 320, 240).data
+      let sum = 0
+      for (let i = 0; i < pixels.length; i += 4) sum += pixels[i] + pixels[i + 1] + pixels[i + 2]
+      return sum / (320 * 240 * 3)
+    })()`)
+  }
+  const sample = () => evaluate(`(() => {
+    const { frameCounter, quality, water, shadowSize, cameraPosition, directorPosition, blinds,
+      textures, geometries, programs, contextLosses, contextRecoveries } = window.__crewdeckPerf()
+    return { frameCounter, quality, water, shadowSize, cameraPosition, directorPosition, blinds,
+      textures, geometries, programs, contextLosses, contextRecoveries }
+  })()`)
+  const before = await sample()
+  before.brightness = await brightness('-initial')
+  await evaluate(`(() => {
+    const canvas = document.querySelector('#office canvas')
+    const gl = canvas.getContext('webgl2')
+    const ext = gl.getExtension('WEBGL_lose_context')
+    if (!ext) throw Error('WebGL context loss simulation unavailable')
+    window.contextTest = { ext, lost: false, restored: false }
+    canvas.addEventListener('webglcontextlost', () => window.contextTest.lost = true, {once:true})
+    canvas.addEventListener('webglcontextrestored', () => window.contextTest.restored = true, {once:true})
+    ext.loseContext()
+  })()`)
+  await waitFor('window.contextTest.lost', 'WebGL loss delivered')
+  const paused = await sample()
+  await new Promise(resolve => setTimeout(resolve, 450))
+  const pausedEnd = await sample()
+  await evaluate('window.contextTest.ext.restoreContext()')
+  await waitFor('window.contextTest.restored', 'WebGL context restored')
+  await waitFor(`window.__crewdeckPerf().frameCounter >= ${pausedEnd.frameCounter + 30}`, 'rendering resumed')
+  const after = await sample()
+  after.brightness = await brightness('-restored')
+  const result = { before, pausedFrames: pausedEnd.frameCounter - paused.frameCounter, after }
+  await writeFile(new URL('verify-' + label + '.json', output), JSON.stringify(result, null, 2) + '\n')
+  if (!label.endsWith('before')) {
+    if (before.brightness < 20 || Math.abs(before.brightness - after.brightness) > 3) throw Error('Environment lighting changed on restore')
+    if (result.pausedFrames || after.contextLosses !== before.contextLosses + 1 ||
+      after.contextRecoveries !== before.contextRecoveries + 1) throw Error('Context lifecycle failed')
+    for (const key of ['cameraPosition', 'directorPosition', 'blinds', 'quality', 'water', 'shadowSize']) {
+      if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) throw Error(key + ' changed on restoration')
+    }
+  }
 }
 
 async function measureBlindApp() {
+  const recovery = prefix.startsWith('blind-recovery-')
   const preset = prefix.split('-')[2] === 'performance' ? 'performance' : prefix.includes('-balanced-') ? 'balanced' : 'high'
-  const previous = (await fetch(new URL('/api/state', devUrl)).then(r => r.json())).settings
+  const api = recovery ? isolatedServer.url : devUrl
+  const previous = (await fetch(new URL('/api/state', api)).then(r => r.json())).settings
   const patch = async settings => {
-    const res = await fetch(new URL('/api/settings', devUrl), {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: new URL(devUrl).origin },
+    const res = await fetch(new URL('/api/settings', api), {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: new URL(api).origin },
       body: JSON.stringify(settings),
     })
     if (!res.ok) throw Error('Graphics test settings failed ' + res.status)
@@ -78,6 +137,10 @@ async function measureBlindApp() {
       window.__crewdeckFocusPose({pos:[-5.6,5.42,-1.62], target:[8.75,4.72,-4.63], fov:54})
       document.querySelector('#office-blinds').click()`)
     await waitFor('!document.querySelector("#blind-panel").hidden && window.__crewdeckPerf().frameCounter > 30', 'ready to pull')
+    if (recovery) {
+      await simulateContextLoss(prefix)
+      if (prefix.endsWith('before')) return
+    }
     const result = await evaluate(`(async () => {
       const read = window.__crewdeckPerf
       const { quality, water, shadowSize, renderPixelRatio, fpsLimit, reducedMotion, agentsCount } = read()
@@ -85,7 +148,8 @@ async function measureBlindApp() {
       const gl = canvas.getContext('webgl2')
       const debug = gl.getExtension('WEBGL_debug_renderer_info')
       const runs = []
-      for (const level of [1, 0, 1, 0, 1, 0]) {
+      for (let turn = 0; turn < ${recovery ? 60 : 6}; turn++) {
+        const level = 1 - turn % 2
         const button = document.querySelector('[data-blind-scope="facade"][data-blind-level="' + level + '"]')
         if (!button || button.disabled || reducedMotion) throw Error('Cannot animate facade blinds')
         let frame = read().frameCounter
@@ -119,8 +183,9 @@ async function measureBlindApp() {
       result[name] = { frames: times.length, fps: 1000 * times.length / times.reduce((a,b) => a+b, 0),
         p95ms: times[Math.ceil(times.length * 0.95) - 1], maxMs: times.at(-1) }
     }
-    await writeFile(new URL('verify-' + prefix + '.json', output), JSON.stringify(result, null, 2) + '\n')
+    await writeFile(new URL('verify-' + prefix + (recovery ? '-cycles' : '') + '.json', output), JSON.stringify(result, null, 2) + '\n')
     await capture(prefix + '-open')
+    if (recovery) await simulateContextLoss(prefix + '-second')
     console.log(result.first, result.repeat)
   } finally {
     await patch(Object.fromEntries(Object.keys(settings).map(key => [key, previous[key]])))
@@ -2482,14 +2547,23 @@ try {
     })
     tauriDocHook = hook.identifier
   }
-  if (/^blind-(perf|app(?:-performance|-balanced)?)-(before|after)$/.test(prefix)) {
-    const fullApp = prefix.startsWith('blind-app-')
-    // Run one renderer. The baseline is the last office layout before batching.
+  if (/^blind-(perf|recovery|app(?:-performance|-balanced)?)-(before|after)$/.test(prefix)) {
+    const fullApp = !prefix.startsWith('blind-perf-')
+    const recovery = prefix.startsWith('blind-recovery-')
+    if (recovery) {
+      const { createCrewDeckServer } = await import('../server/app-server.mjs')
+      const dataDir = await mkdtemp(fileURLToPath(new URL('../test-install/blind-recovery-', import.meta.url)))
+      isolatedServer = await createCrewDeckServer({ port: 0, dataDir })
+      isolatedServer.store.updateSettings({ onboardingCompleted: true, activeTargetId: 'overview' })
+    }
+    const revision = recovery ? '5b4fe0e' : '685ba19'
     const baseline = prefix.endsWith('-before')
     const sources = new Map()
-    for (const file of ['office-layout.js', 'saigon.js']) {
+    const files = ['office-layout.js', 'saigon.js']
+    if (recovery) files.push('office.js')
+    for (const file of files) {
       const source = baseline
-        ? (await promisify(execFile)('git', ['show', '685ba19:' + file], { maxBuffer: 1024 * 1024 })).stdout
+        ? (await promisify(execFile)('git', ['show', revision + ':' + file], { maxBuffer: 1024 * 1024 })).stdout
         : await readFile(new URL('../' + file, import.meta.url), 'utf8')
       sources.set('/' + file, source)
     }
@@ -2498,7 +2572,22 @@ try {
     const intercept = async event => {
       const { method, params } = JSON.parse(event.data)
       if (method !== 'Fetch.requestPaused') return
-      const path = new URL(params.request.url).pathname
+      const url = new URL(params.request.url)
+      const path = url.pathname
+      if (recovery && (path === '/api/settings' || path === '/api/state')) {
+        const { request, requestId } = params
+        try {
+          const res = await fetch(isolatedServer.url + path + url.search, {
+            method: request.method, body: request.postData,
+            headers: { 'Content-Type': 'application/json', Origin: isolatedServer.url },
+          })
+          await send('Fetch.fulfillRequest', {
+            requestId, responseCode: res.status, body: Buffer.from(await res.arrayBuffer()).toString('base64'),
+            responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+          })
+        } catch { await send('Fetch.failRequest', { requestId, errorReason: 'Failed' }).catch(() => {}) }
+        return
+      }
       served.add(path)
       await send('Fetch.fulfillRequest', {
         requestId: params.requestId, responseCode: 200,
@@ -2509,7 +2598,9 @@ try {
     socket.addEventListener('message', intercept)
     await send('Network.setCacheDisabled', { cacheDisabled: true })
     const paths = [...sources.keys()]
-    await send('Fetch.enable', { patterns: paths.map(path => ({ urlPattern: new URL(path, devUrl).href })) })
+    const patterns = paths.map(path => ({ urlPattern: new URL(path, devUrl).href }))
+    if (recovery) for (const path of ['/api/state', '/api/settings']) patterns.push({ urlPattern: new URL(path, devUrl).href + '*' })
+    await send('Fetch.enable', { patterns })
     try {
       if (fullApp) {
         await measureBlindApp()
