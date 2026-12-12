@@ -68,6 +68,37 @@ function poseFromView(view) {
   }
 }
 
+// Keep the entire camera near plane inside the pull cords and roller rails.
+export function facadeClearance(camera) {
+  const halfHeight = camera.near * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+  return Math.max(0.35, 0.21 + Math.hypot(camera.near, halfHeight, halfHeight * camera.aspect))
+}
+
+export function clampCameraPos(origin, desired, colliders, inset = 0.35) {
+  const out = desired.clone()
+  const { left, right, back, front, roofY } = OFFICE_BOUNDS
+  const inLobby = origin.z > front
+  out.x = THREE.MathUtils.clamp(out.x, (inLobby ? -OFFICE_LOBBY.halfWidth : left) + inset, (inLobby ? OFFICE_LOBBY.halfWidth : right) - inset)
+  out.z = THREE.MathUtils.clamp(out.z, (inLobby ? front : back) + inset, (inLobby ? OFFICE_LOBBY.front : front) - inset)
+  out.y = THREE.MathUtils.clamp(out.y, 0.65, inLobby ? 3.0 : roofY - 0.45)
+
+  // Pull camera in smoothly if a partition wall sits between director head and desired camera
+  const dir = out.clone().sub(origin)
+  const dist = dir.length()
+  if (dist > 0.05) {
+    for (const c of colliders) {
+      if (c.disabled) continue
+      if (Math.abs(c.floor - (origin.y > 1.85 ? 1 : 0)) > 0) continue
+      const mid = origin.clone().lerp(out, 0.55)
+      if (mid.x > c.minX - 0.25 && mid.x < c.maxX + 0.25 && mid.z > c.minZ - 0.25 && mid.z < c.maxZ + 0.25) {
+        out.copy(origin).addScaledVector(dir.normalize(), Math.min(dist, Math.max(0.65, dist * 0.48)))
+        break
+      }
+    }
+  }
+  return out
+}
+
 export async function mountOffice(container, callbacks) {
   const {
     onBoardClick,
@@ -195,31 +226,6 @@ export async function mountOffice(container, callbacks) {
     lastActiveAt = performance.now()
   }
 
-  function clampCameraPos(origin, desired) {
-    const out = desired.clone()
-    const { left, right, back, front, roofY } = OFFICE_BOUNDS
-    const inLobby = origin.z > front
-    const inset = 0.35
-    out.x = THREE.MathUtils.clamp(out.x, (inLobby ? -OFFICE_LOBBY.halfWidth : left) + inset, (inLobby ? OFFICE_LOBBY.halfWidth : right) - inset)
-    out.z = THREE.MathUtils.clamp(out.z, (inLobby ? front : back) + inset, (inLobby ? OFFICE_LOBBY.front : front) - inset)
-    out.y = THREE.MathUtils.clamp(out.y, 0.65, inLobby ? 3.0 : roofY - 0.45)
-
-    // Pull camera in smoothly if a partition wall sits between director head and desired camera
-    const dir = out.clone().sub(origin)
-    const dist = dir.length()
-    if (dist > 0.05) {
-      for (const c of layout.colliders) {
-        if (c.disabled) continue
-        if (Math.abs(c.floor - (origin.y > 1.85 ? 1 : 0)) > 0) continue
-        const mid = origin.clone().lerp(out, 0.55)
-        if (mid.x > c.minX - 0.25 && mid.x < c.maxX + 0.25 && mid.z > c.minZ - 0.25 && mid.z < c.maxZ + 0.25) {
-          out.copy(origin).addScaledVector(dir.normalize(), Math.max(0.65, dist * 0.48))
-          break
-        }
-      }
-    }
-    return out
-  }
 
   function findNearestInteractable() {
     const dPos = director.state.pos
@@ -524,7 +530,7 @@ export async function mountOffice(container, callbacks) {
     if (followMode) {
       const headPos = director.state.pos.clone().add(new THREE.Vector3(0, 1.56, 0))
       const backDir = new THREE.Vector3(-Math.sin(aim.yaw), Math.sin(-aim.pitch) * 0.55 + 0.18, Math.cos(aim.yaw)).normalize()
-      const desiredCam = clampCameraPos(headPos, headPos.clone().addScaledVector(backDir, followDistance))
+      const desiredCam = clampCameraPos(headPos, headPos.clone().addScaledVector(backDir, followDistance), layout.colliders, facadeClearance(camera))
       aim.pos.copy(desiredCam)
     }
 
@@ -538,6 +544,11 @@ export async function mountOffice(container, callbacks) {
     camera.rotation.set(current.pitch, -current.yaw, 0, 'YXZ')
     const narrow = container.clientWidth / Math.max(container.clientHeight, 1) < 0.85
     camera.fov = current.fov + (narrow ? (viewName === 'board' ? 18 : 12) : 0)
+    if (followMode) {
+      const inset = facadeClearance(camera)
+      camera.position.x = Math.min(camera.position.x, OFFICE_BOUNDS.right - inset)
+      camera.position.z = Math.max(camera.position.z, OFFICE_BOUNDS.back + inset)
+    }
     camera.updateProjectionMatrix()
 
     if (trackTvScreen) {

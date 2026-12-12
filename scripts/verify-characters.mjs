@@ -443,6 +443,88 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       return { shots, results: renderStats }
     }
     if (roomPreview === 'facade-blinds') {
+      const { clampCameraPos, facadeClearance } = await import('/office.js')
+      const { buildSaigon } = await import('/saigon.js')
+      const city = buildSaigon(scene, layout.sunlightDirection)
+      city.setWaterMode('waves')
+      camera.far = 2200
+      camera.updateProjectionMatrix()
+      layout.updateSun(Date.UTC(2026, 2, 21, 1))
+      layout.setNight(false)
+      city.setNight(false)
+      city.frame(1)
+      const facade = Object.keys(layout.getBlindLevels()).filter(id => id !== 'meeting')
+      for (const id of facade) layout.setBlind(id, 1)
+      layout.updateBlinds(0, true)
+      layout.root.updateMatrixWorld(true)
+      const clearance = {}
+      const intersections = []
+      const testCamera = camera.clone()
+      const closeOrigin = new T.Vector3(8.72, 1.56, 0)
+      const short = clampCameraPos(closeOrigin, new T.Vector3(10, 1.56, 0.19),
+        [{ floor: 0, minX: 8.5, maxX: 8.8, minZ: 0, maxZ: 0.2 }])
+      if (short.distanceTo(closeOrigin) > 0.21) throw Error('Close obstacle pushed the camera beyond the requested position')
+      if (facade.length !== 10) throw Error('Expected ten facade blinds')
+      for (const id of facade) {
+        const roller = layout.root.getObjectByName(id + '-roller')
+        const cloth = roller.getObjectByName('roller-cloth')
+        const bounds = new T.Box3().setFromObject(cloth)
+        const east = id.startsWith('east-')
+        const normal = new T.Vector3(east ? -1 : 0, 0, east ? 0 : 1)
+        const center = bounds.getCenter(new T.Vector3())
+        const origin = center.clone()
+        if (east) origin.x = OFFICE_BOUNDS.right - 0.28
+        else origin.z = OFFICE_BOUNDS.back + 0.28
+        origin.y = 1.56
+        let minimum = Infinity
+        let samples = 0
+        for (const aspect of [0.8, 16 / 9, 32 / 9]) {
+          testCamera.aspect = aspect
+          testCamera.fov = aspect < 0.85 ? 80 : 68
+          testCamera.updateProjectionMatrix()
+          for (const distance of [1.4, 4.8]) {
+            for (let angle = -75; angle <= 75; angle += 5) {
+              const offset = normal.clone().applyAxisAngle(new T.Vector3(0, 1, 0), T.MathUtils.degToRad(angle))
+              const desired = origin.clone().addScaledVector(offset, -distance)
+              const pos = clampCameraPos(origin, desired, layout.colliders, facadeClearance(testCamera))
+              testCamera.position.copy(pos)
+              testCamera.lookAt(pos.clone().add(offset))
+              testCamera.updateMatrixWorld()
+              for (const x of [-1, 1]) for (const y of [-1, 1]) {
+                const corner = new T.Vector3(x, y, -1).unproject(testCamera)
+                minimum = Math.min(minimum, corner.sub(center).dot(normal))
+                samples++
+              }
+            }
+          }
+        }
+        clearance[id] = { minimum, samples }
+        const panels = layout.root.getObjectsByProperty('name', id + '-roller')
+        if (panels.length !== 2) throw Error('Missing upper or lower blind in ' + id)
+        for (const panel of panels) {
+          const fabric = new T.Box3().setFromObject(panel.getObjectByName('roller-cloth'))
+          layout.root.traverse(mesh => {
+            if (!mesh.isMesh || mesh.parent === panel) return
+            const geometry = mesh.geometry
+            if (!geometry.boundingBox) geometry.computeBoundingBox()
+            const matrix = new T.Matrix4()
+            for (let i = 0; i < (mesh.isInstancedMesh ? mesh.count : 1); i++) {
+              if (mesh.isInstancedMesh) mesh.getMatrixAt(i, matrix)
+              const box = geometry.boundingBox.clone().applyMatrix4(matrix).applyMatrix4(mesh.matrixWorld)
+              if (!box.intersectsBox(fabric)) continue
+              intersections.push([id, mesh.name || mesh.parent.name, box.min.toArray(), box.max.toArray()])
+            }
+          })
+        }
+      }
+      if (intersections.length || Object.values(clearance).some(item => !(item.minimum > 0.05))) {
+        throw Error('Insufficient blind clearance: ' + JSON.stringify({ intersections, clearance }))
+      }
+      capture('corner', [7.28, 2.33, -6.23], [8.91, 2.54, -7.9])
+      capture('led-edge', [2.29, 2.47, -5.73], [2.04, 2.7, -7.86])
+      capture('director', [-5.6, 5.42, -1.62], [8.75, 4.72, -4.63])
+      for (const id of facade) layout.setBlind(id, 0)
+      layout.updateBlinds(0, true)
       const inside = [[4.2, 2.2, 0.05], [8.9, 2.25, -4.2]]
       const outside = [[12.5, 3.68, -8.0], [7.00, 2.76, -3.48]]
       capture('open', ...inside)
@@ -458,11 +540,14 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       capture('closed', ...inside)
       capture('outside', ...outside)
       layout.setNight(true)
+      scene.environmentIntensity = 0.14
+      city.setNight(true)
       capture('night', ...inside)
+      capture('outside-night', ...outside)
       layout.setGraphics('performance', 0)
       renderer.shadowMap.enabled = false
       capture('low', ...inside)
-      return { shots, results: { midTravel, blinds: layout.getBlindLevels(), renders: renderStats } }
+      return { shots, results: { clearance, intersections, midTravel, blinds: layout.getBlindLevels(), renders: renderStats } }
     }
     if (roomPreview === 'chair-types') {
       const types = [
@@ -3144,6 +3229,11 @@ try {
     if (prefix === 'lobby-after') {
       const lobby = preview.results.lobby
       if (!lobby?.flushAtThreshold || !lobby.walkableFloor || !lobby.pairedLeaves || lobby.elevatorSurrounds !== 2) throw new Error(`Lobby setup is incomplete: ${JSON.stringify(lobby)}`)
+    }
+    if (prefix === 'facade-blinds-after') {
+      for (const [label, shot] of Object.entries({ 'facade-open': 'open', 'facade-half': 'half', 'facade-closed': 'closed', night: 'night', 'from-outside': 'outside' })) {
+        await writeFile(new URL('final-curtain-' + label + '.png', output), Buffer.from(preview.shots[shot], 'base64'))
+      }
     }
     if (prefix === 'zone-sun-after') {
       const { dawn, night, noon, withShadows } = preview.results.mezzanine

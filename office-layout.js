@@ -307,10 +307,16 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   rollerWeave.repeat.set(6, 7)
   const blindFabric = new THREE.MeshStandardMaterial({ map: rollerWeave, roughness: 0.96, opacity: 0.86, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 })
   function addRollerBlind(id, x, top, z, yaw, width, drop, pull = true) {
+    // Trim only the end against the LED housing or the perpendicular roller.
+    // Keep the opposite jamb aligned on both storeys.
+    const trimStart = id === 'north-1' ? 0.10 : id === 'east-1' ? 0.12 : 0
+    const trimEnd = id === 'north-3' ? 0.12 : 0
+    width -= trimStart + trimEnd
     const roller = new THREE.Group()
     roller.name = `${id}-roller`
     roller.position.set(x, top, z)
     roller.rotation.y = yaw
+    roller.translateX((trimStart - trimEnd) / 2)
     root.add(roller)
     addBox(roller, surfaces.graphite, 0, 0, 0, width + 0.035, 0.102, 0.104, 0.011, false)
     const cloth = addPlane(roller, blindFabric, 0, -0.063, 0.018, width - 0.035, 1)
