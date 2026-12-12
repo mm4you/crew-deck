@@ -1497,7 +1497,6 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     updateDoors,
     setNight,
     setGraphics(quality, shadowSize) {
-      if (quality === 'performance') tvTexture?.image.pause()
       windowArea.visible = quality !== 'performance'
       directorArea.visible = pantryArea.visible = quality === 'high'
       if (sun.shadow.mapSize.x === shadowSize) return

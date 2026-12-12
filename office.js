@@ -72,6 +72,7 @@ export async function mountOffice(container, callbacks) {
   const {
     onBoardClick,
     onTvClick,
+    onGraphicsQuality,
     onAgentClick,
     onPromptChange,
     onDeskReach,
@@ -697,11 +698,13 @@ export async function mountOffice(container, callbacks) {
   function setGraphics(settings) {
     const next = resolveGraphics(settings, navigator)
     if (graphics && Object.keys(next).every(key => next[key] === graphics[key])) return
+    const qualityChanged = next.quality !== graphics?.quality
     graphics = next
     resize()
     renderer.shadowMap.enabled = Boolean(graphics.shadowSize)
     renderer.shadowMap.needsUpdate = renderer.shadowMap.enabled
     layout.setGraphics(graphics.quality, graphics.shadowSize)
+    if (qualityChanged) onGraphicsQuality?.(graphics.quality)
     saigon.setWaterMode(graphics.water)
     nextRenderAt = 0
     markActive()

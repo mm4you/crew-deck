@@ -56,6 +56,12 @@ export function mountPhoneMusic(form, status, player, source) {
   const hint = status.textContent
 
   function clear() {
+    const audio = player.querySelector('audio')
+    if (audio) {
+      audio.pause()
+      audio.removeAttribute('src')
+      audio.load()
+    }
     player.replaceChildren()
     player.hidden = source.hidden = true
     source.removeAttribute('href')

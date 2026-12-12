@@ -794,6 +794,8 @@ const tvVideo = $('tv-video')
 let tvObjectUrl = null
 let tvKeepPlaying = false
 let tvLoad = 0
+let tvLowGraphics = false
+let tvWindowTimer = null
 
 function chatStatus(message, error = false) {
   const field = $('chat-status')
@@ -1065,8 +1067,48 @@ function tvStatus(message, error = false) {
   $('tv-status').dataset.error = String(error)
 }
 
-function resetTv() {
+const tvLowMessage = 'TV tạm dừng ở mức đồ họa Thấp. Chọn Trung bình hoặc Cao để xem.'
+const tvStandbyMessage = 'Chọn tệp trên máy hoặc dán liên kết YouTube.'
+
+function stopTvWindowCheck() {
+  clearTimeout(tvWindowTimer)
+  tvWindowTimer = null
+}
+
+function watchTvWindow() {
+  if (!desktopWindow?.isMinimized || tvWindowTimer !== null) return
+  const check = async () => {
+    const started = tvWindowTimer
+    const minimized = await desktopWindow.isMinimized().catch(() => false)
+    if (tvWindowTimer !== started) return
+    tvWindowTimer = null
+    if (minimized) suspendTv()
+    else if (!tvVideo.paused || !$('tv-embed').hidden) watchTvWindow()
+  }
+  tvWindowTimer = setTimeout(check, 350)
+}
+
+function suspendTv() {
+  tvLoad++
+  stopTvWindowCheck()
+  tvVideo.pause()
+  stopTvProjection()
+  if (!$('tv-embed').hidden) {
+    resetTv()
+    tvStatus('TV đã dừng. Mở lại liên kết để xem tiếp.')
+  }
+}
+
+function stopTvProjection() {
   office?.setTvVideo(null)
+  const stop = $('office-tv-stop')
+  if (document.activeElement === stop) $('office-tv').focus()
+  stop.hidden = true
+}
+
+function resetTv() {
+  stopTvWindowCheck()
+  stopTvProjection()
   tvVideo.pause()
   tvVideo.removeAttribute('src')
   tvVideo.load()
@@ -1076,6 +1118,12 @@ function resetTv() {
   $('tv-embed').replaceChildren()
   $('tv-standby').hidden = false
   $('tv-watch').disabled = true
+}
+
+function powerOffTv() {
+  tvLoad++
+  resetTv()
+  tvStatus(tvLowGraphics ? tvLowMessage : tvStandbyMessage)
 }
 
 function loadTvVideo(src, title) {
@@ -1091,6 +1139,7 @@ function openTv() {
   if (document.querySelector('dialog[open]')) return
   office?.stopWalking()
   $('tv-dialog').showModal()
+  if (tvLowGraphics) tvStatus(tvLowMessage)
 }
 
 $('office-tv').addEventListener('click', () => {
@@ -1099,15 +1148,9 @@ $('office-tv').addEventListener('click', () => {
   openTv()
 })
 $('tv-close').addEventListener('click', () => $('tv-dialog').close())
+$('office-tv-stop').addEventListener('click', powerOffTv)
 $('tv-dialog').addEventListener('close', () => {
-  tvLoad++
-  if (!tvKeepPlaying) {
-    tvVideo.pause()
-    if (!$('tv-embed').hidden) {
-      resetTv()
-      tvStatus('Chọn tệp trên máy hoặc dán liên kết YouTube.')
-    }
-  }
+  if (!tvKeepPlaying) powerOffTv()
   tvKeepPlaying = false
 })
 $('tv-file').addEventListener('change', () => {
@@ -1122,9 +1165,14 @@ $('tv-file').addEventListener('change', () => {
   resetTv()
   tvObjectUrl = URL.createObjectURL(file)
   loadTvVideo(tvObjectUrl, file.name)
+  if (tvLowGraphics) tvStatus(tvLowMessage)
 })
 $('tv-link-form').addEventListener('submit', async event => {
   event.preventDefault()
+  if (tvLowGraphics) {
+    tvStatus(tvLowMessage)
+    return
+  }
   const request = ++tvLoad
   const url = new URL($('tv-link').value)
   if (url.protocol !== 'https:' || url.username || url.password) {
@@ -1149,11 +1197,18 @@ $('tv-link-form').addEventListener('submit', async event => {
     $('tv-embed').hidden = false
     $('tv-embed').append(createMediaFrame(media))
     tvStatus('Dùng nút phát và chỉnh tiếng trong trình phát YouTube.')
+    watchTvWindow()
   } catch {
     if (request === tvLoad) tvStatus('Không mở được trình phát. Khởi động lại CrewDeck rồi thử lại.', true)
   }
 })
 tvVideo.addEventListener('loadedmetadata', () => { $('tv-watch').disabled = !tvObjectUrl })
+tvVideo.addEventListener('play', () => {
+  if (tvLowGraphics || document.hidden) suspendTv()
+  else watchTvWindow()
+})
+tvVideo.addEventListener('pause', stopTvWindowCheck)
+tvVideo.addEventListener('ended', stopTvProjection)
 tvVideo.addEventListener('error', () => {
   if (!tvVideo.hasAttribute('src')) return
   $('tv-watch').disabled = true
@@ -1167,27 +1222,26 @@ tvVideo.addEventListener('volumechange', () => {
 $('tv-volume').addEventListener('input', () => { tvVideo.volume = Number($('tv-volume').value) / 100 })
 $('tv-mute').addEventListener('click', () => { tvVideo.muted = !tvVideo.muted })
 $('tv-watch').addEventListener('click', async () => {
-  if (!office?.setTvVideo(tvVideo)) {
-    tvStatus('Chọn đồ họa Trung bình hoặc Cao để chiếu lên TV trong phòng.', true)
+  if (!office || tvLowGraphics) {
+    tvStatus(tvLowGraphics ? tvLowMessage : 'Cảnh 3D chưa sẵn sàng để chiếu video.', true)
     return
   }
+  const request = tvLoad
   try {
     await tvVideo.play()
-    if (!$('tv-dialog').open) { tvVideo.pause(); return }
+    if (request !== tvLoad || !$('tv-dialog').open) return
+    if (!office.setTvVideo(tvVideo)) { suspendTv(); return }
+    $('office-tv-stop').hidden = false
     tvKeepPlaying = true
     $('tv-dialog').close()
   } catch {
-    office.setTvVideo(null)
+    if (request !== tvLoad) return
+    stopTvProjection()
     tvStatus('Chưa phát được video trên TV.', true)
   }
 })
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) return
-  tvVideo.pause()
-  if (!$('tv-embed').hidden) {
-    resetTv()
-    tvStatus('TV đã dừng. Mở lại liên kết để xem tiếp.')
-  }
+  if (document.hidden) suspendTv()
 })
 
 for (const id of ['chat-provider', 'chat-transport', 'chat-repo']) $(id).addEventListener('change', () => updateChatSetup())
@@ -1624,7 +1678,10 @@ if (desktopWindow) {
   }
   syncWindowState()
   window.addEventListener('resize', () => { void syncWindowState() })
-  $('win-min').addEventListener('click', () => desktopWindow.minimize().catch(console.error))
+  $('win-min').addEventListener('click', () => {
+    suspendTv()
+    desktopWindow.minimize().catch(console.error)
+  })
   maxBtn.addEventListener('click', async () => {
     await desktopWindow.toggleMaximize().catch(console.error)
     await syncWindowState()
@@ -2012,6 +2069,16 @@ async function loadOffice() {
       onLoadStage: setSceneProgress,
       onBoardClick: () => showInspector(true, 'git', document.querySelector('[data-rail="git"]')),
       onTvClick: openTv,
+      onGraphicsQuality: quality => {
+        tvLowGraphics = quality === 'performance'
+        tvVideo.controls = !tvLowGraphics
+        if (tvLowGraphics) {
+          suspendTv()
+          if ($('tv-dialog').open) tvStatus(tvLowMessage)
+        } else if ($('tv-status').textContent === tvLowMessage) {
+          tvStatus(tvVideo.hidden ? tvStandbyMessage : 'Video đã sẵn sàng phát.')
+        }
+      },
       onAgentClick: async agentId => {
         if (state?.targets?.some(t => t.id === agentId)) {
           await selectTarget(agentId)
