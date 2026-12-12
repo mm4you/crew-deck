@@ -1129,6 +1129,29 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
       }
       return { shots, results: renderStats }
     }
+    if (roomPreview === 'twilight') {
+      const { buildSaigon } = await import('/saigon.js')
+      const city = buildSaigon(scene, layout.sunlightDirection)
+      camera.far = 2200
+      camera.fov = 60
+      camera.updateProjectionMatrix()
+      const view = [[-1.48, 2.28, 9.17], [4.20, 0.49, 5.72]]
+      for (const [quality, size] of [['high', 1536], ['performance', 0]]) {
+        renderer.shadowMap.enabled = Boolean(size)
+        layout.setGraphics(quality, size)
+        city.setWaterMode(size ? 'reflections' : 'static')
+        for (const [label, hour, mix] of [['morning', 6.6, 0], ['noon', 12, 0], ['afternoon', 16, 0], ['dusk', 16, 0.5], ['night', 16, 1], ['return', 6.6, 0]]) {
+          layout.updateSun(Date.UTC(2026, 2, 21, -7, Math.round(hour * 60)))
+          layout.setNight(mix)
+          city.setNight(mix)
+          city.frame(1)
+          scene.environmentIntensity = 0.48 * (1 - mix) + 0.14 * mix
+          capture(quality + '-' + label, ...view)
+        }
+        if (shots[quality + '-morning'] !== shots[quality + '-return']) throw Error('Daylight was not restored for ' + quality)
+      }
+      return { shots, results: renderStats }
+    }
     if (roomPreview === 'lighting') {
       const views = {
         riverDesks: [[-0.45, 2.21, 5.15], [5.89, 0.47, -2.09]],
@@ -2713,15 +2736,41 @@ try {
     return
   }
   if (prefix === 'lighting-app') {
+    const fades = []
     await waitFor(`window.__crewdeckFocusPose && !document.querySelector('#views')?.hidden`, 'lighting scene ready')
+    const gpu = await evaluate(`(() => {
+      const gl = document.querySelector('#office canvas').getContext('webgl2')
+      const debug = gl.getExtension('WEBGL_debug_renderer_info')
+      return debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)
+    })()`)
     const { nightMode: originalNight, quality } = await evaluate(`window.__crewdeckPerf()`)
     const pose = { pos: [-0.45, 2.21, 5.15], target: [5.89, 0.47, -2.09], fov: 54 }
     await evaluate(`document.querySelector('#inspect-close').click(); window.__crewdeckFocusPose(${JSON.stringify(pose)})`)
     await waitFor(`Math.abs(window.__crewdeckPerf().cameraPosition[2] - 5.15) < 0.02`, 'lighting camera matches preview')
     async function selectNight(enabled) {
-      await evaluate(`if (window.__crewdeckPerf().nightMode !== ${enabled}) document.querySelector('#daylight-toggle').click()`)
+      const samples = await evaluate(`(async () => {
+        const perf = window.__crewdeckPerf
+        if (perf().nightMode === ${enabled}) return []
+        const start = performance.now()
+        const frames = []
+        document.querySelector('#daylight-toggle').click()
+        do {
+          await new Promise(requestAnimationFrame)
+          const { nightProgress, reducedMotion } = perf()
+          if (nightProgress !== frames.at(-1)?.progress) frames.push({ ms: performance.now() - start, progress: nightProgress, reducedMotion })
+          if (nightProgress === ${Number(enabled)}) return frames
+        } while (performance.now() - start < 5000)
+        throw Error('Lighting did not settle')
+      })()`)
+      if (samples.length) {
+        if (!samples[0].reducedMotion && samples.length < 5) throw Error('Lighting switched abruptly')
+        if (samples.some((s, i) => i && (enabled ? 1 : -1) * (s.progress - samples[i-1].progress) <= 0)) throw Error('Non-monotonic lighting')
+        fades.push(samples)
+      }
       await waitFor(`window.__crewdeckPerf().nightMode === ${enabled} && document.querySelector('#daylight-toggle').getAttribute('aria-pressed') === '${enabled}'`, `daylight selects ${enabled ? 'night' : 'day'}`)
       await waitFor(`fetch('/api/state').then(r => r.json()).then(s => s.settings?.nightMode === ${enabled})`, 'lighting setting saved')
+      await waitFor(`window.__crewdeckPerf().nightProgress === ${Number(enabled)}`, 'lighting settled')
+      await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
     }
     try {
       await selectNight(false)
@@ -2729,10 +2778,16 @@ try {
       await selectNight(true)
       await capture('final-night')
       await selectNight(false)
+      await send('Emulation.setEmulatedMedia', { features: [{name: 'prefers-reduced-motion', value: 'reduce'}] })
+      await waitFor('window.__crewdeckPerf().reducedMotion', 'reduced motion enabled')
+      await selectNight(true)
+      await selectNight(false)
+      if (fades.slice(-2).some(samples => samples.length !== 1)) throw Error('Reduced motion should switch immediately')
     } finally {
+      await send('Emulation.setEmulatedMedia', { features: [] })
       await selectNight(originalNight)
     }
-    await writeFile(new URL('verify-lighting-app.json', output), JSON.stringify({ dayAndNightToggle: true, quality, viewport: [1120, 720], restoredNight: originalNight }, null, 2) + '\n')
+    await writeFile(new URL('verify-lighting-app.json', output), JSON.stringify({ dayAndNightToggle: true, gpu, fades, quality, viewport: [1120, 720], restoredNight: originalNight }, null, 2) + '\n')
     return
   }
   if (prefix === 'executive-app') {
@@ -3434,7 +3489,7 @@ try {
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
   const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
-  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|sunlight|river-light|blind-reach|board|scale|palette|chair-types|meeting-fitout|meeting-sun|meeting-city|meeting-view|zone-sun|facade-blinds)-(before|after)$/.exec(prefix)?.[1] || ''
+  const roomPreview = /^(meeting|pantry|lounge|ceiling|finishes|executive|lobby|lighting|twilight|sunlight|river-light|blind-reach|board|scale|palette|chair-types|meeting-fitout|meeting-sun|meeting-city|meeting-view|zone-sun|facade-blinds)-(before|after)$/.exec(prefix)?.[1] || ''
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {

@@ -206,6 +206,9 @@ export async function mountOffice(container, callbacks) {
   let followDistance = 2.35
   let graphics
   let nightMode = false
+  let nightProgress = 0
+  let lightingStartedAt = 0
+  let lightingStartProgress = 0
   let canvasWidth = 0
   let canvasHeight = 0
   let displayPixelRatio = 0
@@ -491,6 +494,11 @@ export async function mountOffice(container, callbacks) {
     prevTime = now
     const elapsed = now / 1000
     const reduce = reducedMotion.matches
+    if (nightProgress !== Number(nightMode)) {
+      const step = reduce ? 1 : Math.max(0, now - lightingStartedAt) / 650
+      nightProgress = nightMode ? Math.min(1, lightingStartProgress + step) : Math.max(0, lightingStartProgress - step)
+      applyLighting()
+    }
     frameCounter++
     fpsFrames++
     if (now - fpsLastCheck >= 1000) {
@@ -878,11 +886,22 @@ export async function mountOffice(container, callbacks) {
   }
 
   function setNight(night) {
+    lightingStartedAt = performance.now()
+    lightingStartProgress = nightProgress
     nightMode = Boolean(night)
-    saigon.setNight(nightMode)
-    layout.setNight(nightMode)
-    scene.environmentIntensity = nightMode ? 0.14 : 0.48
+    markActive()
+    if (!frameCounter || reducedMotion.matches) {
+      nightProgress = Number(nightMode)
+      applyLighting()
+    }
     renderer.shadowMap.needsUpdate = true
+  }
+
+  function applyLighting() {
+    const blend = THREE.MathUtils.smoothstep(nightProgress, 0, 1)
+    saigon.setNight(blend)
+    layout.setNight(blend)
+    scene.environmentIntensity = THREE.MathUtils.lerp(0.48, 0.14, blend)
   }
 
   function setGraphics(settings) {
@@ -975,6 +994,7 @@ export async function mountOffice(container, callbacks) {
     renderPixelRatio: renderer.getPixelRatio(),
     fpsLimit: graphics.fps,
     nightMode,
+    nightProgress,
     idleThrottled,
     reducedMotion: reducedMotion.matches,
     fps: measuredFps,

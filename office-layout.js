@@ -2636,10 +2636,12 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   mezzWash.rotation.x = -Math.PI / 2
   mezzWash.visible = false
   let officeNight = false
+  let nightBlend = 0
   let hasShadowMap = true
   let allowDust = true
   let solarMinute = -1
   let daylightStrength = 1
+  let afternoonWarmth = 0
   let lastShadowRefresh = -Infinity
 
   function updateSun(timestamp) {
@@ -2655,13 +2657,21 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     sunlightDirection.set(direction.east, direction.up, -direction.north)
     sun.position.copy(sun.target.position).addScaledVector(sunlightDirection, 23)
     daylightStrength = 0.6 + 0.55 * direction.up
+    afternoonWarmth = THREE.MathUtils.smoothstep(-direction.east, 0.15, 0.95)
+    updateIndirectLight()
     sun.color.setHex(0xffbc79).lerp(new THREE.Color(0xfff1d7), direction.up)
     updateDirectLight()
     return !officeNight
   }
 
+  function updateSunIntensity() {
+    sun.intensity = THREE.MathUtils.lerp(daylightStrength * (hasShadowMap ? 2.72 : 1.68), 0.11, nightBlend)
+    daylightWash.material.opacity = mezzMaterial.opacity = 0.18 * (1 - nightBlend)
+    dust.material.opacity = 0.45 * (1 - nightBlend)
+  }
+
   function updateDirectLight() {
-    sun.intensity = officeNight ? 0.11 : daylightStrength * (hasShadowMap ? 2.72 : 1.68)
+    updateSunIntensity()
     daylightWash.visible = !officeNight && !hasShadowMap
     mezzWash.visible = false
     updateMeetingLight()
@@ -2876,33 +2886,53 @@ export function buildOfficeLayout(scene, assets, surfaces) {
 
   let ceilingOn = true
   function updateTableWash() {
-    tableWash.visible = officeNight ? ceilingOn : daylightWash.visible
-    tableWash.material.map = officeNight ? pendantLight.texture : tableLight
-    tableWash.material.opacity = officeNight ? 0.16 : 0.23
+    const pendant = nightBlend > 0.5
+    tableWash.visible = pendant ? ceilingOn : daylightWash.visible
+    tableWash.material.map = pendant ? pendantLight.texture : tableLight
+    tableWash.material.opacity = pendant ? 0.16 * (2 * nightBlend - 1) : 0.23 * (1 - 2 * nightBlend)
+  }
+  const nightColor = new THREE.Color()
+  function tint(color, day, night) {
+    color.setHex(day).lerp(nightColor.setHex(night), nightBlend)
   }
   function updateCeiling() {
     updateTableWash()
-    const night = officeNight
+    const mix = THREE.MathUtils.lerp
     lightSwitch.label = ceilingOn ? 'Tắt đèn trần' : 'Bật đèn trần'
     rocker.rotation.x = ceilingOn ? 0.12 : -0.12
     switchIndicator.color.setHex(ceilingOn ? 0x59e3c5 : 0xffb456)
-    surfaces.ceiling.emissiveIntensity = ceilingOn ? (night ? 0.14 : 0.22) : 0.025
-    ceilingDiffuser.color.setHex(ceilingOn ? (night ? 0xffdda9 : 0xfff1d7) : (night ? 0x42474d : 0x91918c))
-    hemi.intensity = ceilingOn ? (night ? 0.67 : 0.91) : (night ? 0.24 : 0.68)
-    fillLight.intensity = ceilingOn ? (night ? 1.28 : 0.57) : 0.09
-    bounceLight.intensity = ceilingOn ? (night ? 0.32 : 0.35) : 0.12
-    directorArea.intensity = ceilingOn ? (night ? 4.2 : 2.2) : 0
-    pantryArea.intensity = ceilingOn ? (night ? 2.6 : 1.5) : 0
+    surfaces.ceiling.emissiveIntensity = ceilingOn ? mix(0.22, 0.14, nightBlend) : 0.025
+    if (ceilingOn) tint(ceilingDiffuser.color, 0xfff1d7, 0xffdda9)
+    else tint(ceilingDiffuser.color, 0x91918c, 0x42474d)
+    hemi.intensity = ceilingOn ? mix(0.91, 0.67, nightBlend) : mix(0.68, 0.24, nightBlend)
+    fillLight.intensity = ceilingOn ? mix(0.57, 1.28, nightBlend) : 0.09
+    bounceLight.intensity = ceilingOn ? mix(0.35, 0.32, nightBlend) : 0.12
+    directorArea.intensity = ceilingOn ? mix(2.2, 4.2, nightBlend) : 0
+    pantryArea.intensity = ceilingOn ? mix(1.5, 2.6, nightBlend) : 0
   }
 
-  function setNight(night) {
-    officeNight = night
+  function updateIndirectLight() {
+    // The west wall blocks direct afternoon sun. Warm the indirect light only.
+    const warmth = afternoonWarmth * (1 - nightBlend)
+    tint(hemi.color, 0xf2f7ff, 0xd2dcf8)
+    hemi.color.lerp(nightColor.setHex(0xffdab0), warmth)
+    tint(fillLight.color, 0xfff1dc, 0xffdfb4)
+    fillLight.color.lerp(nightColor.setHex(0xffbd79), warmth)
+    tint(windowArea.color, 0xdff0ff, 0x6c8cc2)
+    windowArea.color.lerp(nightColor.setHex(0xffdfbd), warmth)
+    windowArea.intensity = THREE.MathUtils.lerp(1.58 + 0.65 * sunlightDirection.y, 0.68, nightBlend)
+  }
+
+  function setNight(value) {
+    nightBlend = Number(value)
+    const dark = nightBlend === 1
+    // Only rebuild the baked floor light and dust when entering/leaving full night.
+    if (dark !== officeNight) {
+      officeNight = dark
+      updateDirectLight()
+    } else updateSunIntensity()
     updateCeiling()
-    hemi.color.setHex(night ? 0xd2dcf8 : 0xf2f7ff)
-    updateDirectLight()
-    fillLight.color.setHex(night ? 0xffdfb4 : 0xfff1dc)
-    windowArea.color.setHex(night ? 0x6c8cc2 : 0xdff0ff)
-    windowArea.intensity = night ? 0.68 : 1.58
+    updateIndirectLight()
   }
 
   updateDirectorName('')

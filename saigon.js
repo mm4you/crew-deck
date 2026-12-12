@@ -172,7 +172,9 @@ function makeRiver(city, sunlightDirection, skyMode) {
   flat.position.set(0, RIVER, -340)
   city.add(flat)
   let reflective
-  let night = false
+  const darkWater = new THREE.Color(0x112737)
+  const moonlight = new THREE.Color(0x264480)
+  let night = 0
   let secondsNow = 0
   let reflectedAt = -Infinity
   let updatingShadows = false
@@ -180,11 +182,11 @@ function makeRiver(city, sunlightDirection, skyMode) {
   function setNight(value) {
     if (night !== value) reflectedAt = -Infinity
     night = value
-    surface.color.setHex(night ? 0x112737 : 0x4f7174)
+    surface.color.setHex(0x4f7174).lerp(darkWater, night)
     waves.color.copy(surface.color)
     if (reflective) {
       reflective.material.uniforms.waterColor.value.copy(surface.color)
-      reflective.material.uniforms.sunColor.value.setHex(night ? 0x264480 : 0xc8dde6)
+      reflective.material.uniforms.sunColor.value.setHex(0xc8dde6).lerp(moonlight, night)
     }
   }
 
@@ -751,17 +753,18 @@ export function buildSaigon(scene, sunlightDirection) {
     frame,
     setWaterMode: river.setMode,
     invalidateReflection: river.invalidateReflection,
-    setNight(night) {
-      skyMode.value = Number(night)
-      scene.fog.color.copy(night ? nightfall : daylight)
+    setNight(value) {
+      const night = Number(value)
+      skyMode.value = night
+      scene.fog.color.copy(daylight).lerp(nightfall, night)
       river.setNight(night)
-      for (const [surface, color] of surfaces) surface.color.copy(color).multiplyScalar(night ? 0.2 : 0.88)
-      lamps.emissiveIntensity = night ? 3.5 : 0
-      tailLampMat.emissiveIntensity = night ? 2.4 : 0
-      beaconMat.emissiveIntensity = night ? 3.2 : 0
-      concrete.emissiveIntensity = night ? 0.48 : 0
-      cable.emissiveIntensity = night ? 0.58 : 0
-      for (const f of walls) f.emissiveIntensity = night ? 1.35 : 0
+      for (const [surface, color] of surfaces) surface.color.copy(color).multiplyScalar(THREE.MathUtils.lerp(0.88, 0.2, night))
+      lamps.emissiveIntensity = 3.5 * night
+      tailLampMat.emissiveIntensity = 2.4 * night
+      beaconMat.emissiveIntensity = 3.2 * night
+      concrete.emissiveIntensity = 0.48 * night
+      cable.emissiveIntensity = 0.58 * night
+      for (const f of walls) f.emissiveIntensity = 1.35 * night
     },
   }
 }
