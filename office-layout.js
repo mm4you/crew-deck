@@ -547,7 +547,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   root.add(stairWalkRamp)
   walkSurfaces.push(stairWalkRamp)
 
-  // Architectural details: South wall walnut feature panels + CrewDeck sign + Ceiling acoustic oak baffles
+  // Architectural details: south wall walnut feature panels and CrewDeck sign.
   for (const sx of [-2.9, 2.9]) {
     addBox(root, surfaces.walnut, sx, 1.6, front - 0.05, 1.35, 3.1, 0.05, 0.01, false)
   }
@@ -555,35 +555,74 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   drawEntranceSign('CrewDeck')
   // Baseboard trims along walls
   addBox(root, surfaces.frame, left + 0.02, 0.06, cz, 0.04, 0.12, depth, 0, false)
-  // Double-height acoustic oak ceiling baffles
-  const baffleInst = new THREE.InstancedMesh(geo.box(4.8, 0.14, 0.06), surfaces.lightWood, 6)
-  for (let i = 0; i < 6; i++) {
-    tmpObj.position.set(3.4, roofY - 0.12, -5.8 + i * 2.9)
-    tmpObj.updateMatrix()
-    baffleInst.setMatrixAt(i, tmpObj.matrix)
-  }
-  root.add(baffleInst)
   // Block walking directly under stair waist from side
   blockWalk(-6.45, -4.55, 4.3, 6.4, 0)
 
-  // Instanced Ceiling Linear Lights (Double-height + Mezzanine underside)
-  const ceilingLights = []
-  for (const lz of [-5.0, -0.5, 4.2, 8.2]) {
-    ceilingLights.push([3.5, roofY - 0.04, lz, 7.6])
-    if (lz > 4.5) ceilingLights.push([-6.5, roofY - 0.04, lz, 7.2])
+  const acousticFelt = new THREE.MeshStandardMaterial({ color: 0x666e62, roughness: 0.97 })
+  const acousticFabric = new THREE.MeshStandardMaterial({ color: 0xaaa79a, roughness: 0.98 })
+  const ceilingDiffuser = new THREE.MeshBasicMaterial({ color: 0xfff1d7, toneMapped: false })
+  const ceilingUnit = geo.box(1, 1, 1)
+  const ceilingDetails = new THREE.Group()
+  ceilingDetails.name = 'ceiling-fine-details'
+  root.add(ceilingDetails)
+
+  function buildCeilingBay(cx, top, cz, width, depth, slatted) {
+    const bay = new THREE.Group()
+    bay.name = 'acoustic-ceiling-bay'
+    bay.position.set(cx, top, cz)
+    root.add(bay)
+    const batches = new Map()
+    function box(material, name, x, y, z, w, h, d) {
+      if (!batches.has(material)) batches.set(material, { name, boxes: [] })
+      batches.get(material).boxes.push([x, y, z, w, h, d])
+    }
+    const faceY = top > 5 ? -0.268 : -0.185
+    box(surfaces.graphite, 'ceiling-frame', 0, faceY / 2, 0, width, -faceY, depth)
+    box(slatted ? acousticFelt : acousticFabric, 'ceiling-acoustic-infill', 0, faceY + 0.017, 0, width - 0.102, 0.052, depth - 0.102)
+
+    if (slatted) {
+      for (let i = 1; i <= 5; i++) {
+        for (const side of [-1, 1]) {
+          const z = side * (0.22 + (i - 1) * (depth / 2 - 0.43) / 4)
+          box(surfaces.lightWood, 'ceiling-oak-slats', 0, faceY - 0.027, z, width - 0.28, 0.070, 0.085)
+        }
+      }
+    } else {
+      for (const x of [-width / 3, -width / 6, width / 6, width / 3]) {
+        box(surfaces.graphite, 'ceiling-fabric-joints', x, faceY - 0.011, 0, 0.014, 0.010, depth - 0.12)
+      }
+    }
+
+    const lightLength = width * 0.34
+    for (const x of [-width * 0.237, width * 0.237]) {
+      box(surfaces.graphite, 'ceiling-luminaire-housing', x, faceY - 0.041, 0, lightLength, 0.063, 0.178)
+      box(ceilingDiffuser, 'ceiling-luminaire-diffusers', x, faceY - 0.070, 0, lightLength - 0.10, 0.013, 0.115)
+    }
+    // At the center gap the visible grille sits below the acoustic infill.
+    box(surfaces.graphite, 'ceiling-air-register', 0, faceY - 0.018, 0, width * 0.101, 0.036, 0.226)
+    for (let i = -3; i <= 3; i++) {
+      box(surfaces.chrome, 'ceiling-air-vanes', 0, faceY - 0.038, i * 0.026, width * 0.080, 0.009, 0.009)
+    }
+    for (const [material, { name, boxes }] of batches) {
+      const batch = new THREE.InstancedMesh(ceilingUnit, material, boxes.length)
+      batch.name = name
+      const matrix = new THREE.Matrix4()
+      for (const [i, [x, y, z, w, h, d]] of boxes.entries()) {
+        matrix.makeScale(w, h, d).setPosition(x, y, z)
+        batch.setMatrixAt(i, matrix)
+      }
+      if (name === 'ceiling-air-vanes') {
+        batch.position.copy(bay.position)
+        ceilingDetails.add(batch)
+      } else bay.add(batch)
+    }
   }
-  // Under-mezzanine lights
-  for (const lz of [-5.2, -1.6, 2.0]) {
-    ceilingLights.push([-8.4, upperY - 0.2, lz, 7.2])
-  }
-  // Director mezzanine upper lights
-  for (const lz of [-4.8, -0.8]) {
-    ceilingLights.push([-8.2, roofY - 0.04, lz, 6.8])
-  }
-  for (const [lx, ly, lz, len] of ceilingLights) {
-    addBox(root, surfaces.graphite, lx, ly, lz, len + 0.06, 0.08, 0.07, 0.008, false)
-    addBox(root, surfaces.lightStrip, lx, ly - 0.045, lz, len, 0.014, 0.036, 0, false)
-  }
+
+  for (const z of [-5.6, -1.15, 3.30, 7.75]) buildCeilingBay(3.98, roofY - 0.025, z, 7.25, 2.86, true)
+  buildCeilingBay(-5.70, roofY - 0.025, 7.78, 6.25, 2.17, true)
+  for (const z of [-5.65, -2.65]) buildCeilingBay(-10.16, upperY - 0.18, z, 5.50, 2.29, false)
+  buildCeilingBay(-8.70, upperY - 0.18, 1.36, 6.05, 2.57, false)
+  for (const z of [-5.27, -0.89]) buildCeilingBay(-8.65, roofY - 0.025, z, 7.0, 2.61, false)
 
   // ================= 3. CENTRAL LED BOARD (NORTH PROMENADE) =================
   const ledWall = new THREE.Group()
@@ -1980,6 +2019,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
 
   function setNight(night) {
     surfaces.ceiling.emissiveIntensity = night ? 0.14 : 0.22
+    ceilingDiffuser.color.setHex(night ? 0xffdda9 : 0xfff1d7)
     hemi.intensity = night ? 0.68 : 1.15
     hemi.color.setHex(night ? 0xd2dcf8 : 0xf2f7ff)
     sun.intensity = night ? 0.16 : 2.45
@@ -2024,6 +2064,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     setNight,
     setGraphics(quality, shadowSize) {
       for (const details of deskDetails) details.visible = quality !== 'performance'
+      ceilingDetails.visible = quality !== 'performance'
       windowArea.visible = quality !== 'performance'
       directorArea.visible = pantryArea.visible = quality === 'high'
       if (sun.shadow.mapSize.x === shadowSize) return

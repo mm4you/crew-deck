@@ -323,11 +323,34 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
     await document.fonts.ready
     const camera = new T.PerspectiveCamera(54, 1120 / 720, 0.05, 60)
     const shots = {}
+    const renderStats = {}
     function capture(name, position, aim) {
       camera.position.set(...position)
       camera.lookAt(...aim)
       renderer.render(scene, camera)
       shots[name] = renderer.domElement.toDataURL('image/png').split(',')[1]
+      renderStats[name] = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }
+    }
+    if (roomPreview === 'ceiling') {
+      const views = {
+        entrance: [[0, 1.83, 9.27], [1.25, 5.40, 2.90]],
+        agents: [[5.5, 1.78, 4.06], [3.45, 6.55, -2.87]],
+        meeting: [[-7.30, 1.76, -2.17], [-10.0, 3.23, -5.16]],
+        director: [[-5.21, 5.23, 0.97], [-8.90, 6.97, -3.46]],
+      }
+      const bays = layout.root.getObjectsByProperty('name', 'acoustic-ceiling-bay')
+      const grilleDetail = layout.root.getObjectByName('ceiling-fine-details')
+      const total = name => bays.flatMap(bay => bay.getObjectsByProperty('name', name)).reduce((sum, mesh) => sum + mesh.count, 0)
+      const diffuser = bays[0]?.getObjectByName('ceiling-luminaire-diffusers')?.material
+      const dayColor = diffuser?.color.getHexString()
+      for (const [name, [position, aim]] of Object.entries(views)) capture(name, position, aim)
+      layout.setNight(true)
+      const nightColor = diffuser?.color.getHexString()
+      capture('night', ...views.agents)
+      renderer.shadowMap.enabled = false
+      layout.setGraphics('performance', 0)
+      capture('low', ...views.agents)
+      return { shots, results: { ...renderStats, fixtures: { bays: bays.length, diffusers: total('ceiling-luminaire-diffusers'), grilles: grilleDetail?.children.length ?? 0, vanesHiddenOnLow: grilleDetail?.visible === false, dayColor, nightColor } } }
     }
     if (roomPreview === 'lounge') {
       layout.updateAmbientScreens(0, false, false)
@@ -1902,7 +1925,7 @@ try {
   const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const verifyStairs = prefix === 'office-stairs'
   const verifyChairs = /^work-chairs-(before|after)$/.test(prefix)
-  const roomPreview = /^(meeting|pantry|lounge)-(before|after)$/.exec(prefix)?.[1] || ''
+  const roomPreview = /^(meeting|pantry|lounge|ceiling)-(before|after)$/.exec(prefix)?.[1] || ''
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
@@ -2000,6 +2023,12 @@ try {
   if (verifyChairs || roomPreview) {
     if (prefix === 'lounge-after' && Object.values(preview.results.shoeClearance).some(sole => Math.abs(sole - 0.018) > 0.010)) {
       throw new Error(`A seated avatar's sole misses the lounge rug: ${JSON.stringify(preview.results.shoeClearance)}`)
+    }
+    if (prefix === 'ceiling-after') {
+      const { bays, diffusers, grilles, vanesHiddenOnLow, dayColor, nightColor } = preview.results.fixtures
+      if (!bays || diffusers !== bays * 2 || grilles !== bays || !vanesHiddenOnLow || dayColor === nightColor) {
+        throw new Error(`Ceiling fixtures failed: ${JSON.stringify(preview.results.fixtures)}`)
+      }
     }
     for (const [name, data] of Object.entries(preview.shots)) await writeFile(new URL(`${prefix}-${name}.png`, output), Buffer.from(data, 'base64'))
     await writeFile(new URL(`verify-${prefix}.json`, output), JSON.stringify(preview.results, null, 2) + '\n')
