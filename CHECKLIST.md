@@ -122,7 +122,8 @@ Giám đốc là robot đen-vàng bóng · agent là người xanh ngọc trơn 
   - Đã mở xem ảnh góc chéo và góc ngang của cả năm tư thế trên Tauri/WebView2. Thu mép đệm sofa để hai cẳng chân ở phía trước đệm khi ngả người xem TV. Kiểm tra rời hai sofa bằng phím E, WASD và nhấp sàn đạt 6/6.
   - Bằng chứng `renders/final-pose-{work,game,nap,movie,coffee}.png`, các ảnh `-side.png` tương ứng và `renders/verify-seat-exit.json`. Kiểm lại tư thế xem phim khi đổi mẫu sofa ở C18.
 - [ ] **B5. Chuyển tiếp** đứng → ngồi → đứng, đi tới ghế rồi quay lưng ngồi xuống, đẩy ghế nhẹ; không teleport.
-  - Giám đốc đã có chuyển động tới ghế, quay người, ngồi và đứng dậy. Đã mở xem `renders/b5-seat-transitions.jpg`. Kiểm rời hai sofa bằng E, WASD và nhấp sàn đạt 6/6 trong `renders/verify-seat-exit.json`. Còn kiểm động tác đẩy ghế trong cảnh thật, lối tiếp cận từ nhiều hướng và chuyển động ngồi/đứng của agent.
+  - Giám đốc đã có chuyển động tới ghế, quay người, ngồi và đứng dậy. Đã mở xem `renders/b5-seat-transitions.jpg`. Kiểm rời hai sofa bằng E, WASD và nhấp sàn đạt 6/6 trong `renders/verify-seat-exit.json`.
+  - Agent đã kiểm bốn chặng giữa bàn làm việc, sofa và ghế gaming trên WebView2. Mỗi chặng có pha đứng dậy và ngồi xuống, ghế dịch khoảng 7,5 cm rồi về vị trí ban đầu. Đã mở xem `renders/b5-agent-seat-review.jpg`; kết quả đo trong `renders/verify-agent-seat.json`. Còn kiểm đường giám đốc tiếp cận ghế từ nhiều hướng và các ghế còn lại.
 - [ ] **B6. Đi theo lối, tránh nội thất.** Chạy 20 lộ trình ngẫu nhiên giữa bàn–pantry–sofa–góc game; không xuyên bàn/ghế/tường/kính; không kẹt.
 - [ ] **B7. Hoạt động lúc rảnh** (pha cà phê, ngủ gục, xem phim, chơi game) chọn ngẫu nhiên, thời lượng/thời điểm lệch nhau giữa các agent, không đồng bộ như robot.
 - [ ] **B8. Có tín hiệu việc mới** → kết thúc hoạt động đang dở (đứng dậy, đặt ly xuống…), đi về bàn, ngồi, gõ phím; đèn bàn/màn hình bật.

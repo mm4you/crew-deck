@@ -991,15 +991,15 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   blockWalk(4.4, 5.8, 7.5, 8.3, 0)
 
   const movieSeats = [
-    { pos: vec(4.5, 0, 9.14), rotY: Math.PI },
-    { pos: vec(5.7, 0, 9.14), rotY: Math.PI },
+    { pos: vec(4.5, 0, 9.14), rotY: Math.PI, standPos: vec(4.03, 0, 8.4) },
+    { pos: vec(5.7, 0, 9.14), rotY: Math.PI, standPos: vec(6.18, 0, 8.4) },
   ]
   interactables.push({
     id: 'lounge-sofa',
     type: 'sit',
     seatPos: movieSeats[0].pos.clone(),
     seatRotY: movieSeats[0].rotY,
-    standPos: vec(4.03, 0, 8.4),
+    standPos: movieSeats[0].standPos,
     seatPose: 'sit_movie',
     label: 'Ngồi sofa xem màn hình giải trí',
     pos: vec(5.1, 0, 8.9),
@@ -1017,7 +1017,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   gamePlane.rotation.y = -Math.PI / 2
 
   const gameChair = cloneModel(assets.work, '001-task-chair-mesh', root, 7.45, 0.01, 8.2, Math.PI / 2, 1.02)
-  const gameSeat = { pos: vec(7.45, 0, 8.2), rotY: Math.PI / 2 }
+  const gameSeat = { pos: vec(7.45, 0, 8.2), rotY: Math.PI / 2, standPos: vec(6.7, 0, 8.2), chair: gameChair }
   chairSpots.push({
     id: 'game-chair',
     label: 'Ngồi ở góc trò chơi',

@@ -296,12 +296,12 @@ async function verifyActivityDiff() {
 }
 
 // Use the same furniture, lighting, and character rig as the app, with a fixed clip time and camera.
-async function preparePreview(showAssets, verifySeatExit, riggedModels, workstationPreview = false) {
+async function preparePreview(showAssets, verifySeatExit, riggedModels, workstationPreview = false, verifyAgentSeat = false) {
   const T = await import('three')
   const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js')
   const { RectAreaLightUniformsLib } = await import('three/addons/lights/RectAreaLightUniformsLib.js')
   const { buildOfficeLayout, createSurfaces, loadOfficeAssets } = await import('/office-layout.js')
-  const { createCharacterRig, createDirectorController } = await import('/office-characters.js')
+  const { createCharacterRig, createDirectorController, createAgentManager } = await import('/office-characters.js')
   RectAreaLightUniformsLib.init()
   const renderer = new T.WebGLRenderer({ antialias: true })
   renderer.setSize(1120, 720)
@@ -319,6 +319,72 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
   pmrem.dispose()
   const assets = await loadOfficeAssets(4)
   const layout = buildOfficeLayout(scene, assets, createSurfaces(assets))
+  if (verifyAgentSeat) {
+    const manager = createAgentManager(scene, layout, assets.getAvatar)
+    const station = layout.stations[0]
+    const chairs = [station.chair, layout.gameSeat.chair]
+    const chairPositions = chairs.map(chair => chair.position.clone())
+    const shots = {}
+    const results = []
+    const camera = new T.PerspectiveCamera(40, 1120 / 720, 0.05, 70)
+    const info = { id: 'b5', name: 'Codex', provider: 'codex', status: 'working' }
+    manager.syncAgents([info])
+    await assets.getAvatar({ role: 'codex' })
+    let elapsed = 0
+    function captureSeat(name, position, offset = new T.Vector3(-1.85, 1.42, -1.55)) {
+      camera.position.copy(position).add(offset)
+      camera.lookAt(position.clone().add(new T.Vector3(0, 0.83, 0)))
+      renderer.render(scene, camera)
+      shots[name] = renderer.domElement.toDataURL('image/png').split(',')[1]
+    }
+    function advanceUntil(position, label, capture, choice) {
+      let previous = manager.getAgentStates()[0].pos
+      let maxStep = 0
+      let chairTravel = 0
+      let stood = false
+      let sat = false
+      const originalRandom = Math.random
+      try {
+        Math.random = () => choice
+        for (let frame = 0; frame < 2600; frame++) {
+          elapsed += 0.02
+          manager.step(0.02, elapsed, false)
+          const { pos, sceneActivityLabel } = manager.getAgentStates()[0]
+          maxStep = Math.max(maxStep, pos.distanceTo(previous))
+          for (let i = 0; i < chairs.length; i++) chairTravel = Math.max(chairTravel, chairs[i].position.distanceTo(chairPositions[i]))
+          if (capture === 'sofa' && !shots['desk-rise'] && chairTravel > 0.07) captureSeat('desk-rise', station.seatPos)
+          if (capture === 'game' && !shots['game-lowering'] && chairs[1].position.distanceTo(chairPositions[1]) > 0.07) {
+            captureSeat('game-lowering', layout.gameSeat.pos, new T.Vector3(-1.4, 1.34, -1.9))
+          }
+          previous = pos
+          stood ||= sceneActivityLabel === 'Đang đứng dậy'
+          sat ||= sceneActivityLabel === 'Đang ngồi xuống'
+          if (sceneActivityLabel !== label || pos.distanceTo(position) > 0.035) continue
+          if (!stood || !sat || maxStep > 0.09) throw new Error(`${capture}: ${JSON.stringify({ stood, sat, maxStep })}`)
+          if (chairTravel < 0.07 || chairTravel > 0.076 || chairs.some((chair, i) => !chair.position.equals(chairPositions[i]))) throw new Error(`${capture}: chair travel ${chairTravel}`)
+          for (let settle = 0; settle < 20; settle++) {
+            elapsed += 0.02
+            manager.step(0.02, elapsed, false)
+          }
+          captureSeat(capture, position)
+          results.push({ capture, stood, sat, maxStep, chairTravel })
+          return
+        }
+        throw new Error(`${capture}: never reached seat (${JSON.stringify(manager.getAgentStates()[0].pos.toArray())})`)
+      } finally {
+        Math.random = originalRandom
+      }
+    }
+    manager.syncAgents([{ ...info, status: 'idle' }])
+    advanceUntil(layout.movieSeats[0].pos, 'Đang xem phim ở khu thư giãn', 'sofa', 0.6)
+    manager.syncAgents([info])
+    advanceUntil(station.seatPos, 'Đang làm việc tại bàn', 'desk', 0.6)
+    manager.syncAgents([{ ...info, status: 'idle' }])
+    advanceUntil(layout.gameSeat.pos, 'Đang chơi ở góc trò chơi', 'game', 0.99)
+    manager.syncAgents([info])
+    advanceUntil(station.seatPos, 'Đang làm việc tại bàn', 'desk-after-game', 0.99)
+    return { results, shots }
+  }
   if (workstationPreview) {
     document.body.replaceChildren(renderer.domElement)
     const camera = new T.PerspectiveCamera(44, 1120 / 720, 0.05, 180)
@@ -1180,6 +1246,7 @@ try {
   }
   const showAssets = prefix === 'source'
   const verifySeatExit = prefix === 'seat-exit'
+  const verifyAgentSeat = prefix === 'agent-seat'
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {
@@ -1273,16 +1340,16 @@ try {
       console.log(filename)
     }
   }
-  const preview = officeViews || verifyNavigation ? null : await evaluate(`(${preparePreview})(${showAssets}, ${verifySeatExit}, ${JSON.stringify(riggedModels)})`)
-  if (verifySeatExit) {
+  const preview = officeViews || verifyNavigation ? null : await evaluate(`(${preparePreview})(${showAssets}, ${verifySeatExit}, ${JSON.stringify(riggedModels)}, false, ${verifyAgentSeat})`)
+  if (verifySeatExit || verifyAgentSeat) {
     const report = JSON.stringify(preview.results, null, 2) + '\n'
     for (const [name, data] of Object.entries(preview.shots)) {
-      await writeFile(new URL(`b5-seat-${name}.png`, output), Buffer.from(data, 'base64'))
+      await writeFile(new URL(`b5-${verifyAgentSeat ? 'agent' : 'seat'}-${name}.png`, output), Buffer.from(data, 'base64'))
     }
-    await writeFile(new URL('verify-seat-exit.json', output), report)
+    await writeFile(new URL(`verify-${prefix}.json`, output), report)
     console.log(report)
   }
-  const poses = verifySeatExit || officeViews || verifyNavigation ? [] : riggedModels.length ? ['idle', 'walk', 'sit_desk'] : showAssets ? ['walk'] : ['work', 'game', 'nap', 'movie', 'coffee', 'walk']
+  const poses = verifySeatExit || verifyAgentSeat || officeViews || verifyNavigation ? [] : riggedModels.length ? ['idle', 'walk', 'sit_desk'] : showAssets ? ['walk'] : ['work', 'game', 'nap', 'movie', 'coffee', 'walk']
   for (const name of poses) {
     for (const side of [false, true]) {
       await evaluate(`renderCharacterPreview(${JSON.stringify(name)}, ${side})`)

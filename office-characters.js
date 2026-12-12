@@ -541,6 +541,40 @@ function dampAngle(current, target, rate, dt) {
   return current + diff * (1 - Math.exp(-Math.max(0, dt) * rate))
 }
 
+function createSeatMotion(rig, seat, from, to, sitting) {
+  const angle = seat.rotY - rig.root.rotation.y
+  const turn = Math.atan2(Math.sin(angle), Math.cos(angle))
+  return {
+    seat, from: from.clone(), to: to.clone(), sitting, time: 0,
+    initialYaw: rig.root.rotation.y,
+    turn, turnTime: sitting ? Math.abs(turn) / 7 : 0,
+    slideTime: Math.max(0.62, from.distanceTo(to) / 1.3),
+    chairOrigin: seat.chair?.position.clone(),
+  }
+}
+
+function advanceSeatMotion(rig, pos, motion, dt, elapsed) {
+  const { seat, from, to, sitting, turnTime, slideTime, chairOrigin } = motion
+  motion.time += dt
+  const turn = THREE.MathUtils.smoothstep(motion.time, 0, Math.max(turnTime, 0.001))
+  const slide = THREE.MathUtils.smoothstep(motion.time - turnTime, 0, slideTime)
+  rig.root.rotation.y = motion.initialYaw + motion.turn * turn
+  if (slide >= 1) pos.copy(to)
+  else pos.lerpVectors(from, to, slide)
+  if (chairOrigin) {
+    const travel = Math.sin(slide * Math.PI) * 0.075
+    seat.chair.position.set(chairOrigin.x - Math.sin(seat.rotY) * travel, chairOrigin.y, chairOrigin.z - Math.cos(seat.rotY) * travel)
+  }
+  rig.root.position.copy(pos)
+  const lowering = motion.time > turnTime + slideTime * 0.18
+  rig.applyPose(sitting === lowering ? seat.pose || 'sit_idle' : 'stand', elapsed, dt)
+  return slide >= 1
+}
+
+function resetSeatChair(motion) {
+  if (motion?.chairOrigin) motion.seat.chair.position.copy(motion.chairOrigin)
+}
+
 export function createDirectorController(scene, layout, getAvatar) {
   const rig = createCharacterRig('director', getAvatar)
   scene.add(rig.root)
@@ -761,43 +795,20 @@ export function createDirectorController(scene, layout, getAvatar) {
   }
 
   function cancelSeatMotion() {
-    const motion = state.seatMotion
-    if (motion?.chairOrigin) motion.seat.chair.position.copy(motion.chairOrigin)
+    resetSeatChair(state.seatMotion)
     state.seatMotion = null
     state.seatApproach = null
   }
 
   function startSeatMotion(seat, from, to, sitting) {
-    const angle = seat.rotY - rig.root.rotation.y
-    const turn = Math.atan2(Math.sin(angle), Math.cos(angle))
-    state.seatMotion = {
-      seat, from: from.clone(), to: to.clone(), sitting, time: 0,
-      initialYaw: rig.root.rotation.y,
-      turn, turnTime: sitting ? Math.abs(turn) / 7 : 0,
-      slideTime: Math.max(0.62, from.distanceTo(to) / 1.3),
-      chairOrigin: seat.chair?.position.clone(),
-    }
+    state.seatMotion = createSeatMotion(rig, seat, from, to, sitting)
     state.vel.set(0, 0, 0)
     state.speed = 0
   }
 
   function stepSeatMotion(dt, elapsed) {
-    const motion = state.seatMotion
-    const { seat, from, to, sitting, turnTime, slideTime, chairOrigin } = motion
-    motion.time += dt
-    const turn = THREE.MathUtils.smoothstep(motion.time, 0, Math.max(turnTime, 0.001))
-    const slide = THREE.MathUtils.smoothstep(motion.time - turnTime, 0, slideTime)
-    rig.root.rotation.y = motion.initialYaw + motion.turn * turn
-    if (slide >= 1) state.pos.copy(to)
-    else state.pos.lerpVectors(from, to, slide)
-    if (chairOrigin) {
-      const travel = Math.sin(slide * Math.PI) * 0.075
-      seat.chair.position.set(chairOrigin.x - Math.sin(seat.rotY) * travel, chairOrigin.y, chairOrigin.z - Math.cos(seat.rotY) * travel)
-    }
-    rig.root.position.copy(state.pos)
-    const lowering = motion.time > turnTime + slideTime * 0.18
-    rig.applyPose(sitting === lowering ? seat.pose || 'sit_idle' : 'stand', elapsed, dt)
-    if (slide < 1) return
+    if (!advanceSeatMotion(rig, state.pos, state.seatMotion, dt, elapsed)) return
+    const { seat, sitting } = state.seatMotion
     state.sitSpot = sitting ? seat : null
     cancelSeatMotion()
   }
@@ -859,14 +870,32 @@ export function createAgentManager(scene, layout, getAvatar) {
     movie1: null,
     game: null,
   }
+  const leisureSeats = { movie0: layout.movieSeats[0], movie1: layout.movieSeats[1], game: layout.gameSeat }
 
-  function releaseClaims(agentId) {
+  function releaseClaims(agentId, occupiedSeat = null) {
     for (const k of Object.keys(leisureClaims)) {
-      if (leisureClaims[k] === agentId) leisureClaims[k] = null
+      if (leisureClaims[k] === agentId && leisureSeats[k] !== occupiedSeat) leisureClaims[k] = null
     }
   }
 
-  function pickLeisure(agentId, prevMode) {
+  function releaseSeat(agentId, seat) {
+    for (const [key, target] of Object.entries(leisureSeats)) {
+      if (target === seat && leisureClaims[key] === agentId) leisureClaims[key] = null
+    }
+  }
+
+  function routeAgent(entry, destination, seat = null) {
+    entry.nextSeat = seat
+    if (seat && entry.sitSpot === seat && !entry.seatMotion) {
+      entry.path = []
+      return
+    }
+    const from = entry.seatMotion?.seat.standPos || entry.sitSpot?.standPos || entry.pos
+    entry.path = from.distanceTo(destination) <= 0.12
+      ? [] : shortestPath(layout.waypoints, layout.edges, from, destination)
+  }
+
+  function pickLeisure(agentId, prevMode, occupiedSeat) {
     const choices = []
     if (!leisureClaims.coffee) choices.push('coffee')
     choices.push('nap')
@@ -876,7 +905,7 @@ export function createAgentManager(scene, layout, getAvatar) {
     const pool = filtered.length ? filtered : choices
     const pick = pool[Math.floor(Math.random() * pool.length)] || 'nap'
 
-    releaseClaims(agentId)
+    releaseClaims(agentId, occupiedSeat)
     if (pick === 'coffee') {
       leisureClaims.coffee = agentId
       return { activity: 'coffee', targetPos: layout.coffeeSpot.agentWaitPos, targetRotY: layout.coffeeSpot.agentWaitRotY }
@@ -884,14 +913,14 @@ export function createAgentManager(scene, layout, getAvatar) {
     if (pick === 'movie') {
       if (!leisureClaims.movie0) {
         leisureClaims.movie0 = agentId
-        return { activity: 'movie', targetPos: layout.movieSeats[0].pos, targetRotY: layout.movieSeats[0].rotY }
+        return { activity: 'movie', seat: layout.movieSeats[0] }
       }
       leisureClaims.movie1 = agentId
-      return { activity: 'movie', targetPos: layout.movieSeats[1].pos, targetRotY: layout.movieSeats[1].rotY }
+      return { activity: 'movie', seat: layout.movieSeats[1] }
     }
     if (pick === 'game') {
       leisureClaims.game = agentId
-      return { activity: 'game', targetPos: layout.gameSeat.pos, targetRotY: layout.gameSeat.rotY }
+      return { activity: 'game', seat: layout.gameSeat }
     }
     return { activity: 'nap', targetPos: null, targetRotY: null }
   }
@@ -900,6 +929,7 @@ export function createAgentManager(scene, layout, getAvatar) {
     const activeIds = new Set(agentList.map(a => a.id))
     for (const [id, item] of agents.entries()) {
       if (!activeIds.has(id)) {
+        resetSeatChair(item.seatMotion)
         releaseClaims(id)
         item.rig.dispose()
         scene.remove(item.rig.root)
@@ -919,6 +949,7 @@ export function createAgentManager(scene, layout, getAvatar) {
         if (stationIdx < 0) stationIdx = orderIdx % layout.stations.length
         usedSeats.add(stationIdx)
         const station = layout.stations[stationIdx]
+        const deskSeat = { pos: station.seatPos, rotY: station.seatRotY, standPos: station.approachPos, chair: station.chair }
         const rig = createCharacterRig(info.provider || 'custom', getAvatar, info.model, appearance)
         rig.root.position.copy(station.seatPos)
         rig.root.rotation.y = station.seatRotY
@@ -935,6 +966,10 @@ export function createAgentManager(scene, layout, getAvatar) {
           velZ: 0,
           speed: 0,
           path: [],
+          deskSeat,
+          sitSpot: deskSeat,
+          nextSeat: deskSeat,
+          seatMotion: null,
           activity: 'work',
           leisureTimer: 3 + (orderIdx % 4) * 2.2,
           seed: (orderIdx + 1) * 1.37,
@@ -950,14 +985,9 @@ export function createAgentManager(scene, layout, getAvatar) {
       entry.station.updateScreen({ ...info, accentColor: appearance?.accent?.hex || '' })
 
       if (info.status === 'working' && (prevStatus !== 'working' || entry.activity !== 'work')) {
-        releaseClaims(info.id)
+        releaseClaims(info.id, entry.motionSeat || entry.sitSpot)
         entry.activity = 'work'
-        if (entry.pos.distanceTo(entry.station.seatPos) > 0.35) {
-          entry.path = shortestPath(layout.waypoints, layout.edges, entry.pos, entry.station.approachPos)
-          entry.path.push(entry.station.seatPos.clone())
-        } else {
-          entry.path = []
-        }
+        routeAgent(entry, entry.station.approachPos, entry.deskSeat)
       }
     })
 
@@ -977,6 +1007,9 @@ export function createAgentManager(scene, layout, getAvatar) {
 
       if (reduceMotion) {
         if (entry.activity !== 'still') {
+          resetSeatChair(entry.seatMotion)
+          entry.seatMotion = null
+          entry.sitSpot = entry.nextSeat = entry.deskSeat
           releaseClaims(entry.id)
           entry.activity = 'still'
           entry.path.length = 0
@@ -991,32 +1024,49 @@ export function createAgentManager(scene, layout, getAvatar) {
 
       if (status === 'idle') {
         entry.leisureTimer -= dt
-        if (entry.leisureTimer <= 0 && !entry.path.length) {
-          const picked = pickLeisure(entry.id, entry.activity)
+        if (entry.leisureTimer <= 0 && !entry.path.length && !entry.seatMotion) {
+          const picked = pickLeisure(entry.id, entry.activity, entry.sitSpot)
           entry.activity = picked.activity
           entry.leisureTimer = 14 + Math.random() * 10
-          if (picked.targetPos) {
-            entry.path = shortestPath(layout.waypoints, layout.edges, entry.pos, picked.targetPos)
-            entry.destRotY = picked.targetRotY
-          } else {
-            if (entry.pos.distanceTo(station.seatPos) > 0.35) {
-              entry.path = shortestPath(layout.waypoints, layout.edges, entry.pos, station.approachPos)
-              entry.path.push(station.seatPos.clone())
-            }
-            entry.destRotY = station.seatRotY
-          }
+          const seat = picked.seat || (picked.activity === 'nap' ? entry.deskSeat : null)
+          routeAgent(entry, seat?.standPos || picked.targetPos, seat)
+          entry.destRotY = picked.targetRotY
         }
       } else if (status === 'working') {
         entry.activity = 'work'
       } else {
         if (entry.activity !== 'standby') {
-          releaseClaims(entry.id)
+          releaseClaims(entry.id, entry.motionSeat || entry.sitSpot)
           entry.activity = 'standby'
-          if (entry.pos.distanceTo(station.seatPos) > 0.35) {
-            entry.path = shortestPath(layout.waypoints, layout.edges, entry.pos, station.approachPos)
-            entry.path.push(station.seatPos.clone())
-          }
+          routeAgent(entry, station.approachPos, entry.deskSeat)
         }
+      }
+
+      const deskPose = status === 'working' ? 'sit_work' : status === 'idle' ? 'sit_nap' : 'sit_idle'
+      const seatPose = seat => seat === entry.deskSeat ? deskPose : seat === layout.gameSeat ? 'sit_game' : 'sit_movie'
+      if (!entry.seatMotion) {
+        if (entry.sitSpot && entry.sitSpot !== entry.nextSeat) {
+          const seat = entry.sitSpot
+          entry.seatMotion = createSeatMotion(rig, { ...seat, pose: entry.seatedPose || seatPose(seat) }, entry.pos, seat.standPos, false)
+          entry.motionSeat = seat
+        } else if (!entry.path.length && !entry.sitSpot && entry.nextSeat) {
+          const seat = entry.nextSeat
+          entry.seatMotion = createSeatMotion(rig, { ...seat, pose: seatPose(seat) }, entry.pos, seat.pos, true)
+          entry.motionSeat = seat
+        }
+      }
+      if (entry.seatMotion) {
+        const motion = entry.seatMotion
+        entry.sceneActivityLabel = motion.sitting ? 'Đang ngồi xuống' : 'Đang đứng dậy'
+        if (advanceSeatMotion(rig, entry.pos, motion, dt, elapsed + entry.seed)) {
+          resetSeatChair(motion)
+          if (!motion.sitting && entry.motionSeat !== entry.nextSeat) releaseSeat(entry.id, entry.motionSeat)
+          entry.sitSpot = motion.sitting ? entry.motionSeat : null
+          entry.seatedPose = motion.sitting ? motion.seat.pose : null
+          entry.seatMotion = null
+          entry.motionSeat = null
+        }
+        continue
       }
 
       if (entry.path.length) {
@@ -1072,6 +1122,12 @@ export function createAgentManager(scene, layout, getAvatar) {
       entry.velX = 0
       entry.velZ = 0
       entry.speed = 0
+      if (!entry.sitSpot && entry.nextSeat) {
+        rig.root.position.copy(entry.pos)
+        rig.applyPose('stand', elapsed + entry.seed, dt)
+        continue
+      }
+      if (entry.sitSpot) entry.seatedPose = seatPose(entry.sitSpot)
       if (status === 'working') {
         rig.root.position.copy(station.seatPos)
         rig.root.rotation.y = dampAngle(rig.root.rotation.y, station.seatRotY, 10, dt)
@@ -1084,12 +1140,12 @@ export function createAgentManager(scene, layout, getAvatar) {
           rig.applyPose('coffee', elapsed + entry.seed, dt)
           entry.sceneActivityLabel = 'Đang pha cà phê tại quầy'
         } else if (entry.activity === 'movie') {
-          rig.root.rotation.y = dampAngle(rig.root.rotation.y, entry.destRotY ?? 0, 10, dt)
+          rig.root.rotation.y = dampAngle(rig.root.rotation.y, entry.sitSpot.rotY, 10, dt)
           rig.applyPose('sit_movie', elapsed + entry.seed, dt)
           entry.sceneActivityLabel = 'Đang xem phim ở khu thư giãn'
         } else if (entry.activity === 'game') {
           gameActive = true
-          rig.root.rotation.y = dampAngle(rig.root.rotation.y, entry.destRotY ?? Math.PI / 2, 10, dt)
+          rig.root.rotation.y = dampAngle(rig.root.rotation.y, entry.sitSpot.rotY, 10, dt)
           rig.applyPose('sit_game', elapsed + entry.seed, dt)
           entry.sceneActivityLabel = 'Đang chơi ở góc trò chơi'
         } else {
@@ -1135,14 +1191,14 @@ export function createAgentManager(scene, layout, getAvatar) {
       speed: a.speed,
       walkScale: a.rig.getWalkTelemetry().walkScale,
       walkRefSpeed: a.rig.getWalkTelemetry().walkRefSpeed,
-      walking: a.path.length > 0,
+      walking: a.path.length > 0 || Boolean(a.seatMotion),
       labelPos: new THREE.Vector3(a.pos.x, 2.04, a.pos.z),
     }))
   }
 
   function hasWalkingAgents() {
     for (const agent of agents.values()) {
-      if (agent.path.length) return true
+      if (agent.path.length || agent.seatMotion) return true
     }
     return false
   }
