@@ -325,7 +325,9 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
     const camera = new T.PerspectiveCamera(42, 1120 / 720, 0.05, 60)
     const closeups = {
       entry: [[1.75, 1.73, 7.75], [2.72, 1.75, OFFICE_BOUNDS.front - 0.1]],
-      director: [[-6.75, 5.35, 3.48], [-6.60, 5.34, 1.56]],
+      'director-landing': [[-5.48, 5.35, 4.02], [-4.30, 5.42, 1.50]],
+      'director-left': [[-6.75, 5.35, 3.57], [-4.87, 5.43, 1.52]],
+      'director-inside': [[-6.10, 5.38, -0.73], [-4.29, 5.42, 1.50]],
     }
     const shots = {}
     for (const [name, [position, aim]] of Object.entries(closeups)) {
@@ -337,6 +339,38 @@ async function preparePreview(showAssets, verifySeatExit, riggedModels, workstat
         shots[`${name}-${night ? 'night' : 'day'}`] = renderer.domElement.toDataURL('image/png').split(',')[1]
       }
     }
+    layout.setNight(false)
+    const desk = layout.interactables.find(item => item.id === 'director-desk-chair')
+    const surface = layout.root.getObjectByName('executive-desktop')
+    if (surface) {
+      const box = new T.Box3().setFromObject(surface)
+      const size = box.getSize(new T.Vector3())
+      const center = box.getCenter(new T.Vector3())
+      const forward = new T.Vector3(Math.sin(desk.seatRotY), 0, Math.cos(desk.seatRotY))
+      const toDesk = center.sub(desk.seatPos).setY(0)
+      if (size.x < size.z * 1.8 || toDesk.clone().normalize().dot(forward) < 0.999 || desk.seatPos.z >= box.min.z) {
+        throw new Error('Executive desktop and chair do not share a centered seating axis')
+      }
+    }
+    const aim = desk.seatPos.clone().add(new T.Vector3(0, 0.72, 0.57))
+    const deskViews = {
+      'desk-front': [-1.65, 1.22, 2.45],
+      'desk-side': [2.55, 1.16, 0.32],
+    }
+    for (const [name, offset] of Object.entries(deskViews)) {
+      camera.position.copy(aim).add(new T.Vector3(...offset))
+      camera.lookAt(aim)
+      renderer.render(scene, camera)
+      shots[name] = renderer.domElement.toDataURL('image/png').split(',')[1]
+    }
+    const director = createDirectorController(scene, layout, assets.getAvatar)
+    await director.rig.setModel()
+    director.teleport(desk.standPos)
+    if (!director.sitAt({ pos: desk.seatPos, rotY: desk.seatRotY, standPos: desk.standPos, pose: desk.seatPose, chair: desk.chair })) throw new Error('Director cannot approach the desk')
+    for (let i = 0; i < 200; i++) director.step(1 / 60, 0, 0, 0, i / 60)
+    if (!director.state.sitSpot || !director.state.pos.equals(desk.seatPos)) throw new Error('Director did not reach the seat')
+    renderer.render(scene, camera)
+    shots['desk-occupied'] = renderer.domElement.toDataURL('image/png').split(',')[1]
     return { shots, results: [] }
   }
   if (verifyReturnToWork) {
@@ -1603,7 +1637,7 @@ try {
   const verifyAgentRoutes = prefix === 'agent-routes'
   const verifyLeisure = prefix === 'agent-leisure'
   const verifyReturnToWork = prefix === 'agent-return-to-work'
-  const verifySignage = /^office-signage-(before|after)$/.test(prefix)
+  const verifySignage = /^office-signage-(?:logo-)?(before|after)$/.test(prefix)
   const officeViews = prefix === 'office'
   const verifyNavigation = prefix === 'navigation'
   const riggedModels = prefix === 'rigged-source' ? await Promise.all(['office-manager', 'it-tech', 'it-tech-f', 'office-clerk'].map(async id => {

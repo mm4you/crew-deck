@@ -69,6 +69,8 @@ function fitText(ctx, text, maxWidth, font) {
 export async function loadOfficeAssets(anisotropy, onProgress) {
   const gltf = new GLTFLoader()
   const textures = new THREE.TextureLoader()
+  const crewDeckLogo = new Image()
+  crewDeckLogo.src = '/favicon.svg'
   const downloads = [
     gltf.loadAsync('/assets/agent-office.glb'),
     gltf.loadAsync('/assets/executive-office.glb'),
@@ -84,6 +86,7 @@ export async function loadOfficeAssets(anisotropy, onProgress) {
       return { profiles: [] }
     }),
     document.fonts.load('600 32px Manrope', 'Văn phòng mở · Saigon Marina IFC'),
+    crewDeckLogo.decode(),
   ]
   let completed = 0
   const [work, executive, oak, floor, normal, plant, avatarCatalog] = await Promise.all(downloads.map(async download => {
@@ -121,6 +124,7 @@ export async function loadOfficeAssets(anisotropy, onProgress) {
     executive: executive.scene,
     plant: plant.scene,
     getAvatar,
+    crewDeckLogo,
     oak,
     floor,
     normal,
@@ -285,15 +289,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
       ctx.fillStyle = shade
       ctx.fillRect(0, 0, w, h)
 
-      ctx.strokeStyle = '#6fe1c4'
-      ctx.lineWidth = 6
-      ctx.lineCap = 'round'
-      ctx.beginPath()
-      ctx.ellipse(66, mid + 5, 25, 15, -0.65, 0.4, 5.4)
-      ctx.stroke()
-      ctx.beginPath()
-      ctx.ellipse(87, mid - 5, 25, 15, -0.65, 3.55, 8.55)
-      ctx.stroke()
+      ctx.drawImage(assets.crewDeckLogo, 28, mid - 52, 104, 104)
       ctx.fillStyle = '#4c6055'
       ctx.fillRect(135, mid - 38, 1.5, 76)
 
@@ -303,7 +299,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
       ctx.font = '700 22px Manrope, sans-serif'
       ctx.fillText(section, 164, mid - 31)
       ctx.fillStyle = '#f6f2e9'
-      ctx.font = '700 52px Manrope, sans-serif'
+      ctx.font = '700 61px Manrope, sans-serif'
       ctx.fillText(fitText(ctx, title, w - 200, ctx.font), 161, mid + 21)
       texture.needsUpdate = true
     }
@@ -544,7 +540,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   for (const sx of [-2.9, 2.9]) {
     addBox(root, surfaces.walnut, sx, 1.6, front - 0.05, 1.35, 3.1, 0.05, 0.01, false)
   }
-  const drawEntranceSign = mountRoomSign(root, 2.9, 1.85, front - 0.084, Math.PI, 1.24, 0.38, 'SAIGON MARINA IFC · TẦNG 24')
+  const drawEntranceSign = mountRoomSign(root, 2.9, 1.85, front - 0.084, Math.PI, 1.26, 0.41, 'SAIGON MARINA IFC · TẦNG 24')
   drawEntranceSign('CrewDeck')
   // Baseboard trims along walls
   addBox(root, surfaces.frame, left + 0.02, 0.06, cz, 0.04, 0.12, depth, 0, false)
@@ -1131,18 +1127,41 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     radius: 2.0,
   })
 
-  // Use the wall bay between the column and the door so the name stays visible from the landing.
-  addBox(upperGroup, surfaces.walnut, -5.90, 1.67, 1.515, 0.97, 3.31, 0.052, 0.009, true)
-  const drawDirectorSign = mountRoomSign(upperGroup, -5.90, 1.65, 1.547, 0, 0.91, 0.31, 'PHÒNG GIÁM ĐỐC')
+  // Mount the sign at eye level on the clear bay to the right of the entrance.
+  addBox(upperGroup, surfaces.walnut, -3.65, 1.67, 1.5, 0.87, 3.30, 0.07, 0.009, true)
+  const drawDirectorSigns = [
+    mountRoomSign(upperGroup, -3.65, 1.72, 1.54, 0, 0.80, 0.27, 'PHÒNG GIÁM ĐỐC'),
+    mountRoomSign(upperGroup, -3.65, 1.72, 1.46, Math.PI, 0.80, 0.27, 'PHÒNG GIÁM ĐỐC'),
+  ]
 
-  // Executive Desk facing South (+Z) toward Guest Lounge & overlooking East glass — with task lamp & notebook!
-  cloneModel(assets.executive, 'Desk', upperGroup, -8.3, 0.006, -4.1, Math.PI, 1.9, true)
-  cloneModel(assets.work, '003-monitor-24-inch', upperGroup, -8.25, 0.74, -3.95, Math.PI, 1.05)
-  cloneModel(assets.work, '029-task-light', upperGroup, -7.55, 0.74, -4.15, -2.4, 0.95, false, false)
-  cloneModel(assets.work, '030-mug-and-coaster-set', upperGroup, -8.95, 0.74, -3.85, 0, 1, false, false)
-  addFootShadow(upperGroup, -8.3, -4.1, 2.2, 2.2)
-  blockWalk(-9.35, -7.25, -4.95, -3.15, 1)
-  const executiveChair = cloneModel(assets.work, '001-task-chair-mesh', upperGroup, -8.3, 0.01, -5.12, 0, 1.02, false, true)
+  // Place the long edge perpendicular to the chair's forward axis (+Z) and leave open knee space.
+  const executiveDesk = new THREE.Group()
+  executiveDesk.name = 'executive-desk'
+  executiveDesk.position.set(-8.3, 0, -4.30)
+  upperGroup.add(executiveDesk)
+  const deskWidth = 1.98
+  const deskDepth = 0.96
+  const desktopHeight = 0.752
+  const top = addBox(executiveDesk, surfaces.walnut, 0, desktopHeight - 0.029, 0, deskWidth, 0.058, deskDepth, 0.023)
+  top.name = 'executive-desktop'
+  for (const x of [-0.84, 0.84]) {
+    for (const z of [-0.35, 0.35]) addBox(executiveDesk, surfaces.graphite, x, 0.345, z, 0.046, 0.69, 0.046, 0.007)
+    addBox(executiveDesk, surfaces.graphite, x, 0.655, 0, 0.040, 0.045, 0.74, 0.006)
+  }
+  addBox(executiveDesk, surfaces.graphite, 0, 0.651, 0.33, 1.63, 0.06, 0.12, 0.012)
+  addBox(executiveDesk, surfaces.walnut, -0.67, 0.543, 0.015, 0.32, 0.19, 0.57, 0.013)
+  addBox(executiveDesk, surfaces.brass, -0.67, 0.543, -0.274, 0.10, 0.012, 0.015, 0.004, false)
+  cloneModel(assets.work, '003-monitor-24-inch', executiveDesk, 0.02, desktopHeight, 0.24, Math.PI, 1.05, false, false)
+  cloneModel(assets.work, '006-keyboard-full-size', executiveDesk, -0.08, desktopHeight, -0.375, Math.PI, 0.96, false, false)
+  cloneModel(assets.work, '008-mouse-office', executiveDesk, -0.33, desktopHeight, -0.345, Math.PI, 0.90, false, false)
+  cloneModel(assets.work, '029-task-light', executiveDesk, 0.73, desktopHeight, 0.23, -2.4, 0.92, false, false)
+  cloneModel(assets.work, '030-mug-and-coaster-set', executiveDesk, -0.72, desktopHeight, 0.16, 0, 0.85, false, false)
+  addBox(executiveDesk, surfaces.fabricWarm, 0.56, desktopHeight + 0.010, -0.28, 0.20, 0.021, 0.28, 0.007, false).rotation.y = -0.17
+  addBox(executiveDesk, surfaces.brass, 0.52, desktopHeight + 0.025, -0.31, 0.014, 0.01, 0.158, 0.003, false).rotation.y = 0.27
+  const { x: deskX, z: deskZ } = executiveDesk.position
+  addFootShadow(upperGroup, deskX, deskZ, 2.1, 1.15)
+  blockWalk(deskX - deskWidth / 2, deskX + deskWidth / 2, deskZ - deskDepth / 2, deskZ + deskDepth / 2, 1)
+  const executiveChair = cloneModel(assets.work, '001-task-chair-mesh', upperGroup, deskX, 0.01, deskZ - 0.82, 0, 1.02, false, true)
   executiveChair?.traverse(node => {
     if (!node.isMesh) return
     node.material = node.material.clone()
@@ -1152,8 +1171,9 @@ export function buildOfficeLayout(scene, assets, surfaces) {
   chairSpots.push({
     id: 'director-desk-chair',
     label: 'Ngồi vào bàn làm việc giám đốc',
-    pos: vec(-8.3, upperY, -5.12),
+    pos: vec(deskX, upperY, deskZ - 0.82),
     rotY: 0,
+    seatPose: 'sit_work',
     standPos: vec(-7.72, upperY, -5.57),
     chair: executiveChair,
     floor: 1,
@@ -1372,7 +1392,7 @@ export function buildOfficeLayout(scene, assets, surfaces) {
     const label = name || 'Giám đốc'
     if (label === lastDirectorTitle) return
     lastDirectorTitle = label
-    drawDirectorSign(label)
+    for (const drawSign of drawDirectorSigns) drawSign(label)
   }
 
   let lastGameFrame = ''
