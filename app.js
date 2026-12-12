@@ -1936,7 +1936,9 @@ matchMedia('(max-width: 1180px)').addEventListener('change', event => {
 
 $('inspect-close').addEventListener('click', () => showInspector(false))
 $('board-action').addEventListener('click', () => showInspector(true, 'git', $('board-action')))
-$('interact-prompt').addEventListener('click', () => office?.interact())
+$('interact-prompt').addEventListener('click', event => {
+  office?.interact(event.shiftKey || Boolean(event.target.closest('#blind-row-hint')))
+})
 
 document.addEventListener('keydown', e => {
   if (e.defaultPrevented || e.isComposing) return
@@ -2360,6 +2362,7 @@ async function loadOffice() {
           return
         }
         $('interact-label').textContent = prompt.label
+        $('blind-row-hint').hidden = !prompt.hasBlindRow
         $('interact-prompt').hidden = false
       },
       onDeskReach: reachable => {

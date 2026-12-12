@@ -2240,6 +2240,27 @@ try {
         await waitFor(`Math.abs(window.__crewdeckPerf().cameraPosition[0] - 4.4) < 0.02`, 'show work-area blinds')
         await capture('facade-blinds-in-app')
         if (await evaluate(`${blinds}['east-4'].travel`) !== 0) throw new Error('Individual blind changed a neighboring bay')
+        const rowHint = "document.querySelector('#blind-row-hint')"
+        if (await evaluate(`${rowHint}.hidden`)) throw new Error('Missing row shortcut')
+        for (const level of [0, 0.5, 1]) {
+          if (level === 0.5) await evaluate(`${rowHint}.click()`)
+          else {
+            for (const type of ['keyDown', 'keyUp']) {
+              await send('Input.dispatchKeyEvent', { type, key: 'E', code: 'KeyE', modifiers: 8, windowsVirtualKeyCode: 69 })
+            }
+          }
+          await settle('east-3', level)
+          const current = await evaluate(saved)
+          for (let i = 1; i <= 7; i++) {
+            if (current['east-' + i] !== level) throw new Error('Incomplete row update')
+          }
+          for (let i = 1; i <= 3; i++) {
+            const id = 'north-' + i
+            if (current[id] !== previous[id]) throw new Error('North row changed')
+          }
+          if (current.meeting !== 0) throw new Error('Meeting blinds changed')
+          if (level === 0.5) await capture('c16-blind-row-half')
+        }
         await send('Page.reload', { ignoreCache: true })
         await waitFor(`window.__crewdeckFocusPose && !document.querySelector('#views')?.hidden`, 'office restored saved blind')
         await settle('east-3', 1)
@@ -2250,15 +2271,18 @@ try {
         await waitFor(prompt('Đóng cửa phòng họp kính'), 'open meeting door')
         await clickFloor(-7.60, -3.09)
         await waitFor(prompt('Hạ nửa rèm phòng họp'), 'reach the meeting blind control')
+        if (!await evaluate(`${rowHint}.hidden`)) throw new Error('Unexpected row shortcut in meeting room')
         await interact()
         await settle('meeting', 0.5)
         await interact()
         await settle('meeting', 1)
         await interact()
         await settle('meeting', 0)
-        await writeFile(new URL('verify-blind-controls.json', output), JSON.stringify({ officeBay: 'east-3', neighborUnchanged: true, reloadRestored: true, meetingCycle: [0.5, 1, 0], invalidRejected: true }, null, 2) + '\n')
+        await writeFile(new URL('verify-blind-controls.json', output), JSON.stringify({ officeBay: 'east-3', neighborUnchanged: true, eastRowCycle: [0, 0.5, 1], northUnchanged: true, reloadRestored: true, meetingCycle: [0.5, 1, 0], invalidRejected: true }, null, 2) + '\n')
       } finally {
-        if (await post({ meeting: previous.meeting ?? 0, 'east-3': previous['east-3'] ?? 0, 'east-4': previous['east-4'] ?? 0 }) !== 200) {
+        const restore = { meeting: previous.meeting ?? 0 }
+        for (let i = 1; i <= 7; i++) restore['east-' + i] = previous['east-' + i] ?? 0
+        if (await post(restore) !== 200) {
           throw new Error('Could not restore blind settings')
         }
       }

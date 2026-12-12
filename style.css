@@ -232,6 +232,8 @@ svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.75; strok
   font-size: var(--text-control); font-weight: 600; box-shadow: var(--shadow-floating);
 }
 .interact-prompt:hover { background: #1e2a24; }
+#blind-row-hint { padding-left: 10px; border-left: 1px solid var(--line); white-space: nowrap; }
+#blind-row-hint kbd { margin-right: 4px; }
 .interact-prompt kbd {
   display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px;
   border-radius: var(--radius-control); background: var(--accent); color: var(--accent-ink);

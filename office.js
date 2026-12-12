@@ -548,7 +548,8 @@ export async function mountOffice(container, callbacks) {
     const promptKey = nearest ? `${nearest.kind}:${nearest.label}` : ''
     if (promptKey !== lastPromptKey) {
       lastPromptKey = promptKey
-      onPromptChange?.(nearest ? { kind: nearest.kind, label: nearest.label } : null)
+      const hasBlindRow = nearest?.kind === 'blind' && nearest.item.blindId !== 'meeting'
+      onPromptChange?.(nearest ? { kind: nearest.kind, label: nearest.label, hasBlindRow } : null)
     }
     const atDesk = Boolean(directorDesk && director.state.floor === directorDesk.floor
       && director.state.pos.distanceToSquared(directorDesk.pos) <= directorDesk.radius ** 2)
@@ -568,7 +569,7 @@ export async function mountOffice(container, callbacks) {
     buttonStep = null
   }
 
-  function interact() {
+  function interact(wholeRow = false) {
     const nearest = currentNearest || findNearestInteractable()
     if (!nearest) return false
     if (nearest.kind === 'standup') {
@@ -600,15 +601,22 @@ export async function mountOffice(container, callbacks) {
     }
     if (nearest.kind === 'blind') {
       const { blindId, title } = nearest.item
-      if (pendingBlinds.has(blindId)) return true
+      const row = wholeRow && blindId !== 'meeting' ? blindId.split('-')[0] : null
+      const ids = row
+        ? layout.interactables.filter(item => item.blindId?.startsWith(row + '-')).map(item => item.blindId)
+        : [blindId]
+      if (ids.some(id => pendingBlinds.has(id))) return true
       const previous = layout.getBlindLevel(blindId)
       const next = previous === 1 ? 0 : previous + 0.5
-      pendingBlinds.add(blindId)
-      Promise.resolve(onBlindChange?.({ [blindId]: next })).then(() => {
-        onNotice?.(`${next === 0 ? 'Đã mở' : next === 0.5 ? 'Đã hạ nửa' : 'Đã đóng'} ${title}.`)
+      const target = row ? 'cả dãy rèm' : title
+      for (const id of ids) pendingBlinds.add(id)
+      Promise.resolve(onBlindChange?.(Object.fromEntries(ids.map(id => [id, next])))).then(() => {
+        onNotice?.(`${next === 0 ? 'Đã mở' : next === 0.5 ? 'Đã hạ nửa' : 'Đã đóng'} ${target}.`)
       }).catch(() => {
         onNotice?.('Chưa lưu được vị trí rèm. Thử lại bằng phím E.')
-      }).finally(() => pendingBlinds.delete(blindId))
+      }).finally(() => {
+        for (const id of ids) pendingBlinds.delete(id)
+      })
       return true
     }
     if (nearest.kind === 'coffee') {
@@ -632,7 +640,7 @@ export async function mountOffice(container, callbacks) {
     if ((event.code === 'KeyE' || event.key === 'e' || event.key === 'E') && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey) {
       if (currentNearest) {
         event.preventDefault()
-        interact()
+        interact(event.shiftKey)
       }
       return
     }
