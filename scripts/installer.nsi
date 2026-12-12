@@ -1,7 +1,7 @@
 !include "MUI2.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "v0.1.0-preview"
+  !define APP_VERSION "v0.1.1-preview"
 !endif
 !ifndef OUT_FILE
   !define OUT_FILE "..\release\CrewDeck-setup.exe"

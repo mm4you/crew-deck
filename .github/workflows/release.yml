@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.1.0-preview)'
+        description: 'Release tag (e.g. v0.1.1-preview)'
         required: false
-        default: 'v0.1.0-preview'
+        default: 'v0.1.1-preview'
 
 permissions:
   contents: write
@@ -51,11 +51,32 @@ jobs:
       - name: Package Windows setup and portable ZIP
         shell: powershell
         run: |
-          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } elseif ("${{ inputs.tag }}") { "${{ inputs.tag }}" } else { "v0.1.0-preview" }
+          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } elseif ("${{ inputs.tag }}") { "${{ inputs.tag }}" } else { "v0.1.1-preview" }
           $safeTag = $tag -replace '[^a-zA-Z0-9._-]', '-'
           "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "SAFE_TAG=$safeTag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           node scripts/build-release.mjs $tag
+
+      - name: Verify Windows installer and portable archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = "release/CrewDeck-$env:SAFE_TAG-win-x64"
+          $installed = Join-Path $env:RUNNER_TEMP 'CrewDeckInstall'
+          $portable = Join-Path $env:RUNNER_TEMP 'CrewDeckPortable'
+          $setup = Start-Process -FilePath "$base-setup.exe" -ArgumentList "/S /D=$installed" -WindowStyle Hidden -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installer exit code $($setup.ExitCode)" }
+          Expand-Archive -LiteralPath "$base-portable.zip" -DestinationPath $portable
+          $stage = (Resolve-Path 'release/CrewDeck-win-x64').Path
+          foreach ($file in Get-ChildItem -LiteralPath $stage -File -Recurse) {
+            $relative = [IO.Path]::GetRelativePath($stage, $file.FullName)
+            $expected = (Get-FileHash -LiteralPath $file.FullName).Hash
+            foreach ($root in $installed, $portable) {
+              if ((Get-FileHash -LiteralPath (Join-Path $root $relative)).Hash -ne $expected) {
+                throw "Package mismatch in $root for $relative"
+              }
+            }
+          }
 
       - name: Publish GitHub Release
         shell: bash
@@ -70,6 +91,11 @@ jobs:
           ## CrewDeck Windows Preview ($tag)
 
           Bản dùng thử desktop Windows (cửa sổ **Tauri v2 + Rust** kèm sẵn runtime **Node.js 22.14.0** và cảnh văn phòng 3D **Three.js** — không cần tự cài Node hay Rust).
+
+          ### Điểm mới
+          - Mở góc Phòng họp bằng phím 6, đặt lịch Ba Son và điều chỉnh rèm từng ô hoặc cả dãy.
+          - Ánh sáng thay đổi theo giờ TP.HCM, chuyển ngày đêm mượt hơn và hỗ trợ giảm chuyển động.
+          - Cập nhật nội thất, bảng tên và điều khiển phát nhạc, video trong văn phòng.
 
           ### Cách chạy nhanh
           - **Bản cài đặt (khuyên dùng):** Tải \`CrewDeck-${safe_tag}-win-x64-setup.exe\`, bấm Next để cài và mở từ Desktop / Start Menu.
