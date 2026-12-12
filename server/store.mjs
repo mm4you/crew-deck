@@ -17,6 +17,7 @@ const DEFAULT_SETTINGS = {
   nightMode: false,
   blinds: {},
   meetingBlindAuto: false,
+  facadeBlindAuto: false,
   meetingBookings: [],
   qualityPreset: 'auto',
   graphicsFps: null,

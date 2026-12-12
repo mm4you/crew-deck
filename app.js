@@ -1,4 +1,5 @@
 import { qualityLabels, resolveGraphics } from './graphics-settings.mjs'
+import { officeSun } from './office-sun.mjs'
 import { resolveAgentAppearances } from './agent-appearance.mjs'
 import { createMediaFrame, createMediaQueue, mountPhoneMusic, parseMusicLink } from './device-media.mjs'
 
@@ -2043,6 +2044,7 @@ const viewTitles = {
 function selectOfficeView(view) {
   currentView = view
   office?.setView(view)
+  syncBlinds()
   const [title, floor] = viewTitles[view]
   $('title').textContent = view === 'director' && state?.settings?.directorName ? `Phòng ${state.settings.directorName}` : title
   $('floor-label').textContent = floor
@@ -2067,50 +2069,73 @@ let blindSaveQueue = Promise.resolve()
 let blindSaveRevision = 0
 let blindPanelSaving = false
 let blindTimer
-const meetingBlindAuto = el('input')
-meetingBlindAuto.type = 'checkbox'
-meetingBlindAuto.id = 'meeting-blind-auto'
+const autoControls = new Map()
+
+function facadeLevels(now) {
+  const sun = officeSun(now)
+  const daylight = !nightMode && currentView !== 'river' && sun.up > 0.05
+  const levels = {}
+  for (const id of eastBlindIds) levels[id] = daylight && sun.east > 0.15 ? 0.5 : 0
+  for (const id of northBlindIds) levels[id] = daylight && sun.north > 0.15 ? 0.5 : 0
+  return levels
+}
 
 function syncBlinds() {
   clearTimeout(blindTimer)
   const settings = state?.settings
   if (!settings) return
+  const now = Date.now()
+  let delay = Infinity
   const levels = { meeting: 0, ...settings.blinds }
+  for (const id of eastBlindIds) levels[id] ??= 0
+  for (const id of northBlindIds) levels[id] ??= 0
+  if (settings.facadeBlindAuto) {
+    Object.assign(levels, facadeLevels(now))
+    delay = 60000 - now % 60000
+  }
   if (settings.meetingBlindAuto) {
-    const now = Date.now()
     const booking = settings.meetingBookings?.find(item => item.endAt > now)
     const busy = booking && booking.startAt <= now
     levels.meeting = busy ? 1 : 0
     if (booking) {
       const boundary = busy ? booking.endAt : booking.startAt
-      blindTimer = setTimeout(syncBlinds, Math.min(boundary - now, 2_147_483_647))
+      delay = Math.min(delay, boundary - now, 2_147_483_647)
     }
   }
+  if (Number.isFinite(delay)) blindTimer = setTimeout(syncBlinds, delay)
   office?.setBlinds(levels)
   renderBlindControls(levels)
 }
 
 function renderBlindControls(levels) {
   if (blindPanel.hidden) return
-  meetingBlindAuto.checked = Boolean(state?.settings?.meetingBlindAuto)
-  meetingBlindAuto.disabled = blindPanelSaving
+  for (const [key, input] of autoControls) {
+    input.checked = Boolean(state?.settings?.[key])
+    input.disabled = blindPanelSaving
+  }
   for (const { button, ids, level } of blindChoices) {
     button.setAttribute('aria-pressed', String(ids.every(id => (levels[id] ?? 0) === level)))
     button.setAttribute('aria-disabled', String(blindPanelSaving))
   }
 }
 
-function saveBlindLevels(patch, auto) {
+function saveBlindLevels(patch, auto = {}) {
   const next = blindSaveQueue.then(async () => {
-    const body = auto === undefined ? { blinds: patch } : { meetingBlindAuto: auto }
+    const manualFacade = Object.keys(patch).some(id => id !== 'meeting')
+    const body = { ...auto }
+    if (Object.keys(patch).length) {
+      body.blinds = manualFacade && state?.settings?.facadeBlindAuto ? { ...facadeLevels(Date.now()), ...patch } : patch
+    }
     const { settings } = await apiJson('/api/settings', { method: 'POST', body: JSON.stringify(body) })
-    if (auto !== undefined ? settings.meetingBlindAuto !== auto : !Object.entries(patch).every(([id, level]) => settings.blinds?.[id] === level)) {
+    if (Object.entries(auto).some(([key, value]) => settings[key] !== value)
+      || Object.entries(patch).some(([id, level]) => settings.blinds?.[id] !== level)) {
       throw new Error('Vị trí rèm chưa được lưu.')
     }
     blindSaveRevision += 1
     if (state?.settings) {
       state.settings.blinds = settings.blinds
       state.settings.meetingBlindAuto = settings.meetingBlindAuto
+      state.settings.facadeBlindAuto = settings.facadeBlindAuto
     }
     syncBlinds()
   })
@@ -2158,7 +2183,18 @@ function blindControlRow(label, ids, key, sectionLabel) {
 }
 
 const blindPanelBody = $('blind-panel-body')
+function appendBlindMode(key, id, title) {
+  const input = el('input')
+  input.type = 'checkbox'
+  input.id = id
+  autoControls.set(key, input)
+  const label = el('label', '', 'blind-auto')
+  label.append(input, title)
+  blindPanelBody.append(label)
+  input.addEventListener('change', () => savePanelChoice({}, { [key]: input.checked }))
+}
 blindPanelBody.append(blindControlRow('Toàn bộ kính ngoài', [...northBlindIds, ...eastBlindIds], 'facade'))
+appendBlindMode('facadeBlindAuto', 'facade-blind-auto', 'Tự hạ rèm theo nắng')
 for (const [label, ids, key] of [['Dãy kính hướng sông', eastBlindIds, 'east'], ['Dãy kính phía bắc', northBlindIds, 'north']]) {
   const section = el('details')
   section.append(el('summary', label), blindControlRow('Cả dãy', ids, key, label))
@@ -2166,10 +2202,7 @@ for (const [label, ids, key] of [['Dãy kính hướng sông', eastBlindIds, 'ea
   blindPanelBody.append(section)
 }
 blindPanelBody.append(blindControlRow('Phòng họp Ba Son', ['meeting'], 'meeting'))
-const autoLabel = el('label', '', 'blind-auto')
-autoLabel.append(meetingBlindAuto, 'Tự đóng khi họp, mở khi hết lịch')
-blindPanelBody.append(autoLabel)
-meetingBlindAuto.addEventListener('change', () => savePanelChoice({}, meetingBlindAuto.checked))
+appendBlindMode('meetingBlindAuto', 'meeting-blind-auto', 'Tự đóng khi họp, mở khi hết lịch')
 
 function showBlindPanel(open) {
   blindPanel.hidden = !open
@@ -2268,6 +2301,7 @@ meetingBookingForm.addEventListener('submit', event => {
 function applyNightMode(nextNight, persist = true) {
   nightMode = Boolean(nextNight)
   office?.setNight(nightMode)
+  syncBlinds()
   $('daylight-toggle').setAttribute('aria-pressed', String(nightMode))
   $('daylight-label').textContent = nightMode ? 'Ban ngày' : 'Ban đêm'
   $('daylight-icon').setAttribute(
@@ -2305,6 +2339,7 @@ async function refresh(force = false, showLoading = false) {
     if (blindRevision !== blindSaveRevision && state?.settings && data.settings) {
       data.settings.blinds = state.settings.blinds
       data.settings.meetingBlindAuto = state.settings.meetingBlindAuto
+      data.settings.facadeBlindAuto = state.settings.facadeBlindAuto
     }
     monitorStatus = { phase: 'ready' }
     render(data)

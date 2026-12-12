@@ -61,6 +61,7 @@ const STATIC_ASSETS = new Map([
   ['/favicon.ico', ['assets/crewdeck.ico', 'image/vnd.microsoft.icon']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/graphics-settings.mjs', ['graphics-settings.mjs', 'text/javascript; charset=utf-8']],
+  ['/office-sun.mjs', ['office-sun.mjs', 'text/javascript; charset=utf-8']],
   ['/device-media.mjs', ['device-media.mjs', 'text/javascript; charset=utf-8']],
   ['/agent-appearance.mjs', ['agent-appearance.mjs', 'text/javascript; charset=utf-8']],
   ['/office.js', ['office.js', 'text/javascript; charset=utf-8']],
@@ -740,11 +741,12 @@ export async function createCrewDeckServer({
       if (typeof body.onboardingCompleted === 'boolean') patch.onboardingCompleted = body.onboardingCompleted
       if (typeof body.activeTargetId === 'string') patch.activeTargetId = body.activeTargetId
       if (typeof body.nightMode === 'boolean') patch.nightMode = body.nightMode
-      if (Object.hasOwn(body, 'meetingBlindAuto')) {
-        if (typeof body.meetingBlindAuto !== 'boolean') {
-          return send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ error: 'Chế độ rèm phòng họp không hợp lệ.' }))
+      for (const key of ['meetingBlindAuto', 'facadeBlindAuto']) {
+        if (!Object.hasOwn(body, key)) continue
+        if (typeof body[key] !== 'boolean') {
+          return send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ error: 'Chế độ rèm không hợp lệ.' }))
         }
-        patch.meetingBlindAuto = body.meetingBlindAuto
+        patch[key] = body[key]
       }
       if (Object.hasOwn(body, 'blinds')) {
         if (!body.blinds || typeof body.blinds !== 'object' || Array.isArray(body.blinds)
@@ -753,6 +755,7 @@ export async function createCrewDeckServer({
         }
         patch.blinds = { ...store.getSettings().blinds, ...body.blinds }
         if (Object.hasOwn(body.blinds, 'meeting') && !Object.hasOwn(body, 'meetingBlindAuto')) patch.meetingBlindAuto = false
+        if (Object.keys(body.blinds).some(id => id !== 'meeting') && !Object.hasOwn(body, 'facadeBlindAuto')) patch.facadeBlindAuto = false
       }
       if (Object.hasOwn(body, 'qualityPreset')) {
         if (typeof body.qualityPreset !== 'string' || !Object.hasOwn(qualityLabels, body.qualityPreset)) {

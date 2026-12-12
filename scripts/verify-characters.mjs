@@ -2128,7 +2128,7 @@ try {
     const north = Array.from({ length: 3 }, (_, i) => `north-${i + 1}`)
     const facade = [...east, ...north]
     const previous = await evaluate(saved)
-    const meetingBlindAuto = await evaluate("fetch('/api/state').then(r => r.json()).then(s => s.settings.meetingBlindAuto)")
+    const { meetingBlindAuto, facadeBlindAuto, nightMode } = await evaluate("fetch('/api/state').then(r => r.json()).then(s => s.settings)")
     const refresh = async () => {
       await send('Page.reload', { ignoreCache: true })
       await waitFor(`window.__crewdeckFocusPose && ${trigger} && !${trigger}.disabled`, 'rèm văn phòng sẵn sàng')
@@ -2186,10 +2186,48 @@ try {
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
       await waitFor(`${panel}.hidden && document.activeElement === ${trigger}`, 'Escape đóng bảng và trả tiêu điểm về nút rèm')
       const desktop = await evaluate(`Boolean(window.__TAURI__)`)
-      await writeFile(new URL('verify-blind-panel.json', output), JSON.stringify({ desktop, facade: facade.length, expected, reloadRestored: true, compactLayout, escapeRestoresFocus: true }, null, 2) + '\n')
+      const auto = "document.querySelector('#facade-blind-auto')"
+      const atHour = async hour => {
+        await evaluate(`Date.now = () => ${Date.UTC(2026, 5, 21, hour - 7)}
+          if (!${panel}.hidden) ${trigger}.click()
+          ${trigger}.click()`)
+      }
+      async function verifySun(eastLevel, northLevel) {
+        const targets = { ...levels(east, eastLevel), ...levels(north, northLevel), meeting: 0.5 }
+        await waitFor(`${auto}.checked && Object.entries(${JSON.stringify(targets)}).every(([id, level]) => window.__crewdeckPerf().blinds[id].travel === level)`, 'solar position and independent meeting blinds')
+      }
+      if (nightMode) await evaluate("document.querySelector('#daylight-toggle').click()")
+      await atHour(8)
+      await evaluate(`${auto}.click()`)
+      await verifySun(0.5, 0.5)
+      await refresh()
+      await atHour(8)
+      await verifySun(0.5, 0.5)
+      await evaluate('window.__crewdeckFocusPose({pos:[4.4,2.15,-0.3],target:[8.90,2.10,-1.8],fov:56})')
+      await waitFor('Math.abs(window.__crewdeckPerf().cameraPosition[0] - 4.4) < 0.02', 'show morning blinds')
+      await capture('c16-solar-morning')
+      await atHour(12)
+      await verifySun(0, 0.5)
+      await atHour(16)
+      await verifySun(0, 0.5)
+      await capture('c16-solar-afternoon')
+      await atHour(20)
+      await verifySun(0, 0)
+      await atHour(8)
+      await verifySun(0.5, 0.5)
+      await evaluate(`document.querySelector('[data-view="river"]').click()`)
+      await verifySun(0, 0)
+      await evaluate(`document.querySelector('[data-view="agents"]').click()`)
+      await verifySun(0.5, 0.5)
+      await evaluate(`${panel}.querySelector('summary').click()`)
+      await select('east-3', 1)
+      await checkLevels({ ...levels(facade, 0.5), 'east-3': 1, meeting: 0.5 })
+      if (await evaluate(`${auto}.checked`)) throw new Error('Manual override failed')
+      const solar = { localHours: [8, 12, 16, 20], riverOpens: true, manualOverride: true }
+      await writeFile(new URL('verify-blind-panel.json', output), JSON.stringify({ desktop, facade: facade.length, expected, reloadRestored: true, compactLayout, escapeRestoresFocus: true, solar }, null, 2) + '\n')
     } finally {
       const restore = Object.fromEntries([...facade, 'meeting'].map(id => [id, previous[id] ?? 0]))
-      const status = await evaluate(`fetch('/api/settings', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(${JSON.stringify({ blinds: restore, meetingBlindAuto })})}).then(r => r.status)`)
+      const status = await evaluate(`fetch('/api/settings', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(${JSON.stringify({ blinds: restore, meetingBlindAuto, facadeBlindAuto, nightMode })})}).then(r => r.status)`)
       await send('Emulation.clearDeviceMetricsOverride')
       if (status !== 200) throw new Error('Could not restore blind settings')
       await refresh()
@@ -2269,8 +2307,8 @@ try {
       const saved = `fetch('/api/state').then(r => r.json()).then(s => s.settings.blinds)`
       const previous = await evaluate(saved)
       if (!previous || Array.isArray(previous)) throw new Error('Blind settings are missing')
-      const previousAuto = await evaluate("fetch('/api/state').then(r => r.json()).then(s => s.settings.meetingBlindAuto)")
-      const post = (patch, meetingBlindAuto) => evaluate(`fetch('/api/settings', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(${JSON.stringify({ blinds: patch, meetingBlindAuto })})}).then(r => r.status)`)
+      const { meetingBlindAuto, facadeBlindAuto } = await evaluate("fetch('/api/state').then(r => r.json()).then(s => s.settings)")
+      const post = (patch, modes) => evaluate(`fetch('/api/settings', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(${JSON.stringify({ blinds: patch, ...modes })})}).then(r => r.status)`)
       const blinds = 'window.__crewdeckPerf().blinds'
       async function settle(id, level) {
         await waitFor(`${blinds}?.[${JSON.stringify(id)}]?.travel === ${level} && (${saved}).then(b => b[${JSON.stringify(id)}] === ${level})`, `${id} animates and saves ${level}`)
@@ -2334,7 +2372,7 @@ try {
       } finally {
         const restore = { meeting: previous.meeting ?? 0 }
         for (let i = 1; i <= 7; i++) restore['east-' + i] = previous['east-' + i] ?? 0
-        if (await post(restore, previousAuto) !== 200) {
+        if (await post(restore, { meetingBlindAuto, facadeBlindAuto }) !== 200) {
           throw new Error('Could not restore blind settings')
         }
       }
